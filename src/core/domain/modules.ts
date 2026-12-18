@@ -87,7 +87,7 @@ export const ARCHITECTURE_MODULES: readonly ArchitectureModuleDescriptor[] = [
     responsibility:
       'Estrutura Markdown, onboarding e validacao de consistencia.',
     roadmapPhase: 4,
-    status: 'planned',
+    status: 'active',
   },
   {
     id: 'skills-manager',

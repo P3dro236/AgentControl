@@ -67,3 +67,36 @@ export class ListProjectsUseCase {
     return this.#projects.listAll();
   }
 }
+
+export class UpdateProjectMemoryLocationUseCase {
+  readonly #projects: ProjectRepositoryPort;
+  readonly #now: () => Date;
+
+  constructor(
+    projects: ProjectRepositoryPort,
+    now: () => Date = () => new Date(),
+  ) {
+    this.#projects = projects;
+    this.#now = now;
+  }
+
+  execute(input: {
+    readonly projectId: string;
+    readonly memoryLocation: MemoryLocation;
+  }): ProjectRecord | null {
+    const existing = this.#projects.findById(input.projectId);
+    if (!existing) {
+      return null;
+    }
+    if (existing.memoryLocation === input.memoryLocation) {
+      return existing;
+    }
+    const updated: ProjectRecord = {
+      ...existing,
+      memoryLocation: input.memoryLocation,
+      updatedAt: this.#now().toISOString(),
+    };
+    this.#projects.save(updated);
+    return updated;
+  }
+}
