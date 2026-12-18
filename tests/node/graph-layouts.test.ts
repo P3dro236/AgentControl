@@ -3,7 +3,19 @@ import {
   GRAPH_LAYOUT_IDS,
   type SessionGraphModel,
 } from '../../src/core/domain/session-graph';
-import { computePositionedGraph } from '../../src/modules/graph/graph-layouts';
+import {
+  actorPositionKey,
+  applyPositionOverrides,
+  computePositionedGraph,
+  GRAPH_GRID_SNAP,
+  snapToGrid,
+  toolPositionKey,
+} from '../../src/modules/graph/graph-layouts';
+import {
+  hasOwnScope,
+  MAX_STORED_SCOPES,
+  sanitizeStoredPositions,
+} from '../../src/modules/graph/graph-position-storage';
 
 const SAMPLE_GRAPH: SessionGraphModel = {
   projectId: 'p1',
@@ -191,5 +203,313 @@ describe('computePositionedGraph (3 layouts)', () => {
     expect(scene.actors).toEqual([]);
     expect(scene.width).toBeGreaterThan(0);
     expect(scene.height).toBeGreaterThan(0);
+  });
+
+  it('evita sobreposicao entre atores e ferramentas em grafo denso nos 3 layouts', () => {
+    const subagents = Array.from({ length: 6 }, (_, i) => ({
+      id: `sub-${i + 1}`,
+      kind: 'subagent' as const,
+      label: `Subagente ${i + 1}`,
+      parentAgentId: 'main-agent',
+      status: 'running' as const,
+      fidelity: 'native' as const,
+      isActive: i === 0,
+      observedLate: false,
+      firstSeenAt: '2026-12-18T10:00:01.000Z',
+      lastSeenAt: '2026-12-18T10:00:10.000Z',
+      messageSentCount: 1,
+      messageReceivedCount: 1,
+      toolInvocationCount: 1,
+      failedToolCount: 0,
+      touchedFileCount: 0,
+    }));
+
+    const tools = Array.from({ length: 12 }, (_, i) => {
+      const ownerId = i < 6 ? 'main-agent' : `sub-${i - 5}`;
+      return {
+        id: `tool:${ownerId}:t${i + 1}`,
+        agentId: ownerId,
+        toolName: `tool_${i + 1}`,
+        invocationCount: 1,
+        runningCount: 0,
+        succeededCount: 1,
+        failedCount: 0,
+        latestStatus: 'succeeded' as const,
+        lastInvokedAt: '2026-12-18T10:00:05.000Z',
+        fidelity: 'native' as const,
+        invocations: [],
+      };
+    });
+
+    const edges = subagents.flatMap((sub, i) => [
+      {
+        id: `edge:main->${sub.id}`,
+        fromNodeId: 'main-agent',
+        toNodeId: sub.id,
+        hasOppositePair: true,
+        isReturnFlow: false,
+        hasDelegation: true,
+        messageCount: 1,
+        latestAt: `2026-12-18T10:00:0${(i % 9) + 1}.000Z`,
+        isActive: i === 0,
+        fidelity: 'native' as const,
+        messageIds: [`m-out-${i}`],
+      },
+      {
+        id: `edge:${sub.id}->main`,
+        fromNodeId: sub.id,
+        toNodeId: 'main-agent',
+        hasOppositePair: true,
+        isReturnFlow: true,
+        hasDelegation: false,
+        messageCount: 1,
+        latestAt: `2026-12-18T10:00:0${(i % 9) + 1}.000Z`,
+        isActive: false,
+        fidelity: 'native' as const,
+        messageIds: [`m-in-${i}`],
+      },
+    ]);
+
+    const denseGraph: SessionGraphModel = {
+      ...SAMPLE_GRAPH,
+      actors: [...SAMPLE_GRAPH.actors.slice(0, 2), ...subagents],
+      tools,
+      edges,
+      messages: edges.map((e, i) => ({
+        id: `msg-${i}`,
+        eventId: `ev-${i}`,
+        fromNodeId: e.fromNodeId,
+        toNodeId: e.toNodeId,
+        direction: e.isReturnFlow ? 'inbound' : 'outbound',
+        kind: e.hasDelegation ? 'delegation' : 'message',
+        occurredAt: e.latestAt,
+        visibility: 'summary',
+        fidelity: 'native',
+      })),
+    };
+
+    for (const layout of GRAPH_LAYOUT_IDS) {
+      const scene = computePositionedGraph(denseGraph, layout);
+      const boxes = [
+        ...scene.actors.map((a) => ({ id: a.actor.id, ...a })),
+        ...scene.tools.map((t) => ({ id: t.tool.id, ...t })),
+      ];
+
+      for (let i = 0; i < boxes.length; i += 1) {
+        const a = boxes[i];
+        if (!a) {
+          continue;
+        }
+        for (let j = i + 1; j < boxes.length; j += 1) {
+          const b = boxes[j];
+          if (!b) {
+            continue;
+          }
+          const overlapX =
+            Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+          const overlapY =
+            Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+          const overlaps = overlapX > 0 && overlapY > 0;
+          expect(overlaps, `layout=${layout}: ${a.id} sobrepos ${b.id}`).toBe(
+            false,
+          );
+        }
+      }
+    }
+  });
+
+  it('aplica overrides de posicao movendo ferramentas filhas e recalculando arestas e raias', () => {
+    const baseHierarchy = computePositionedGraph(SAMPLE_GRAPH, 'hierarchy');
+    const mainActor = baseHierarchy.actors.find(
+      (a) => a.actor.id === 'main-agent',
+    );
+    const mainTool = baseHierarchy.tools.find(
+      (t) => t.tool.agentId === 'main-agent',
+    );
+    const baseEdge = baseHierarchy.edges.find(
+      (e) => e.fromNodeId === 'main-agent',
+    );
+    if (!mainActor || !mainTool || !baseEdge) {
+      throw new Error('Cena base incompleta para teste de overrides');
+    }
+
+    const moved = applyPositionOverrides(baseHierarchy, {
+      [actorPositionKey('main-agent')]: {
+        x: mainActor.x + 160,
+        y: mainActor.y + 80,
+      },
+    });
+    const movedActor = moved.actors.find((a) => a.actor.id === 'main-agent');
+    const movedTool = moved.tools.find((t) => t.tool.agentId === 'main-agent');
+    const movedEdge = moved.edges.find((e) => e.fromNodeId === 'main-agent');
+    if (!movedActor || !movedTool || !movedEdge) {
+      throw new Error('Cena movida incompleta para teste de overrides');
+    }
+
+    expect(movedActor.x).toBe(mainActor.x + 160);
+    expect(movedActor.y).toBe(mainActor.y + 80);
+    expect(movedTool.x).toBe(mainTool.x + 160);
+    expect(movedTool.y).toBe(mainTool.y + 80);
+    expect(movedEdge.d).not.toBe(baseEdge.d);
+    expect(movedEdge.sourceAnchor).not.toEqual(baseEdge.sourceAnchor);
+
+    const baseSwim = computePositionedGraph(SAMPLE_GRAPH, 'swimlanes');
+    const swimActor = baseSwim.actors.find((a) => a.actor.id === 'main-agent');
+    if (!swimActor) {
+      throw new Error('Ator base ausente no layout de raias');
+    }
+    const movedSwim = applyPositionOverrides(baseSwim, {
+      [actorPositionKey('main-agent')]: {
+        x: swimActor.x + 120,
+        y: swimActor.y + 999,
+      },
+    });
+    const movedSwimActor = movedSwim.actors.find(
+      (a) => a.actor.id === 'main-agent',
+    );
+    const movedLifeline = movedSwim.lifelines.find(
+      (l) => l.actorId === 'main-agent',
+    );
+    if (!movedSwimActor || !movedLifeline) {
+      throw new Error('Ator ou linha de vida ausente apos override em raias');
+    }
+    expect(movedSwimActor.x).toBe(swimActor.x + 120);
+    expect(movedSwimActor.y).toBe(swimActor.y);
+    expect(movedLifeline.x).toBe(movedSwimActor.x + movedSwimActor.width / 2);
+  });
+
+  it('alinha coordenadas com snapToGrid', () => {
+    expect(snapToGrid(0)).toBe(0);
+    expect(snapToGrid(7)).toBe(0);
+    expect(snapToGrid(9)).toBe(GRAPH_GRID_SNAP);
+    expect(snapToGrid(31)).toBe(32);
+    expect(snapToGrid(22, 10)).toBe(20);
+  });
+
+  it('posiciona ferramentas orfas sem empilhar, tolera ciclos de delegacao e preserva tool com override proprio', () => {
+    const actorA = SAMPLE_GRAPH.actors[1];
+    const actorB = SAMPLE_GRAPH.actors[2];
+    if (!actorA || !actorB) {
+      throw new Error('Fixture SAMPLE_GRAPH incompleta');
+    }
+    const cycleGraph: SessionGraphModel = {
+      ...SAMPLE_GRAPH,
+      actors: [
+        {
+          ...actorA,
+          id: 'a',
+          parentAgentId: 'b',
+          kind: 'subagent',
+        },
+        {
+          ...actorB,
+          id: 'b',
+          parentAgentId: 'a',
+          kind: 'subagent',
+        },
+      ],
+      tools: [
+        {
+          id: 'orphan-1',
+          agentId: 'missing-agent',
+          toolName: 't1',
+          invocationCount: 1,
+          runningCount: 0,
+          succeededCount: 1,
+          failedCount: 0,
+          latestStatus: 'succeeded',
+          lastInvokedAt: '2026-12-18T10:00:05.000Z',
+          fidelity: 'native',
+          invocations: [],
+        },
+        {
+          id: 'orphan-2',
+          agentId: 'missing-agent',
+          toolName: 't2',
+          invocationCount: 1,
+          runningCount: 0,
+          succeededCount: 1,
+          failedCount: 0,
+          latestStatus: 'succeeded',
+          lastInvokedAt: '2026-12-18T10:00:06.000Z',
+          fidelity: 'native',
+          invocations: [],
+        },
+      ],
+      edges: [],
+      messages: [],
+    };
+
+    const scene = computePositionedGraph(cycleGraph, 'hierarchy');
+    expect(scene.tools).toHaveLength(2);
+    const [o1, o2] = scene.tools;
+    if (!o1 || !o2) {
+      throw new Error('Ferramentas orfas nao posicionadas');
+    }
+    expect(Math.hypot(o1.x - o2.x, o1.y - o2.y)).toBeGreaterThan(100);
+
+    // Em radial, override preserva dimensoes minimas e mantem ferramenta com override proprio fixa.
+    const baseRadial = computePositionedGraph(SAMPLE_GRAPH, 'radial');
+    const mainActor = baseRadial.actors.find(
+      (a) => a.actor.id === 'main-agent',
+    );
+    const mainTool = baseRadial.tools.find(
+      (t) => t.tool.agentId === 'main-agent',
+    );
+    if (!mainActor || !mainTool) {
+      throw new Error('Cena radial incompleta');
+    }
+    const pinnedToolPos = { x: 48, y: 48 };
+    const overriddenRadial = applyPositionOverrides(baseRadial, {
+      [actorPositionKey('main-agent')]: {
+        x: mainActor.x + 80,
+        y: mainActor.y + 40,
+      },
+      [toolPositionKey(mainTool.tool.id)]: pinnedToolPos,
+    });
+    const movedTool = overriddenRadial.tools.find(
+      (t) => t.tool.id === mainTool.tool.id,
+    );
+    expect(movedTool?.x).toBe(pinnedToolPos.x);
+    expect(movedTool?.y).toBe(pinnedToolPos.y);
+    expect(overriddenRadial.width).toBeGreaterThanOrEqual(760);
+    expect(overriddenRadial.height).toBeGreaterThanOrEqual(520);
+  });
+
+  it('sanitiza posicoes persistidas rejeitando chaves reservadas, coordenadas absurdas e excesso de escopos', () => {
+    const raw: Record<string, unknown> = {
+      __proto__: { 'actor:x': { x: 1, y: 2 } },
+      constructor: { 'actor:x': { x: 1, y: 2 } },
+      badScope: {
+        prototype: { x: 10, y: 20 },
+        'actor:huge': { x: 1e9, y: 0 },
+        'actor:nan': { x: Number.NaN, y: 10 },
+        'actor:ok': { x: 64, y: 96 },
+      },
+    };
+    for (let i = 0; i < MAX_STORED_SCOPES + 10; i += 1) {
+      raw[`s-${i}:hierarchy`] = { 'actor:a': { x: i * 16, y: 32 } };
+    }
+
+    const sanitized = sanitizeStoredPositions(raw);
+    expect(Object.keys(sanitized)).toHaveLength(MAX_STORED_SCOPES);
+    expect(hasOwnScope(sanitized, '__proto__')).toBe(false);
+    expect(hasOwnScope(sanitized, 'constructor')).toBe(false);
+    expect(hasOwnScope(sanitized, 'toString')).toBe(false);
+    expect(hasOwnScope(sanitized, `s-${MAX_STORED_SCOPES + 9}:hierarchy`)).toBe(
+      true,
+    );
+    expect(hasOwnScope(sanitized, 'badScope')).toBe(false);
+
+    const smallSanitized = sanitizeStoredPositions({
+      validScope: {
+        prototype: { x: 10, y: 20 },
+        'actor:huge': { x: 1e9, y: 0 },
+        'actor:ok': { x: 64, y: 96 },
+      },
+    });
+    expect(smallSanitized.validScope).toEqual({
+      'actor:ok': { x: 64, y: 96 },
+    });
   });
 });

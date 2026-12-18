@@ -7,6 +7,7 @@ import {
   screen,
   waitFor,
 } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ProjectFilesPanel } from '../../src/modules/files/ProjectFilesPanel';
 import { GraphInspectorPanel } from '../../src/modules/graph/GraphInspectorPanel';
@@ -177,6 +178,7 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   delete (window as { agentControl?: unknown }).agentControl;
+  window.localStorage?.clear();
 });
 
 describe('SessionGraphCanvas', () => {
@@ -327,6 +329,307 @@ describe('SessionGraphCanvas', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Limpar seleção' }));
     expect(onClearSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserva clique nativo sem pointer capture no pointerdown, arrasta com snap/Alt e restaura via Reorganizar', () => {
+    const graph = createGraphFixture();
+    const onSelect = vi.fn();
+
+    render(
+      <SessionGraphCanvas
+        graph={graph}
+        loading={false}
+        layout="hierarchy"
+        selection={null}
+        onSelect={onSelect}
+        onChangeLayout={vi.fn()}
+        onRefresh={vi.fn()}
+      />,
+    );
+
+    const canvas = screen.getByTestId('graph-active-canvas');
+    const setCaptureSpy = vi.fn();
+    const hasCaptureSpy = vi.fn().mockReturnValue(true);
+    const releaseCaptureSpy = vi.fn();
+    Object.defineProperty(canvas, 'setPointerCapture', {
+      configurable: true,
+      value: setCaptureSpy,
+    });
+    Object.defineProperty(canvas, 'hasPointerCapture', {
+      configurable: true,
+      value: hasCaptureSpy,
+    });
+    Object.defineProperty(canvas, 'releasePointerCapture', {
+      configurable: true,
+      value: releaseCaptureSpy,
+    });
+
+    const agentNode = screen.getByRole('button', {
+      name: 'Agente Coordinator',
+    });
+    const resetBtn = screen.getByRole('button', { name: 'Reorganizar cards' });
+    const getRectX = () =>
+      Number(
+        agentNode.querySelector('rect.graph-actor-rect')?.getAttribute('x'),
+      );
+
+    const initialX = getRectX();
+    expect((resetBtn as HTMLButtonElement).disabled).toBe(true);
+
+    // Clique simples: NAO deve chamar setPointerCapture nem mover o card.
+    fireEvent.pointerDown(agentNode, {
+      button: 0,
+      pointerId: 7,
+      clientX: 100,
+      clientY: 100,
+    });
+    expect(setCaptureSpy).not.toHaveBeenCalled();
+    fireEvent.pointerUp(agentNode, {
+      pointerId: 7,
+      clientX: 101,
+      clientY: 100,
+    });
+    fireEvent.click(agentNode);
+    expect(onSelect).toHaveBeenCalledWith({ kind: 'actor', id: 'agent-1' });
+    expect(getRectX()).toBe(initialX);
+    onSelect.mockClear();
+
+    // Arraste real com snap de 16px: captura apenas ao ultrapassar o limiar.
+    fireEvent.pointerDown(agentNode, {
+      button: 0,
+      pointerId: 1,
+      clientX: 100,
+      clientY: 100,
+    });
+    expect(setCaptureSpy).not.toHaveBeenCalled();
+    fireEvent.pointerMove(agentNode, {
+      pointerId: 1,
+      clientX: 123,
+      clientY: 147,
+    });
+    expect(setCaptureSpy).toHaveBeenCalledWith(1);
+    fireEvent.pointerUp(agentNode, {
+      pointerId: 1,
+      clientX: 123,
+      clientY: 147,
+    });
+    fireEvent.click(agentNode);
+
+    const snappedX = getRectX();
+    expect(snappedX % 16).toBe(0);
+    expect(snappedX).not.toBe(initialX);
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(releaseCaptureSpy).toHaveBeenCalledWith(1);
+    expect((resetBtn as HTMLButtonElement).disabled).toBe(false);
+    expect(
+      window.localStorage.getItem('agent-control:graph-positions:v1'),
+    ).toBeTruthy();
+
+    // Arraste com Alt ignora o snap.
+    fireEvent.pointerDown(agentNode, {
+      button: 0,
+      pointerId: 2,
+      clientX: 100,
+      clientY: 100,
+    });
+    fireEvent.pointerMove(agentNode, {
+      pointerId: 2,
+      clientX: 107,
+      clientY: 103,
+      altKey: true,
+    });
+    fireEvent.pointerUp(agentNode, {
+      pointerId: 2,
+      clientX: 107,
+      clientY: 103,
+      altKey: true,
+    });
+    expect(getRectX()).toBe(snappedX + 7);
+
+    // Reorganizar restaura coordenada original.
+    fireEvent.click(resetBtn);
+    expect(getRectX()).toBe(initialX);
+    expect((resetBtn as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('controla poluicao visual dos conectores nos modos Limpo, Foco e Todos, badge compacto, portas e alterna Grade', () => {
+    const base = createGraphFixture();
+    const firstEdge = base.edges[0];
+    if (!firstEdge) {
+      throw new Error('Fixture precisa de ao menos uma aresta');
+    }
+    const graph: SessionGraphModel = {
+      ...base,
+      edges: [
+        {
+          ...firstEdge,
+          messageCount: 3,
+          hasOppositePair: true,
+        },
+        {
+          id: 'edge-return',
+          fromNodeId: 'sub-1',
+          toNodeId: 'agent-1',
+          hasOppositePair: true,
+          isReturnFlow: true,
+          hasDelegation: false,
+          messageCount: 1,
+          latestAt: '2026-12-18T10:04:00.000Z',
+          isActive: false,
+          fidelity: 'native',
+          messageIds: ['msg-2'],
+        },
+      ],
+    };
+
+    const { rerender } = render(
+      <SessionGraphCanvas
+        graph={graph}
+        loading={false}
+        layout="hierarchy"
+        selection={null}
+        onSelect={vi.fn()}
+        onChangeLayout={vi.fn()}
+        onRefresh={vi.fn()}
+      />,
+    );
+
+    const cleanBtn = screen.getByRole('button', { name: 'Limpo' });
+    const focusBtn = screen.getByRole('button', { name: 'Foco' });
+    const allBtn = screen.getByRole('button', { name: 'Todos' });
+    const snapBtn = screen.getByRole('button', {
+      name: 'Alinhar cards à grade',
+    });
+    const returnEdge = screen.getByRole('button', {
+      name: 'Conexão retorno · 1 de sub-1 para agent-1',
+    });
+
+    // Padrão Limpo: omite pílula de rótulo, exibe apenas badge numérico compacto quando messageCount > 1.
+    expect(cleanBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.queryByText('delegação · 3')).toBeNull();
+    expect(screen.getByText('3')).toBeTruthy();
+
+    // Hover sobre o ator revela rótulo completo e portas magnéticas.
+    const agentNode = screen.getByRole('button', {
+      name: 'Agente Coordinator',
+    });
+    fireEvent.pointerEnter(agentNode);
+    expect(screen.getByText('delegação · 3')).toBeTruthy();
+    expect(
+      document.querySelectorAll('.graph-edge-port').length,
+    ).toBeGreaterThan(0);
+    fireEvent.pointerLeave(agentNode);
+    expect(screen.queryByText('delegação · 3')).toBeNull();
+
+    // Modo Todos exibe todos os rótulos imediatamente.
+    fireEvent.click(allBtn);
+    expect(allBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByText('delegação · 3')).toBeTruthy();
+    expect(screen.getByText('retorno · 1')).toBeTruthy();
+
+    // Modo Foco atenua arestas de retorno / não-delegação sem foco ativo.
+    fireEvent.click(focusBtn);
+    expect(focusBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(returnEdge.classList.contains('graph-edge--faded')).toBe(true);
+    expect(screen.queryByText('retorno · 1')).toBeNull();
+
+    // Selecionar aresta de retorno marca aria-pressed e aplica seta forward (terracota).
+    rerender(
+      <SessionGraphCanvas
+        graph={graph}
+        loading={false}
+        layout="hierarchy"
+        selection={{
+          kind: 'edge',
+          id: 'edge-return',
+          fromNodeId: 'sub-1',
+          toNodeId: 'agent-1',
+        }}
+        onSelect={vi.fn()}
+        onChangeLayout={vi.fn()}
+        onRefresh={vi.fn()}
+      />,
+    );
+    expect(returnEdge.getAttribute('aria-pressed')).toBe('true');
+    const selectedReturnPath = returnEdge.querySelector('path.graph-edge-path');
+    expect(selectedReturnPath?.getAttribute('marker-end')).toContain(
+      'arrow-forward',
+    );
+
+    // Toggle da grade de snap.
+    expect(snapBtn.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(snapBtn);
+    expect(snapBtn.getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('executa zoom ancorado ao cursor sem duplicacao em StrictMode e faz auto-fit apos loading', () => {
+    const graph = createGraphFixture();
+    const { rerender } = render(
+      <StrictMode>
+        <SessionGraphCanvas
+          graph={null}
+          loading={true}
+          layout="hierarchy"
+          selection={null}
+          onSelect={vi.fn()}
+          onChangeLayout={vi.fn()}
+          onRefresh={vi.fn()}
+        />
+      </StrictMode>,
+    );
+
+    // Quando loading encerra e o canvas monta, zoom/pan sao inicializados normalmente.
+    rerender(
+      <StrictMode>
+        <SessionGraphCanvas
+          graph={graph}
+          loading={false}
+          layout="hierarchy"
+          selection={null}
+          onSelect={vi.fn()}
+          onChangeLayout={vi.fn()}
+          onRefresh={vi.fn()}
+        />
+      </StrictMode>,
+    );
+
+    const canvas = screen.getByTestId('graph-active-canvas');
+    Object.defineProperty(canvas, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => ({
+        left: 0,
+        top: 0,
+        width: 800,
+        height: 600,
+        right: 800,
+        bottom: 600,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      }),
+    });
+
+    act(() => {
+      canvas.dispatchEvent(
+        new WheelEvent('wheel', {
+          deltaY: -100,
+          clientX: 400,
+          clientY: 300,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+
+    const resetZoomBtn = screen.getByRole('button', {
+      name: 'Resetar zoom para 100%',
+    });
+    expect(resetZoomBtn.textContent).toBe('115%');
+    // Em scale 1 -> 1.15 ancorado em (400, 300): pan.x = 400 - 400*1.15 = -60, pan.y = 300 - 300*1.15 = -45.
+    const worldGroup = canvas.querySelector('svg > g');
+    expect(worldGroup?.getAttribute('transform')).toBe(
+      'translate(-60, -45) scale(1.15)',
+    );
   });
 });
 

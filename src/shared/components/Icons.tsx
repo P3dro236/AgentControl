@@ -456,3 +456,47 @@ export function CloseIcon({ size = 14 }: IconProps) {
     </svg>
   );
 }
+
+export function ResetLayoutIcon({ size = 14 }: IconProps) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 16 16"
+      fill="none"
+      aria-hidden="true"
+    >
+      <path
+        d="M12.75 8A4.75 4.75 0 1 1 11.35 4.65L13.25 6.5"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M13.25 3.25V6.5H10"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+export function GridSnapIcon({ size = 14 }: IconProps) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 16 16"
+      fill="none"
+      aria-hidden="true"
+    >
+      <circle cx="4.5" cy="4.5" r="1.25" fill="currentColor" />
+      <circle cx="11.5" cy="4.5" r="1.25" fill="currentColor" />
+      <circle cx="4.5" cy="11.5" r="1.25" fill="currentColor" />
+      <circle cx="11.5" cy="11.5" r="1.25" fill="currentColor" />
+    </svg>
+  );
+}

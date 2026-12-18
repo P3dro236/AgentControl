@@ -1145,6 +1145,7 @@ body,
 
 .graph-toolbar-left,
 .graph-toolbar-right,
+.graph-canvas-actions,
 .zoom-controls {
   display: flex;
   align-items: center;
@@ -1245,10 +1246,35 @@ body,
   padding: 0 var(--space-2);
 }
 
+.graph-snap-btn {
+  padding: 0 var(--space-2);
+}
+
+.graph-snap-btn--active {
+  background-color: var(--color-bg-surface);
+  color: var(--color-text-primary);
+  border-color: var(--color-accent-solid);
+}
+
 .graph-zoom-pct-btn {
   min-width: 52px;
   text-align: center;
   justify-content: center;
+}
+
+.graph-canvas-hint {
+  position: absolute;
+  left: var(--space-3);
+  bottom: var(--space-3);
+  padding: 3px var(--space-2);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--color-text-muted);
+  background-color: var(--color-bg-recessed);
+  border: 1px solid var(--color-border-hairline);
+  border-radius: var(--radius-sm);
+  pointer-events: none;
+  user-select: none;
 }
 
 .graph-pan-controls {
@@ -1328,9 +1354,8 @@ body,
   flex-shrink: 0;
 }
 
-.graph-grid-line {
-  stroke: var(--color-border-hairline);
-  stroke-width: 1;
+.graph-grid-dot {
+  fill: var(--color-border-strong);
   opacity: 0.55;
 }
 
@@ -1341,20 +1366,45 @@ body,
 }
 
 .graph-tether {
-  stroke: var(--color-border-control);
+  fill: none;
+  stroke: var(--color-border-strong);
   stroke-width: 1;
+  opacity: 0.55;
+  transition:
+    opacity var(--transition-fast),
+    stroke var(--transition-fast);
 }
 
 .graph-tether--active {
   stroke: var(--color-accent-solid);
+  opacity: 0.78;
 }
 
 .graph-tether--error {
   stroke: var(--color-status-error);
+  opacity: 0.85;
+}
+
+.graph-tether--highlighted {
+  stroke: var(--color-border-control);
+  opacity: 1;
+}
+
+.graph-tether--active.graph-tether--highlighted {
+  stroke: var(--color-accent-solid);
+}
+
+.graph-tether--error.graph-tether--highlighted {
+  stroke: var(--color-status-error);
+}
+
+.graph-tether--dimmed {
+  opacity: 0.2;
 }
 
 .graph-edge {
   cursor: pointer;
+  transition: opacity var(--transition-fast);
 }
 
 .graph-edge-hit {
@@ -1365,12 +1415,17 @@ body,
 
 .graph-edge-path {
   fill: none;
-  stroke: var(--color-text-secondary);
+  stroke: var(--color-border-control);
   stroke-width: 1.5;
+  transition:
+    stroke var(--transition-fast),
+    stroke-width var(--transition-fast),
+    opacity var(--transition-fast);
 }
 
 .graph-edge-path--return {
-  stroke: var(--color-text-muted);
+  stroke: var(--color-border-strong);
+  stroke-width: 1.25;
   stroke-dasharray: 5 3;
 }
 
@@ -1384,9 +1439,35 @@ body,
   animation: graphDashFlow 0.9s linear infinite;
 }
 
+.graph-edge--quiet .graph-edge-path {
+  opacity: 0.36;
+}
+
+.graph-edge--dimmed {
+  opacity: 0.2;
+}
+
+.graph-edge--faded {
+  opacity: 0.06;
+}
+
+.graph-edge--highlighted .graph-edge-path {
+  stroke: var(--color-text-primary);
+  stroke-width: 2;
+  opacity: 1;
+}
+
+.graph-edge--highlighted .graph-edge-path--delegation,
 .graph-edge--selected .graph-edge-path {
   stroke: var(--color-accent-solid);
-  stroke-width: 2.5;
+  stroke-width: 2.25;
+  opacity: 1;
+}
+
+.graph-edge-port {
+  fill: var(--color-bg-surface);
+  stroke: var(--color-accent-solid);
+  stroke-width: 1.5;
 }
 
 .graph-edge-label-bg {
@@ -1401,14 +1482,36 @@ body,
   font-size: 9.5px;
 }
 
+.graph-edge-count-bg {
+  fill: var(--color-bg-recessed);
+  stroke: var(--color-border-strong);
+  stroke-width: 1;
+}
+
+.graph-edge-count-text {
+  fill: var(--color-text-muted);
+  font-family: var(--font-mono);
+  font-size: 9px;
+}
+
 .graph-tool {
-  cursor: pointer;
+  cursor: grab;
+  transition: opacity var(--transition-fast);
+}
+
+.graph-tool--dimmed {
+  opacity: 0.28;
 }
 
 .graph-tool-rect {
   fill: var(--color-bg-recessed);
   stroke: var(--color-border-control);
   stroke-width: 1;
+  transition: stroke var(--transition-fast);
+}
+
+:where(.graph-tool:hover) .graph-tool-rect {
+  stroke: var(--color-text-secondary);
 }
 
 .graph-tool-rect--active {
@@ -1419,6 +1522,11 @@ body,
   stroke: var(--color-status-error);
 }
 
+.graph-tool--dragging {
+  cursor: grabbing;
+}
+
+.graph-tool--dragging .graph-tool-rect,
 .graph-tool--selected .graph-tool-rect {
   stroke: var(--color-accent-solid);
   stroke-width: 2;
@@ -1452,13 +1560,23 @@ body,
 }
 
 .graph-actor {
-  cursor: pointer;
+  cursor: grab;
+  transition: opacity var(--transition-fast);
+}
+
+.graph-actor--dimmed {
+  opacity: 0.28;
 }
 
 .graph-actor-rect {
   fill: var(--color-bg-surface);
   stroke: var(--color-border-control);
   stroke-width: 1;
+  transition: stroke var(--transition-fast);
+}
+
+:where(.graph-actor:hover) .graph-actor-rect {
+  stroke: var(--color-text-secondary);
 }
 
 .graph-actor-rect--user {
@@ -1475,13 +1593,49 @@ body,
   stroke-width: 1.5;
 }
 
+.graph-actor-band {
+  fill: var(--color-bg-recessed);
+}
+
+.graph-actor-accent--active,
+.graph-actor-accent--selected {
+  fill: var(--color-accent-solid);
+}
+
+.graph-actor-accent--error {
+  fill: var(--color-status-error);
+}
+
+.graph-actor-accent--user {
+  fill: var(--color-border-control);
+}
+
+.graph-actor-grip {
+  fill: var(--color-text-muted);
+  opacity: 0.45;
+  transition:
+    opacity var(--transition-fast),
+    fill var(--transition-fast);
+}
+
+:where(.graph-actor:hover) .graph-actor-grip {
+  opacity: 0.9;
+  fill: var(--color-text-secondary);
+}
+
+.graph-actor--dragging {
+  cursor: grabbing;
+}
+
+.graph-actor--dragging .graph-actor-grip {
+  opacity: 0.9;
+  fill: var(--color-text-secondary);
+}
+
+.graph-actor--dragging .graph-actor-rect,
 .graph-actor--selected .graph-actor-rect {
   stroke: var(--color-accent-solid);
   stroke-width: 2;
-}
-
-.graph-actor-band {
-  fill: var(--color-bg-recessed);
 }
 
 .graph-actor-divider {
