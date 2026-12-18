@@ -5,7 +5,7 @@ Memória persistente e legível para humanos/agentes: arquitetura, decisões, es
 
 ## Localização escolhida pelo usuário
 1. Dentro do projeto, em `.agent-control/`, para versionar junto ao código.
-2. Pasta central do Agent Control, fora do repositório.
+2. Pasta central do Agent Control, fora do repositório (`<dataDir>/memory/projects/<projectId>/`, conforme [ADR-0009](../decisoes/ADR-0009-memoria-operacional-editor-e-consistencia.md)). O contexto global do desenvolvedor fica em `<dataDir>/memory/global/`.
 
 ## Estrutura inicial
 ```text
@@ -22,7 +22,7 @@ Memória persistente e legível para humanos/agentes: arquitetura, decisões, es
   logs/
     activity.md
 ```
-Arquivos de design só são necessários quando aplicáveis.
+Arquivos de design só são necessários quando aplicáveis. Conforme [ADR-0009](../decisoes/ADR-0009-memoria-operacional-editor-e-consistencia.md), os **7 arquivos mínimos obrigatórios** para encerrar o onboarding são `README.md`, `PROJECT_CONTEXT.md`, `ARCHITECTURE.md`, `CURRENT_STATE.md`, `DECISIONS.md`, `TODO.md` e `logs/activity.md`; `AGENT_INSTRUCTIONS.md`, `IMPLEMENTATION_HISTORY.md`, `design/DESIGN_SYSTEM.md` e `design/UI_UX.md` são reconhecidos como complementares/condicionais.
 
 ## Onboarding
 1. Usuário seleciona projeto.
