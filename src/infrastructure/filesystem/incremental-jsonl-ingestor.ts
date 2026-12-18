@@ -114,7 +114,9 @@ export class IncrementalJsonlIngestor {
       fileSize = stats.size;
 
       if (existingCursor) {
-        const wasTruncated = fileSize < existingCursor.byteOffset;
+        const wasTruncated =
+          fileSize < existingCursor.byteOffset ||
+          fileSize < existingCursor.fileSize;
         const previousPrefixLen = Math.min(
           existingCursor.fileSize,
           HEADER_FINGERPRINT_BYTES,
