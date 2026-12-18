@@ -1,0 +1,37 @@
+# Documentação do Agent Control
+
+Mapa da documentação do produto. Esta documentação é a referência para implementação; requisitos descritos como planejados não devem ser apresentados como funcionalidades já existentes.
+
+## Produto
+- [Visão e requisitos](produto/visao-e-requisitos.md)
+- [Roadmap](produto/roadmap.md)
+- [Pendências e itens adiados](produto/pending.md)
+
+## Arquitetura
+- [Visão geral](arquitetura/visao-geral.md)
+- [Modelo canônico de eventos](arquitetura/modelo-de-eventos.md)
+- [Memória operacional](arquitetura/contexto-operacional.md)
+
+## Integrações
+- [Estratégia de adaptadores](integracoes/adaptadores.md)
+- [Antigravity](integracoes/antigravity.md)
+
+## Dados e segurança
+- [Persistência local](dados/persistencia-local.md)
+- [Privacidade e limites de confiança](seguranca/privacidade.md)
+
+## Interface
+- [Experiência e visualização](interface/experiencia-e-visualizacao.md)
+- [Skills e editor](interface/skills-e-editor.md)
+
+## Engenharia
+- [Desenvolvimento e build](operacao/desenvolvimento-build.md)
+- [Estratégia de testes](testes/estrategia.md)
+
+## Decisões
+- [ADR-0001 — Arquitetura inicial](decisoes/ADR-0001-arquitetura-inicial.md)
+- [ADR-0002 — Memória Markdown](decisoes/ADR-0002-memoria-markdown.md)
+- [ADR-0003 — Observabilidade via harness](decisoes/ADR-0003-observabilidade-harness.md)
+
+### Manutenção
+Atualize o documento temático junto com mudanças de comportamento/contrato. Registre decisões estruturais em ADRs. Mantenha adiamentos em `produto/pending.md`. Não documente como implementado algo que ainda está apenas especificado.
