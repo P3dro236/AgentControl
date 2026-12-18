@@ -5,6 +5,7 @@ import type {
   ProjectRecord,
   SystemStatus,
 } from '../../shared/ipc/contracts';
+import { AntigravityPanel } from './AntigravityPanel';
 
 export type StatusLoadState =
   | { readonly kind: 'loading' }
@@ -63,11 +64,18 @@ export function MonitoringStage({
             <h1 className="stage-title">Sem agentes ativos</h1>
           </div>
           <p className="stage-description">
-            Nenhuma execução de harness em andamento. O núcleo de eventos e o
-            file watcher estão ativos; o fluxograma visual entra na Fase 3 —
-            nenhum evento é simulado.
+            Nenhuma execução de harness em andamento. O núcleo de eventos, o
+            file watcher e o adaptador Antigravity estão ativos; o fluxograma
+            visual entra na Fase 3 — nenhum evento é simulado.
           </p>
         </div>
+
+        {selectedProject && (
+          <AntigravityPanel
+            project={selectedProject}
+            onSynced={onRefreshEvents}
+          />
+        )}
 
         {selectedProject && (
           <section className="events-panel" aria-labelledby="events-heading">
@@ -129,7 +137,7 @@ export function MonitoringStage({
             <h2 id="diagnostics-heading" className="panel-heading">
               Diagnóstico da fundação local
             </h2>
-            <span className="phase-tag tabular">Fase 1</span>
+            <span className="phase-tag tabular">Fase 2</span>
           </div>
 
           {statusState.kind === 'loading' && (

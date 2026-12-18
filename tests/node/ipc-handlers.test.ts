@@ -237,4 +237,143 @@ describe('IPC handlers (seguranca e validacao)', () => {
       query?.(frame, { projectId: 'p1', fidelity: 'native', limit: 50 }),
     ).toMatchObject({ ok: true });
   });
+
+  it('valida canais Antigravity da Fase 2 incluindo autorizacao explicita', () => {
+    const project = {
+      id: 'p1',
+      name: 'demo',
+      rootPath: tmpdir(),
+      memoryLocation: 'project' as const,
+      createdAt: '2026-12-18T00:00:00.000Z',
+      updatedAt: '2026-12-18T00:00:00.000Z',
+    };
+    const antigravity = {
+      id: 'antigravity' as const,
+      displayName: 'Antigravity',
+      detect: vi.fn().mockReturnValue({
+        detected: true,
+        detectedPaths: ['/fake/.gemini/antigravity'],
+        capabilities: {
+          sessions: 'available',
+          agents: 'available',
+          delegation: 'available',
+          messages: 'available',
+          tools: 'available',
+          phases: 'available',
+          commands: 'available',
+          files: 'available',
+          runningSessions: 'available',
+          cursorResume: 'available',
+        },
+      }),
+      inspectCapabilities: vi.fn(),
+      previewConfiguration: vi.fn().mockReturnValue({
+        harness: 'antigravity',
+        projectId: 'p1',
+        detailProfile: 'essential',
+        enableDiagnosticRule: false,
+        mayIncreaseTokens: false,
+        files: [],
+        structuredPrompt: 'prompt',
+      }),
+      applyConfiguration: vi.fn().mockReturnValue({
+        projectId: 'p1',
+        harness: 'antigravity',
+        enabled: true,
+        detailProfile: 'essential',
+        enableDiagnosticRule: false,
+        authorizedAt: '2026-12-18T00:00:00.000Z',
+        updatedAt: '2026-12-18T00:00:00.000Z',
+      }),
+      syncProject: vi.fn().mockReturnValue({
+        sessionsDiscovered: 1,
+        eventsAccepted: 3,
+        duplicatesSkipped: 0,
+        diagnosticsEmitted: 0,
+        sourcesRead: 1,
+      }),
+      uninstall: vi.fn(),
+    };
+
+    registerIpcHandlers(
+      {
+        getSystemHealth: createUseCase(),
+        antigravity,
+        findProjectById: (id) => (id === 'p1' ? project : null),
+        findIntegration: () => null,
+      },
+      { allowedFileUrl: ALLOWED_FILE_URL, platform: 'win32' },
+    );
+
+    const byChannel = new Map(
+      handleMock.mock.calls.map((c) => [
+        c[0] as string,
+        c[1] as (
+          event: { senderFrame: { url: string; parent: unknown } | null },
+          ...args: unknown[]
+        ) => unknown,
+      ]),
+    );
+    const frame = { senderFrame: { url: ALLOWED_FILE_URL, parent: null } };
+
+    expect(
+      byChannel.get(IPC_CHANNELS.INTEGRATIONS_ANTIGRAVITY_STATUS)?.(
+        { senderFrame: null },
+        { projectId: 'p1' },
+      ),
+    ).toMatchObject({ ok: false, error: { code: 'UNAUTHORIZED_SENDER' } });
+
+    expect(
+      byChannel.get(IPC_CHANNELS.INTEGRATIONS_ANTIGRAVITY_STATUS)?.(frame, {
+        projectId: 'missing',
+      }),
+    ).toMatchObject({ ok: false, error: { code: 'PROJECT_NOT_FOUND' } });
+
+    expect(
+      byChannel.get(IPC_CHANNELS.INTEGRATIONS_ANTIGRAVITY_STATUS)?.(frame, {
+        projectId: 'p1',
+      }),
+    ).toMatchObject({ ok: true });
+
+    expect(
+      byChannel.get(IPC_CHANNELS.INTEGRATIONS_ANTIGRAVITY_PREVIEW)?.(frame, {
+        projectId: 'p1',
+        detailProfile: 'invalid',
+        enableDiagnosticRule: false,
+      }),
+    ).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENTS' } });
+
+    expect(
+      byChannel.get(IPC_CHANNELS.INTEGRATIONS_ANTIGRAVITY_CONFIGURE)?.(frame, {
+        projectId: 'p1',
+        detailProfile: 'essential',
+        enableDiagnosticRule: false,
+        authorized: false,
+      }),
+    ).toMatchObject({ ok: false, error: { code: 'AUTHORIZATION_REQUIRED' } });
+    expect(antigravity.applyConfiguration).not.toHaveBeenCalled();
+
+    expect(
+      byChannel.get(IPC_CHANNELS.INTEGRATIONS_ANTIGRAVITY_CONFIGURE)?.(frame, {
+        projectId: 'p1',
+        detailProfile: 'essential',
+        enableDiagnosticRule: false,
+        authorized: true,
+      }),
+    ).toMatchObject({ ok: true });
+    expect(antigravity.applyConfiguration).toHaveBeenCalledTimes(1);
+
+    expect(
+      byChannel.get(IPC_CHANNELS.INTEGRATIONS_ANTIGRAVITY_SYNC)?.(frame, {
+        projectId: 'p1',
+      }),
+    ).toMatchObject({ ok: true, data: { eventsAccepted: 3 } });
+
+    expect(
+      byChannel.get(IPC_CHANNELS.INTEGRATIONS_ANTIGRAVITY_UNINSTALL)?.(frame, {
+        projectId: 'p1',
+      }),
+    ).toMatchObject({ ok: true, data: { removed: true } });
+    expect(antigravity.uninstall).toHaveBeenCalledWith(project);
+  });
 });

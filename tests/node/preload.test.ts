@@ -31,12 +31,17 @@ describe('preload bridge isolado', () => {
 
     expect(apiKey).toBe('agentControl');
     expect(Object.keys(api).sort()).toEqual([
+      'configureAntigravity',
+      'getAntigravityStatus',
       'getSystemStatus',
       'listProjects',
       'listSessions',
       'pickDirectory',
+      'previewAntigravityConfiguration',
       'queryEvents',
       'registerProject',
+      'syncAntigravity',
+      'uninstallAntigravity',
     ]);
 
     await api.getSystemStatus?.('argumento-indevido', { secret: true });
@@ -44,5 +49,11 @@ describe('preload bridge isolado', () => {
 
     await api.listProjects?.('extra');
     expect(invokeMock).toHaveBeenCalledWith(IPC_CHANNELS.PROJECTS_LIST);
+
+    await api.syncAntigravity?.({ projectId: 'p1' }, 'extra-ignored');
+    expect(invokeMock).toHaveBeenCalledWith(
+      IPC_CHANNELS.INTEGRATIONS_ANTIGRAVITY_SYNC,
+      { projectId: 'p1' },
+    );
   });
 });

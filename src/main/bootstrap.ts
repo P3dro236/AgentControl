@@ -1,5 +1,7 @@
 import { join } from 'node:path';
 import { app } from 'electron';
+import { AntigravityAdapter } from '../adapters/harness/antigravity';
+import type { HarnessAdapterPort } from '../core/ports/adapter-port';
 import { GetSystemHealthUseCase } from '../core/use-cases/get-system-health';
 import { IngestEventsUseCase } from '../core/use-cases/ingest-events';
 import {
@@ -27,6 +29,7 @@ export interface MainRuntimeContext {
   readonly listSessions: ListSessionsUseCase;
   readonly queryEvents: QueryEventsUseCase;
   readonly watchers: WatcherCoordinator;
+  readonly antigravity: HarnessAdapterPort;
   readonly shutdown: () => void;
 }
 
@@ -72,6 +75,11 @@ export function bootstrapMainRuntime(
   const listSessions = new ListSessionsUseCase(persistence.sessions);
   const queryEvents = new QueryEventsUseCase(persistence.events);
   const watchers = new WatcherCoordinator(ingestEvents);
+  const antigravity = new AntigravityAdapter({
+    persistence,
+    ingestEvents,
+    dataDir,
+  });
 
   if (options.enableWatchers !== false) {
     for (const project of listProjects.execute()) {
@@ -98,6 +106,7 @@ export function bootstrapMainRuntime(
     listSessions,
     queryEvents,
     watchers,
+    antigravity,
     shutdown,
   };
 }

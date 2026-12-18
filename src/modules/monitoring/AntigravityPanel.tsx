@@ -1,0 +1,532 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type {
+  AdapterCapabilities,
+  AdapterSyncSummary,
+  AntigravityIntegrationStatus,
+  ConfigurationPreview,
+  DetailProfile,
+  ProjectRecord,
+} from '../../shared/ipc/contracts';
+
+interface AntigravityPanelProps {
+  readonly project: ProjectRecord;
+  readonly onSynced: () => void;
+}
+
+const CAPABILITY_LABELS: readonly {
+  readonly key: keyof AdapterCapabilities;
+  readonly label: string;
+}[] = [
+  { key: 'sessions', label: 'Sessões' },
+  { key: 'agents', label: 'Agentes' },
+  { key: 'delegation', label: 'Delegação' },
+  { key: 'messages', label: 'Mensagens' },
+  { key: 'tools', label: 'Ferramentas' },
+  { key: 'phases', label: 'Fases' },
+  { key: 'commands', label: 'Comandos' },
+  { key: 'files', label: 'Arquivos' },
+  { key: 'runningSessions', label: 'Em andamento' },
+  { key: 'cursorResume', label: 'Retomada' },
+] as const;
+
+export function AntigravityPanel({ project, onSynced }: AntigravityPanelProps) {
+  const [status, setStatus] = useState<AntigravityIntegrationStatus | null>(
+    null,
+  );
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [selectedProfile, setSelectedProfile] =
+    useState<DetailProfile>('essential');
+  const [enableDiagnosticRule, setEnableDiagnosticRule] = useState(false);
+  const [preview, setPreview] = useState<ConfigurationPreview | null>(null);
+  const [authorized, setAuthorized] = useState(false);
+  const [copiedPrompt, setCopiedPrompt] = useState(false);
+  const [syncSummary, setSyncSummary] = useState<AdapterSyncSummary | null>(
+    null,
+  );
+
+  const requestIdRef = useRef(0);
+
+  const loadStatus = useCallback(async (projectId: string) => {
+    const bridge = window.agentControl;
+    if (!bridge) {
+      setLoading(false);
+      return;
+    }
+
+    const requestId = requestIdRef.current + 1;
+    requestIdRef.current = requestId;
+    setLoading(true);
+    setErrorMessage(null);
+
+    try {
+      const result = await bridge.getAntigravityStatus({ projectId });
+      if (requestIdRef.current !== requestId) {
+        return;
+      }
+      if (!result.ok) {
+        setStatus(null);
+        setErrorMessage(result.error.message);
+      } else {
+        setStatus(result.data);
+        if (result.data.integration) {
+          setSelectedProfile(result.data.integration.detailProfile);
+          setEnableDiagnosticRule(result.data.integration.enableDiagnosticRule);
+        } else {
+          setSelectedProfile('essential');
+          setEnableDiagnosticRule(false);
+        }
+      }
+    } catch {
+      if (requestIdRef.current !== requestId) {
+        return;
+      }
+      setStatus(null);
+      setErrorMessage(
+        'Erro inesperado ao consultar estado da integração Antigravity.',
+      );
+    } finally {
+      if (requestIdRef.current === requestId) {
+        setLoading(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    setPreview(null);
+    setAuthorized(false);
+    setCopiedPrompt(false);
+    setSyncSummary(null);
+    void loadStatus(project.id);
+    return () => {
+      requestIdRef.current += 1;
+    };
+  }, [project.id, loadStatus]);
+
+  const handleSelectProfile = (profile: DetailProfile) => {
+    setSelectedProfile(profile);
+    if (profile !== 'diagnostic') {
+      setEnableDiagnosticRule(false);
+    }
+    setPreview(null);
+    setAuthorized(false);
+    setErrorMessage(null);
+  };
+
+  const handlePreview = async () => {
+    const bridge = window.agentControl;
+    if (!bridge) {
+      return;
+    }
+    const requestId = requestIdRef.current;
+    setBusy(true);
+    setErrorMessage(null);
+    setCopiedPrompt(false);
+    setAuthorized(false);
+    try {
+      const result = await bridge.previewAntigravityConfiguration({
+        projectId: project.id,
+        detailProfile: selectedProfile,
+        enableDiagnosticRule:
+          selectedProfile === 'diagnostic' ? enableDiagnosticRule : false,
+      });
+      if (requestIdRef.current !== requestId) {
+        return;
+      }
+      if (!result.ok) {
+        setErrorMessage(result.error.message);
+      } else {
+        setPreview(result.data);
+      }
+    } catch {
+      if (requestIdRef.current === requestId) {
+        setErrorMessage('Erro inesperado ao gerar pré-visualização.');
+      }
+    } finally {
+      if (requestIdRef.current === requestId) {
+        setBusy(false);
+      }
+    }
+  };
+
+  const handleConfigure = async () => {
+    const bridge = window.agentControl;
+    if (!bridge || !authorized) {
+      return;
+    }
+    const requestId = requestIdRef.current;
+    setBusy(true);
+    setErrorMessage(null);
+    try {
+      const result = await bridge.configureAntigravity({
+        projectId: project.id,
+        detailProfile: selectedProfile,
+        enableDiagnosticRule:
+          selectedProfile === 'diagnostic' ? enableDiagnosticRule : false,
+        authorized: true,
+      });
+      if (requestIdRef.current !== requestId) {
+        return;
+      }
+      if (!result.ok) {
+        setErrorMessage(result.error.message);
+      } else {
+        setPreview(null);
+        setAuthorized(false);
+        setStatus((current) =>
+          current ? { ...current, integration: result.data } : current,
+        );
+      }
+    } catch {
+      if (requestIdRef.current === requestId) {
+        setErrorMessage('Erro inesperado ao aplicar configuração.');
+      }
+    } finally {
+      if (requestIdRef.current === requestId) {
+        setBusy(false);
+      }
+    }
+  };
+
+  const handleSync = async () => {
+    const bridge = window.agentControl;
+    if (!bridge) {
+      return;
+    }
+    const requestId = requestIdRef.current;
+    setBusy(true);
+    setErrorMessage(null);
+    try {
+      const result = await bridge.syncAntigravity({ projectId: project.id });
+      if (requestIdRef.current !== requestId) {
+        return;
+      }
+      if (!result.ok) {
+        setErrorMessage(result.error.message);
+      } else {
+        setSyncSummary(result.data);
+        onSynced();
+      }
+    } catch {
+      if (requestIdRef.current === requestId) {
+        setErrorMessage('Erro inesperado ao sincronizar captura.');
+      }
+    } finally {
+      if (requestIdRef.current === requestId) {
+        setBusy(false);
+      }
+    }
+  };
+
+  const handleUninstall = async () => {
+    const bridge = window.agentControl;
+    if (!bridge) {
+      return;
+    }
+    const requestId = requestIdRef.current;
+    setBusy(true);
+    setErrorMessage(null);
+    try {
+      const result = await bridge.uninstallAntigravity({
+        projectId: project.id,
+      });
+      if (requestIdRef.current !== requestId) {
+        return;
+      }
+      if (!result.ok) {
+        setErrorMessage(result.error.message);
+      } else {
+        setPreview(null);
+        setAuthorized(false);
+        setSyncSummary(null);
+        setStatus((current) =>
+          current ? { ...current, integration: null } : current,
+        );
+      }
+    } catch {
+      if (requestIdRef.current === requestId) {
+        setErrorMessage('Erro inesperado ao remover integração.');
+      }
+    } finally {
+      if (requestIdRef.current === requestId) {
+        setBusy(false);
+      }
+    }
+  };
+
+  const handleCopyPrompt = async (promptText: string) => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(promptText);
+        setCopiedPrompt(true);
+      }
+    } catch {
+      setErrorMessage('Não foi possível copiar o prompt automaticamente.');
+    }
+  };
+
+  const activeSpec = status?.profiles.find((p) => p.id === selectedProfile);
+  const integration = status?.integration ?? null;
+  const activeProfileLabel = status?.profiles.find(
+    (p) => p.id === integration?.detailProfile,
+  )?.label;
+
+  return (
+    <section
+      className="integration-panel"
+      aria-labelledby="antigravity-integration-heading"
+    >
+      <div className="diagnostics-header">
+        <h2 id="antigravity-integration-heading" className="panel-heading">
+          Integração · Antigravity
+        </h2>
+        <span
+          className={
+            integration?.enabled
+              ? 'phase-tag tabular'
+              : 'integration-status-tag tabular'
+          }
+        >
+          {integration?.enabled
+            ? `Ativa · ${activeProfileLabel ?? integration.detailProfile}`
+            : 'Não configurada'}
+        </span>
+      </div>
+
+      {loading && (
+        <p className="diagnostics-message" role="status">
+          Verificando detecção do Antigravity...
+        </p>
+      )}
+
+      {!loading && status && (
+        <div className="integration-body">
+          <p className="integration-detection">
+            {status.detection.detected
+              ? `Instalação local detectada (${status.detection.detectedPaths.length} ${status.detection.detectedPaths.length === 1 ? 'diretório' : 'diretórios'}).`
+              : 'Antigravity não detectado nos diretórios padrão. Você ainda pode revisar e configurar os hooks do projeto.'}
+          </p>
+
+          <ul className="capabilities-list" aria-label="Capacidades declaradas">
+            {CAPABILITY_LABELS.map(({ key, label }) => {
+              const available =
+                status.detection.capabilities[key] === 'available';
+              return (
+                <li key={key} className="capability-item">
+                  <span>{label}</span>
+                  <span
+                    className={
+                      available
+                        ? 'capability-state capability-state--ok tabular'
+                        : 'capability-state tabular'
+                    }
+                  >
+                    {available ? 'disponível' : 'indisponível'}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+
+          <fieldset className="profile-fieldset">
+            <legend className="profile-legend">Perfil de detalhamento</legend>
+            <div className="profile-grid">
+              {status.profiles.map((spec) => {
+                const checked = selectedProfile === spec.id;
+                return (
+                  <label
+                    key={spec.id}
+                    className={
+                      checked
+                        ? 'profile-card profile-card--selected'
+                        : 'profile-card'
+                    }
+                  >
+                    <input
+                      type="radio"
+                      name={`antigravity-profile-${project.id}`}
+                      value={spec.id}
+                      checked={checked}
+                      disabled={busy}
+                      onChange={() => handleSelectProfile(spec.id)}
+                    />
+                    <span className="profile-card-title">{spec.label}</span>
+                    <span className="profile-card-summary">{spec.summary}</span>
+                  </label>
+                );
+              })}
+            </div>
+          </fieldset>
+
+          {activeSpec?.mayIncreaseTokens && activeSpec.tokenWarning && (
+            <div className="token-warning" role="note">
+              {activeSpec.tokenWarning}
+            </div>
+          )}
+
+          {selectedProfile === 'diagnostic' && (
+            <label className="checkbox-row">
+              <input
+                type="checkbox"
+                checked={enableDiagnosticRule}
+                disabled={busy}
+                onChange={(event) => {
+                  setEnableDiagnosticRule(event.target.checked);
+                  setPreview(null);
+                  setAuthorized(false);
+                }}
+              />
+              <span>
+                Incluir regra opcional de observabilidade (
+                <code className="tabular">
+                  .agents/rules/agent-control-observability.md
+                </code>
+                )
+              </span>
+            </label>
+          )}
+
+          <div className="integration-actions">
+            <button
+              type="button"
+              className="rail-action-btn integration-btn-primary"
+              disabled={busy}
+              onClick={() => void handlePreview()}
+            >
+              Revisar alterações
+            </button>
+            {integration?.enabled && (
+              <>
+                <button
+                  type="button"
+                  className="rail-action-btn"
+                  disabled={busy}
+                  onClick={() => void handleSync()}
+                >
+                  Sincronizar captura
+                </button>
+                <button
+                  type="button"
+                  className="rail-action-btn"
+                  disabled={busy}
+                  onClick={() => void handleUninstall()}
+                >
+                  Remover integração
+                </button>
+              </>
+            )}
+          </div>
+
+          {preview && (
+            <section
+              className="preview-box"
+              aria-label="Pré-visualização de alterações"
+            >
+              <h3 className="panel-heading">
+                Arquivos que serão modificados ({preview.files.length})
+              </h3>
+              <ul className="preview-files">
+                {preview.files.map((file) => (
+                  <li key={file.path} className="preview-file-item">
+                    <div className="preview-file-head">
+                      <span className="preview-file-path tabular">
+                        {file.path}
+                      </span>
+                      <span className="module-badge tabular">
+                        {file.action === 'create' ? 'criar' : 'atualizar'}
+                      </span>
+                    </div>
+                    <p className="preview-file-desc">{file.description}</p>
+                    {file.backupPath && (
+                      <p className="preview-file-desc tabular">
+                        Backup automático: {file.backupPath}
+                      </p>
+                    )}
+                    <details className="preview-details">
+                      <summary>Ver conteúdo gerado</summary>
+                      <pre className="ag-code tabular">
+                        {file.previewContent}
+                      </pre>
+                    </details>
+                  </li>
+                ))}
+              </ul>
+
+              <div className="preview-prompt">
+                <div className="preview-file-head">
+                  <span className="panel-heading">
+                    Prompt estruturado de referência
+                  </span>
+                  <button
+                    type="button"
+                    className="rail-action-btn"
+                    onClick={() =>
+                      void handleCopyPrompt(preview.structuredPrompt)
+                    }
+                  >
+                    {copiedPrompt ? 'Copiado' : 'Copiar prompt'}
+                  </button>
+                </div>
+                <pre className="ag-code tabular">
+                  {preview.structuredPrompt}
+                </pre>
+              </div>
+
+              <label className="checkbox-row checkbox-row--auth">
+                <input
+                  type="checkbox"
+                  checked={authorized}
+                  disabled={busy}
+                  onChange={(event) => setAuthorized(event.target.checked)}
+                />
+                <span>
+                  Autorizo aplicar estas alterações nos arquivos listados
+                </span>
+              </label>
+
+              <div className="integration-actions">
+                <button
+                  type="button"
+                  className="rail-action-btn integration-btn-primary"
+                  disabled={!authorized || busy}
+                  onClick={() => void handleConfigure()}
+                >
+                  Autorizar e configurar
+                </button>
+                <button
+                  type="button"
+                  className="rail-action-btn"
+                  disabled={busy}
+                  onClick={() => {
+                    setPreview(null);
+                    setAuthorized(false);
+                  }}
+                >
+                  Cancelar
+                </button>
+              </div>
+            </section>
+          )}
+
+          {syncSummary && (
+            <p className="diagnostics-message tabular" role="status">
+              Sincronização concluída: {syncSummary.eventsAccepted} eventos
+              aceitos, {syncSummary.duplicatesSkipped} duplicados,{' '}
+              {syncSummary.sessionsDiscovered} sessões descobertas.
+            </p>
+          )}
+        </div>
+      )}
+
+      {errorMessage && (
+        <p
+          className="diagnostics-message diagnostics-message--error"
+          role="alert"
+        >
+          {errorMessage}
+        </p>
+      )}
+    </section>
+  );
+}

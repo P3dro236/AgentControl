@@ -62,16 +62,25 @@ function startApplication(): void {
     app.isPackaged,
   );
 
-  runtime = bootstrapMainRuntime({ enableWatchers: !isSmokeTest });
+  const activeRuntime = bootstrapMainRuntime({ enableWatchers: !isSmokeTest });
+  runtime = activeRuntime;
 
   registerIpcHandlers(
     {
-      getSystemHealth: runtime.getSystemHealth,
-      listProjects: runtime.listProjects,
-      registerProject: runtime.registerProject,
-      listSessions: runtime.listSessions,
-      queryEvents: runtime.queryEvents,
-      watchers: runtime.watchers,
+      getSystemHealth: activeRuntime.getSystemHealth,
+      listProjects: activeRuntime.listProjects,
+      registerProject: activeRuntime.registerProject,
+      listSessions: activeRuntime.listSessions,
+      queryEvents: activeRuntime.queryEvents,
+      watchers: activeRuntime.watchers,
+      antigravity: activeRuntime.antigravity,
+      findProjectById: (projectId) =>
+        activeRuntime.persistence.projects.findById(projectId),
+      findIntegration: (projectId, harness) =>
+        activeRuntime.persistence.integrations.findByProjectAndHarness(
+          projectId,
+          harness,
+        ),
       getWindow: () => mainWindow,
     },
     {

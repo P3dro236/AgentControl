@@ -36,6 +36,95 @@ function createBridge(
       .mockResolvedValue({ ok: true, data: { canceled: true } }),
     listSessions: vi.fn().mockResolvedValue({ ok: true, data: [] }),
     queryEvents: vi.fn().mockResolvedValue({ ok: true, data: [] }),
+    getAntigravityStatus: vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        detection: {
+          detected: true,
+          detectedPaths: ['/fake/.gemini/antigravity'],
+          capabilities: {
+            sessions: 'available',
+            agents: 'available',
+            delegation: 'available',
+            messages: 'available',
+            tools: 'available',
+            phases: 'available',
+            commands: 'available',
+            files: 'available',
+            runningSessions: 'available',
+            cursorResume: 'available',
+          },
+        },
+        integration: null,
+        profiles: [
+          {
+            id: 'essential',
+            label: 'Essencial',
+            summary: 'Metadados essenciais.',
+            mayIncreaseTokens: false,
+          },
+          {
+            id: 'detailed',
+            label: 'Detalhado',
+            summary: 'Resumos seguros.',
+            mayIncreaseTokens: false,
+          },
+          {
+            id: 'diagnostic',
+            label: 'Diagnóstico',
+            summary: 'Payloads completos e regra opcional.',
+            mayIncreaseTokens: true,
+            tokenWarning: 'Atenção: pode consumir orçamento de regras.',
+          },
+        ],
+      },
+    }),
+    previewAntigravityConfiguration: vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        harness: 'antigravity',
+        projectId: 'proj-1',
+        detailProfile: 'diagnostic',
+        enableDiagnosticRule: true,
+        mayIncreaseTokens: true,
+        tokenWarning: 'Atenção: pode consumir orçamento de regras.',
+        files: [
+          {
+            path: '.agents/hooks.json',
+            action: 'create',
+            previewContent: '{}',
+            description: 'Hooks locais do Antigravity.',
+          },
+        ],
+        structuredPrompt: 'Prompt de referência',
+      },
+    }),
+    configureAntigravity: vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        projectId: 'proj-1',
+        harness: 'antigravity',
+        enabled: true,
+        detailProfile: 'diagnostic',
+        enableDiagnosticRule: true,
+        authorizedAt: '2026-12-18T02:00:00.000Z',
+        updatedAt: '2026-12-18T02:00:00.000Z',
+      },
+    }),
+    syncAntigravity: vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        sessionsDiscovered: 1,
+        eventsAccepted: 4,
+        duplicatesSkipped: 0,
+        diagnosticsEmitted: 0,
+        sourcesRead: 1,
+      },
+    }),
+    uninstallAntigravity: vi.fn().mockResolvedValue({
+      ok: true,
+      data: { removed: true },
+    }),
     ...overrides,
   };
 }
@@ -230,5 +319,95 @@ describe('App shell da Fase 1', () => {
     });
     await Promise.resolve();
     expect(screen.queryByText('tardio')).toBeNull();
+  });
+
+  it('exibe aviso de tokens em Diagnostico e exige autorizacao explicita antes de configurar Antigravity', async () => {
+    const configureMock = vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        projectId: 'proj-1',
+        harness: 'antigravity',
+        enabled: true,
+        detailProfile: 'diagnostic',
+        enableDiagnosticRule: true,
+        authorizedAt: '2026-12-18T02:00:00.000Z',
+        updatedAt: '2026-12-18T02:00:00.000Z',
+      },
+    });
+    const syncMock = vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        sessionsDiscovered: 2,
+        eventsAccepted: 5,
+        duplicatesSkipped: 1,
+        diagnosticsEmitted: 0,
+        sourcesRead: 2,
+      },
+    });
+
+    setBridge(
+      createBridge({
+        listProjects: vi.fn().mockResolvedValue({
+          ok: true,
+          data: [
+            {
+              id: 'proj-1',
+              name: 'AgentControl',
+              rootPath: '/repos/agent-control',
+              memoryLocation: 'project',
+              createdAt: '2026-12-18T00:00:00.000Z',
+              updatedAt: '2026-12-18T00:00:00.000Z',
+            },
+          ],
+        }),
+        configureAntigravity: configureMock,
+        syncAntigravity: syncMock,
+      }),
+    );
+
+    render(<App />);
+
+    expect(await screen.findByText(/Integração · Antigravity/)).toBeTruthy();
+    expect(await screen.findByText(/Instalação local detectada/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('radio', { name: /Diagnóstico/ }));
+    expect(
+      screen.getByText('Atenção: pode consumir orçamento de regras.'),
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByLabelText(/Incluir regra opcional/));
+    fireEvent.click(screen.getByRole('button', { name: 'Revisar alterações' }));
+
+    expect(await screen.findByText('.agents/hooks.json')).toBeTruthy();
+    const confirmBtn = screen.getByRole('button', {
+      name: 'Autorizar e configurar',
+    }) as HTMLButtonElement;
+    expect(confirmBtn.disabled).toBe(true);
+
+    fireEvent.click(
+      screen.getByLabelText(
+        'Autorizo aplicar estas alterações nos arquivos listados',
+      ),
+    );
+    expect(confirmBtn.disabled).toBe(false);
+
+    fireEvent.click(confirmBtn);
+    expect(await screen.findByText('Ativa · Diagnóstico')).toBeTruthy();
+    expect(configureMock).toHaveBeenCalledWith({
+      projectId: 'proj-1',
+      detailProfile: 'diagnostic',
+      enableDiagnosticRule: true,
+      authorized: true,
+    });
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Sincronizar captura' }),
+    );
+    expect(
+      await screen.findByText(
+        /Sincronização concluída: 5 eventos aceitos, 1 duplicados, 2 sessões descobertas/,
+      ),
+    ).toBeTruthy();
+    expect(syncMock).toHaveBeenCalledWith({ projectId: 'proj-1' });
   });
 });

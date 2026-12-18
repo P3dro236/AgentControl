@@ -2,6 +2,9 @@ import { contextBridge, ipcRenderer } from 'electron';
 import { IPC_CHANNELS } from '../shared/ipc/channels';
 import type {
   AgentControlBridge,
+  AntigravityConfigurePayload,
+  AntigravityPreviewPayload,
+  AntigravityProjectPayload,
   ListSessionsPayload,
   QueryEventsPayload,
   RegisterProjectPayload,
@@ -17,6 +20,22 @@ const agentControlBridge: AgentControlBridge = {
     ipcRenderer.invoke(IPC_CHANNELS.SESSIONS_LIST, payload),
   queryEvents: (payload: QueryEventsPayload) =>
     ipcRenderer.invoke(IPC_CHANNELS.EVENTS_QUERY, payload),
+  getAntigravityStatus: (payload: AntigravityProjectPayload) =>
+    ipcRenderer.invoke(IPC_CHANNELS.INTEGRATIONS_ANTIGRAVITY_STATUS, payload),
+  previewAntigravityConfiguration: (payload: AntigravityPreviewPayload) =>
+    ipcRenderer.invoke(IPC_CHANNELS.INTEGRATIONS_ANTIGRAVITY_PREVIEW, payload),
+  configureAntigravity: (payload: AntigravityConfigurePayload) =>
+    ipcRenderer.invoke(
+      IPC_CHANNELS.INTEGRATIONS_ANTIGRAVITY_CONFIGURE,
+      payload,
+    ),
+  syncAntigravity: (payload: AntigravityProjectPayload) =>
+    ipcRenderer.invoke(IPC_CHANNELS.INTEGRATIONS_ANTIGRAVITY_SYNC, payload),
+  uninstallAntigravity: (payload: AntigravityProjectPayload) =>
+    ipcRenderer.invoke(
+      IPC_CHANNELS.INTEGRATIONS_ANTIGRAVITY_UNINSTALL,
+      payload,
+    ),
 };
 
 contextBridge.exposeInMainWorld('agentControl', agentControlBridge);

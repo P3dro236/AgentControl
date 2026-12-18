@@ -2,9 +2,18 @@ import { realpathSync, statSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 import { type BrowserWindow, dialog, ipcMain } from 'electron';
 import {
+  DETAIL_PROFILE_SPECS,
+  DETAIL_PROFILES,
+  type DetailProfile,
+  type IntegrationHarnessId,
+  type ProjectIntegrationRecord,
+} from '../core/domain/integration';
+import type { ProjectRecord } from '../core/domain/project';
+import {
   EVENT_FIDELITIES,
   type EventFidelity,
 } from '../core/events/canonical-event';
+import type { HarnessAdapterPort } from '../core/ports/adapter-port';
 import type { GetSystemHealthUseCase } from '../core/use-cases/get-system-health';
 import type {
   ListProjectsUseCase,
@@ -24,6 +33,7 @@ import type { WatcherCoordinator } from './watcher-coordinator';
 
 const LOCALHOST_HOSTS = new Set(['localhost', '127.0.0.1']);
 const FIDELITY_SET = new Set<string>(EVENT_FIDELITIES);
+const DETAIL_PROFILE_SET = new Set<string>(DETAIL_PROFILES);
 const MAX_STRING_LENGTH = 512;
 
 export interface TrustedOriginPolicy {
@@ -109,6 +119,12 @@ export interface IpcHandlersDependencies {
   readonly listSessions?: ListSessionsUseCase;
   readonly queryEvents?: QueryEventsUseCase;
   readonly watchers?: WatcherCoordinator;
+  readonly antigravity?: HarnessAdapterPort;
+  readonly findProjectById?: (projectId: string) => ProjectRecord | null;
+  readonly findIntegration?: (
+    projectId: string,
+    harness: IntegrationHarnessId,
+  ) => ProjectIntegrationRecord | null;
   readonly getWindow?: () => BrowserWindow | null;
 }
 
@@ -133,24 +149,19 @@ function isBoundedNonEmptyString(
   );
 }
 
-function unauthorizedResult<T>(): IpcResult<T> {
+function errorResult<T>(code: string, message: string): IpcResult<T> {
   return {
     ok: false,
-    error: {
-      code: 'UNAUTHORIZED_SENDER',
-      message: 'Origem IPC não autorizada.',
-    },
+    error: { code, message },
   };
 }
 
+function unauthorizedResult<T>(): IpcResult<T> {
+  return errorResult('UNAUTHORIZED_SENDER', 'Origem IPC não autorizada.');
+}
+
 function invalidArgsResult<T>(message: string): IpcResult<T> {
-  return {
-    ok: false,
-    error: {
-      code: 'INVALID_ARGUMENTS',
-      message,
-    },
-  };
+  return errorResult('INVALID_ARGUMENTS', message);
 }
 
 function isAuthorizedFrame(
@@ -162,6 +173,34 @@ function isAuthorizedFrame(
       senderFrame.parent === null &&
       isTrustedSenderUrl(senderFrame.url, policy),
   );
+}
+
+function registerAuthorizedHandler<T>(
+  channel: string,
+  policy: TrustedOriginPolicy,
+  logError: (channel: string, error: unknown) => void,
+  errorCode: string,
+  errorMessage: string,
+  handler: (args: readonly unknown[]) => IpcResult<T> | Promise<IpcResult<T>>,
+): void {
+  ipcMain.handle(channel, (event, ...args) => {
+    if (!isAuthorizedFrame(event.senderFrame, policy)) {
+      return unauthorizedResult<T>();
+    }
+    try {
+      const result = handler(args);
+      if (result instanceof Promise) {
+        return result.catch((error: unknown) => {
+          logError(channel, error);
+          return errorResult<T>(errorCode, errorMessage);
+        });
+      }
+      return result;
+    } catch (error) {
+      logError(channel, error);
+      return errorResult<T>(errorCode, errorMessage);
+    }
+  });
 }
 
 export function createSystemStatusHandler(
@@ -222,81 +261,78 @@ export function registerIpcHandlers(
 
   if (deps.listProjects) {
     const listProjects = deps.listProjects;
-    ipcMain.handle(IPC_CHANNELS.PROJECTS_LIST, (event, ...args) => {
-      if (!isAuthorizedFrame(event.senderFrame, options)) {
-        return unauthorizedResult();
-      }
-      if (args.length > 0) {
-        return invalidArgsResult('Este canal não aceita argumentos.');
-      }
-      try {
+    registerAuthorizedHandler(
+      IPC_CHANNELS.PROJECTS_LIST,
+      options,
+      logError,
+      'PROJECTS_LIST_ERROR',
+      'Falha ao listar projetos registrados.',
+      (args) => {
+        if (args.length > 0) {
+          return invalidArgsResult('Este canal não aceita argumentos.');
+        }
         return { ok: true, data: listProjects.execute() };
-      } catch (error) {
-        logError(IPC_CHANNELS.PROJECTS_LIST, error);
-        return {
-          ok: false,
-          error: {
-            code: 'PROJECTS_LIST_ERROR',
-            message: 'Falha ao listar projetos registrados.',
-          },
-        };
-      }
-    });
+      },
+    );
   }
 
   if (deps.registerProject) {
     const registerProject = deps.registerProject;
-    ipcMain.handle(IPC_CHANNELS.PROJECTS_REGISTER, (event, ...args) => {
-      if (!isAuthorizedFrame(event.senderFrame, options)) {
-        return unauthorizedResult();
-      }
-      const payload = args[0];
-      if (args.length !== 1 || !isPlainObject(payload)) {
-        return invalidArgsResult('Payload inválido para registro de projeto.');
-      }
-      if (!isBoundedNonEmptyString(payload.rootPath, 4096)) {
-        return invalidArgsResult('Informe um caminho de diretório válido.');
-      }
-      if (
-        payload.name !== undefined &&
-        !isBoundedNonEmptyString(payload.name, 200)
-      ) {
-        return invalidArgsResult('Nome do projeto inválido.');
-      }
-      if (
-        payload.memoryLocation !== undefined &&
-        payload.memoryLocation !== 'project' &&
-        payload.memoryLocation !== 'central'
-      ) {
-        return invalidArgsResult('Localização de memória inválida.');
-      }
-
-      const resolvedRoot = resolve(payload.rootPath.trim());
-      let canonicalRoot = resolvedRoot;
-      try {
-        const stats = statSync(resolvedRoot);
-        if (!stats.isDirectory()) {
+    registerAuthorizedHandler(
+      IPC_CHANNELS.PROJECTS_REGISTER,
+      options,
+      logError,
+      'PROJECTS_REGISTER_ERROR',
+      'Falha ao registrar projeto.',
+      (args) => {
+        const payload = args[0];
+        if (args.length !== 1 || !isPlainObject(payload)) {
           return invalidArgsResult(
-            'O caminho informado deve ser um diretório existente.',
+            'Payload inválido para registro de projeto.',
           );
         }
-        canonicalRoot = realpathSync.native(resolvedRoot);
-      } catch {
-        return invalidArgsResult('Diretório informado não foi encontrado.');
-      }
+        if (!isBoundedNonEmptyString(payload.rootPath, 4096)) {
+          return invalidArgsResult('Informe um caminho de diretório válido.');
+        }
+        if (
+          payload.name !== undefined &&
+          !isBoundedNonEmptyString(payload.name, 200)
+        ) {
+          return invalidArgsResult('Nome do projeto inválido.');
+        }
+        if (
+          payload.memoryLocation !== undefined &&
+          payload.memoryLocation !== 'project' &&
+          payload.memoryLocation !== 'central'
+        ) {
+          return invalidArgsResult('Localização de memória inválida.');
+        }
 
-      if (dirname(canonicalRoot) === canonicalRoot) {
-        return invalidArgsResult(
-          'Não é permitido registrar a raiz do sistema de arquivos como projeto.',
-        );
-      }
+        const resolvedRoot = resolve(payload.rootPath.trim());
+        let canonicalRoot = resolvedRoot;
+        try {
+          const stats = statSync(resolvedRoot);
+          if (!stats.isDirectory()) {
+            return invalidArgsResult(
+              'O caminho informado deve ser um diretório existente.',
+            );
+          }
+          canonicalRoot = realpathSync.native(resolvedRoot);
+        } catch {
+          return invalidArgsResult('Diretório informado não foi encontrado.');
+        }
 
-      const resolvedName =
-        typeof payload.name === 'string' && payload.name.trim().length > 0
-          ? payload.name.trim()
-          : basename(canonicalRoot) || canonicalRoot;
+        if (dirname(canonicalRoot) === canonicalRoot) {
+          return invalidArgsResult(
+            'Não é permitido registrar a raiz do sistema de arquivos como projeto.',
+          );
+        }
 
-      try {
+        const resolvedName =
+          typeof payload.name === 'string' && payload.name.trim().length > 0
+            ? payload.name.trim()
+            : basename(canonicalRoot) || canonicalRoot;
+
         const result = registerProject.execute({
           name: resolvedName,
           rootPath: canonicalRoot,
@@ -306,140 +342,116 @@ export function registerIpcHandlers(
         });
         deps.watchers?.watchProject(result.project);
         return { ok: true, data: result };
-      } catch (error) {
-        logError(IPC_CHANNELS.PROJECTS_REGISTER, error);
-        return {
-          ok: false,
-          error: {
-            code: 'PROJECTS_REGISTER_ERROR',
-            message: 'Falha ao registrar projeto.',
-          },
-        };
-      }
-    });
+      },
+    );
   }
 
   if (deps.getWindow) {
     const getWindow = deps.getWindow;
-    ipcMain.handle(
+    registerAuthorizedHandler<PickDirectoryResponse>(
       IPC_CHANNELS.PROJECTS_PICK_DIRECTORY,
-      async (event, ...args): Promise<IpcResult<PickDirectoryResponse>> => {
-        if (!isAuthorizedFrame(event.senderFrame, options)) {
-          return unauthorizedResult();
-        }
+      options,
+      logError,
+      'PICK_DIRECTORY_ERROR',
+      'Falha ao abrir seletor de diretório.',
+      async (args) => {
         if (args.length > 0) {
           return invalidArgsResult('Este canal não aceita argumentos.');
         }
-        try {
-          const parent = getWindow();
-          const result = parent
-            ? await dialog.showOpenDialog(parent, {
-                properties: ['openDirectory'],
-              })
-            : await dialog.showOpenDialog({ properties: ['openDirectory'] });
-          if (result.canceled || !result.filePaths[0]) {
-            return { ok: true, data: { canceled: true } };
-          }
-          return {
-            ok: true,
-            data: { canceled: false, directoryPath: result.filePaths[0] },
-          };
-        } catch (error) {
-          logError(IPC_CHANNELS.PROJECTS_PICK_DIRECTORY, error);
-          return {
-            ok: false,
-            error: {
-              code: 'PICK_DIRECTORY_ERROR',
-              message: 'Falha ao abrir seletor de diretório.',
-            },
-          };
+        const parent = getWindow();
+        const result = parent
+          ? await dialog.showOpenDialog(parent, {
+              properties: ['openDirectory'],
+            })
+          : await dialog.showOpenDialog({ properties: ['openDirectory'] });
+        if (result.canceled || !result.filePaths[0]) {
+          return { ok: true, data: { canceled: true } };
         }
+        return {
+          ok: true,
+          data: { canceled: false, directoryPath: result.filePaths[0] },
+        };
       },
     );
   }
 
   if (deps.listSessions) {
     const listSessions = deps.listSessions;
-    ipcMain.handle(IPC_CHANNELS.SESSIONS_LIST, (event, ...args) => {
-      if (!isAuthorizedFrame(event.senderFrame, options)) {
-        return unauthorizedResult();
-      }
-      const payload = args[0];
-      if (
-        args.length !== 1 ||
-        !isPlainObject(payload) ||
-        !isBoundedNonEmptyString(payload.projectId)
-      ) {
-        return invalidArgsResult(
-          'Informe projectId válido para listar sessões.',
-        );
-      }
-      try {
+    registerAuthorizedHandler(
+      IPC_CHANNELS.SESSIONS_LIST,
+      options,
+      logError,
+      'SESSIONS_LIST_ERROR',
+      'Falha ao listar sessões do projeto.',
+      (args) => {
+        const payload = args[0];
+        if (
+          args.length !== 1 ||
+          !isPlainObject(payload) ||
+          !isBoundedNonEmptyString(payload.projectId)
+        ) {
+          return invalidArgsResult(
+            'Informe projectId válido para listar sessões.',
+          );
+        }
         return { ok: true, data: listSessions.execute(payload.projectId) };
-      } catch (error) {
-        logError(IPC_CHANNELS.SESSIONS_LIST, error);
-        return {
-          ok: false,
-          error: {
-            code: 'SESSIONS_LIST_ERROR',
-            message: 'Falha ao listar sessões do projeto.',
-          },
-        };
-      }
-    });
+      },
+    );
   }
 
   if (deps.queryEvents) {
     const queryEvents = deps.queryEvents;
-    ipcMain.handle(IPC_CHANNELS.EVENTS_QUERY, (event, ...args) => {
-      if (!isAuthorizedFrame(event.senderFrame, options)) {
-        return unauthorizedResult();
-      }
-      const payload = args[0];
-      if (
-        args.length !== 1 ||
-        !isPlainObject(payload) ||
-        !isBoundedNonEmptyString(payload.projectId)
-      ) {
-        return invalidArgsResult(
-          'Informe projectId válido para consultar eventos.',
-        );
-      }
-      if (
-        payload.sessionId !== undefined &&
-        !isBoundedNonEmptyString(payload.sessionId)
-      ) {
-        return invalidArgsResult('Campo sessionId inválido.');
-      }
-      if (
-        payload.type !== undefined &&
-        !isBoundedNonEmptyString(payload.type)
-      ) {
-        return invalidArgsResult('Campo type inválido.');
-      }
-      if (
-        payload.fidelity !== undefined &&
-        (typeof payload.fidelity !== 'string' ||
-          !FIDELITY_SET.has(payload.fidelity))
-      ) {
-        return invalidArgsResult('Campo fidelity inválido.');
-      }
-      if (
-        payload.afterRowSeq !== undefined &&
-        (typeof payload.afterRowSeq !== 'number' ||
-          !Number.isInteger(payload.afterRowSeq) ||
-          payload.afterRowSeq < 0)
-      ) {
-        return invalidArgsResult('Campo afterRowSeq inválido.');
-      }
-      if (
-        payload.limit !== undefined &&
-        (typeof payload.limit !== 'number' || !Number.isFinite(payload.limit))
-      ) {
-        return invalidArgsResult('Campo limit inválido.');
-      }
+    registerAuthorizedHandler(
+      IPC_CHANNELS.EVENTS_QUERY,
+      options,
+      logError,
+      'EVENTS_QUERY_ERROR',
+      'Falha ao consultar eventos persistidos.',
+      (args) => {
+        const payload = args[0];
+        if (
+          args.length !== 1 ||
+          !isPlainObject(payload) ||
+          !isBoundedNonEmptyString(payload.projectId)
+        ) {
+          return invalidArgsResult(
+            'Informe projectId válido para consultar eventos.',
+          );
+        }
+        if (
+          payload.sessionId !== undefined &&
+          !isBoundedNonEmptyString(payload.sessionId)
+        ) {
+          return invalidArgsResult('Campo sessionId inválido.');
+        }
+        if (
+          payload.type !== undefined &&
+          !isBoundedNonEmptyString(payload.type)
+        ) {
+          return invalidArgsResult('Campo type inválido.');
+        }
+        if (
+          payload.fidelity !== undefined &&
+          (typeof payload.fidelity !== 'string' ||
+            !FIDELITY_SET.has(payload.fidelity))
+        ) {
+          return invalidArgsResult('Campo fidelity inválido.');
+        }
+        if (
+          payload.afterRowSeq !== undefined &&
+          (typeof payload.afterRowSeq !== 'number' ||
+            !Number.isInteger(payload.afterRowSeq) ||
+            payload.afterRowSeq < 0)
+        ) {
+          return invalidArgsResult('Campo afterRowSeq inválido.');
+        }
+        if (
+          payload.limit !== undefined &&
+          (typeof payload.limit !== 'number' || !Number.isFinite(payload.limit))
+        ) {
+          return invalidArgsResult('Campo limit inválido.');
+        }
 
-      try {
         return {
           ok: true,
           data: queryEvents.execute({
@@ -457,16 +469,188 @@ export function registerIpcHandlers(
             ...(payload.limit !== undefined ? { limit: payload.limit } : {}),
           }),
         };
-      } catch (error) {
-        logError(IPC_CHANNELS.EVENTS_QUERY, error);
+      },
+    );
+  }
+
+  if (deps.antigravity && deps.findProjectById && deps.findIntegration) {
+    const antigravity = deps.antigravity;
+    const findProjectById = deps.findProjectById;
+    const findIntegration = deps.findIntegration;
+
+    const resolveProject = (
+      payload: Record<string, unknown>,
+    ): ProjectRecord | IpcResult<never> => {
+      if (!isBoundedNonEmptyString(payload.projectId)) {
+        return invalidArgsResult('Informe projectId válido.');
+      }
+      const project = findProjectById(payload.projectId);
+      if (!project) {
+        return errorResult(
+          'PROJECT_NOT_FOUND',
+          'Projeto informado não foi encontrado.',
+        );
+      }
+      return project;
+    };
+
+    registerAuthorizedHandler(
+      IPC_CHANNELS.INTEGRATIONS_ANTIGRAVITY_STATUS,
+      options,
+      logError,
+      'ANTIGRAVITY_STATUS_ERROR',
+      'Falha ao consultar estado da integração Antigravity.',
+      (args) => {
+        const payload = args[0];
+        if (args.length !== 1 || !isPlainObject(payload)) {
+          return invalidArgsResult(
+            'Payload inválido para status do Antigravity.',
+          );
+        }
+        const project = resolveProject(payload);
+        if ('ok' in project) {
+          return project;
+        }
         return {
-          ok: false,
-          error: {
-            code: 'EVENTS_QUERY_ERROR',
-            message: 'Falha ao consultar eventos persistidos.',
+          ok: true,
+          data: {
+            detection: antigravity.detect(),
+            integration: findIntegration(project.id, 'antigravity'),
+            profiles: DETAIL_PROFILE_SPECS,
           },
         };
-      }
-    });
+      },
+    );
+
+    registerAuthorizedHandler(
+      IPC_CHANNELS.INTEGRATIONS_ANTIGRAVITY_PREVIEW,
+      options,
+      logError,
+      'ANTIGRAVITY_PREVIEW_ERROR',
+      'Falha ao gerar pré-visualização da configuração Antigravity.',
+      (args) => {
+        const payload = args[0];
+        if (args.length !== 1 || !isPlainObject(payload)) {
+          return invalidArgsResult(
+            'Payload inválido para pré-visualização do Antigravity.',
+          );
+        }
+        const project = resolveProject(payload);
+        if ('ok' in project) {
+          return project;
+        }
+        if (
+          typeof payload.detailProfile !== 'string' ||
+          !DETAIL_PROFILE_SET.has(payload.detailProfile)
+        ) {
+          return invalidArgsResult('Perfil de detalhamento inválido.');
+        }
+        if (typeof payload.enableDiagnosticRule !== 'boolean') {
+          return invalidArgsResult(
+            'Campo enableDiagnosticRule deve ser booleano.',
+          );
+        }
+        return {
+          ok: true,
+          data: antigravity.previewConfiguration({
+            project,
+            detailProfile: payload.detailProfile as DetailProfile,
+            enableDiagnosticRule: payload.enableDiagnosticRule,
+          }),
+        };
+      },
+    );
+
+    registerAuthorizedHandler(
+      IPC_CHANNELS.INTEGRATIONS_ANTIGRAVITY_CONFIGURE,
+      options,
+      logError,
+      'ANTIGRAVITY_CONFIGURE_ERROR',
+      'Falha ao aplicar configuração do Antigravity. Verifique se os arquivos alvo são regulares e tente novamente.',
+      (args) => {
+        const payload = args[0];
+        if (args.length !== 1 || !isPlainObject(payload)) {
+          return invalidArgsResult(
+            'Payload inválido para configuração do Antigravity.',
+          );
+        }
+        if (payload.authorized !== true) {
+          return errorResult(
+            'AUTHORIZATION_REQUIRED',
+            'Autorização explícita é obrigatória antes de alterar arquivos do projeto.',
+          );
+        }
+        const project = resolveProject(payload);
+        if ('ok' in project) {
+          return project;
+        }
+        if (
+          typeof payload.detailProfile !== 'string' ||
+          !DETAIL_PROFILE_SET.has(payload.detailProfile)
+        ) {
+          return invalidArgsResult('Perfil de detalhamento inválido.');
+        }
+        if (typeof payload.enableDiagnosticRule !== 'boolean') {
+          return invalidArgsResult(
+            'Campo enableDiagnosticRule deve ser booleano.',
+          );
+        }
+        return {
+          ok: true,
+          data: antigravity.applyConfiguration({
+            project,
+            detailProfile: payload.detailProfile as DetailProfile,
+            enableDiagnosticRule: payload.enableDiagnosticRule,
+            authorized: true,
+          }),
+        };
+      },
+    );
+
+    registerAuthorizedHandler(
+      IPC_CHANNELS.INTEGRATIONS_ANTIGRAVITY_SYNC,
+      options,
+      logError,
+      'ANTIGRAVITY_SYNC_ERROR',
+      'Falha ao sincronizar eventos do Antigravity.',
+      (args) => {
+        const payload = args[0];
+        if (args.length !== 1 || !isPlainObject(payload)) {
+          return invalidArgsResult(
+            'Payload inválido para sincronização do Antigravity.',
+          );
+        }
+        const project = resolveProject(payload);
+        if ('ok' in project) {
+          return project;
+        }
+        return {
+          ok: true,
+          data: antigravity.syncProject(project),
+        };
+      },
+    );
+
+    registerAuthorizedHandler(
+      IPC_CHANNELS.INTEGRATIONS_ANTIGRAVITY_UNINSTALL,
+      options,
+      logError,
+      'ANTIGRAVITY_UNINSTALL_ERROR',
+      'Falha ao remover integração do Antigravity.',
+      (args) => {
+        const payload = args[0];
+        if (args.length !== 1 || !isPlainObject(payload)) {
+          return invalidArgsResult(
+            'Payload inválido para remoção do Antigravity.',
+          );
+        }
+        const project = resolveProject(payload);
+        if ('ok' in project) {
+          return project;
+        }
+        antigravity.uninstall(project);
+        return { ok: true, data: { removed: true as const } };
+      },
+    );
   }
 }
