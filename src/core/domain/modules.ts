@@ -109,6 +109,6 @@ export const ARCHITECTURE_MODULES: readonly ArchitectureModuleDescriptor[] = [
     name: 'History / Analytics',
     responsibility: 'Consulta historica, metricas e comparacao de execucoes.',
     roadmapPhase: 7,
-    status: 'planned',
+    status: 'active',
   },
 ] as const;
