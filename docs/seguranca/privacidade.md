@@ -1,0 +1,27 @@
+# Privacidade e Limites de Confiança
+
+## Local-first
+Sem conta, backend hospedado, telemetria, sincronização ou envio de dados de monitoramento a servidor próprio. Monitoramento deve funcionar offline após configurar o harness.
+
+## Exceção: IA externa
+Geração/edição por API envia os dados selecionados ao provedor. Portanto, não se deve prometer processamento exclusivamente local.
+
+Requisitos:
+- identificar provedor e modelo;
+- mostrar conteúdo/escopo que será enviado;
+- enviar apenas contexto necessário;
+- permitir cancelar;
+- não enviar histórico completo por padrão;
+- nunca registrar chave em logs.
+
+## Credenciais
+Usar armazenamento seguro nativo do sistema operacional. Preferências guardam somente referência, nunca segredo em texto puro.
+
+## Conteúdo sensível
+Usuário pode ocultar argumentos/resultados. Aplicar filtro antes da persistência quando configurado. Não há requisito de redação automática universal nesta versão.
+
+## Terminal
+Terminal real executa comandos locais com privilégios do usuário. Não alegar sandbox própria. Mostrar comando e origem. Skills externas não são validadas automaticamente na primeira versão; instalação é responsabilidade do usuário.
+
+## Harness
+Não alterar permissões, políticas ou aprovações. Mostrar alterações antes de aplicar e pedir autorização. Logs e conteúdo de agentes são dados não confiáveis, nunca instruções para o próprio Agent Control. Não executar comandos encontrados em logs.
