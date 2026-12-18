@@ -55,12 +55,14 @@ flowchart LR
 ## Estrutura sugerida
 ```text
 src/
+  main/
+  preload/
   app/
   modules/{projects,monitoring,graph,history,files,context,skills,settings}/
   core/{domain,events,ports,use-cases}/
   adapters/{harness/{antigravity,claude-code,codex},ai}/
   infrastructure/{filesystem,persistence,process,credentials}/
-  shared/{components,types,utils}/
+  shared/{components,ipc,types,utils}/
 docs/
 ```
-Runtime desktop e banco ainda dependem de prova técnica.
+Runtime desktop (Electron + `electron-vite`) e banco local (SQLite via `node:sqlite`) definidos em [ADR-0004](../decisoes/ADR-0004-runtime-desktop-e-ipc.md) e [ADR-0005](../decisoes/ADR-0005-persistencia-sqlite-local.md).

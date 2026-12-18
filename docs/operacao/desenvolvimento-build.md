@@ -1,7 +1,7 @@
 # Desenvolvimento e Build
 
 ## Estado
-Repositório em fase de especificação. React + TypeScript definidos; runtime desktop, bundler e banco serão escolhidos após prova técnica.
+Fase 0 (Fundação): React + TypeScript, Electron + `electron-vite` (Vite), SQLite via `node:sqlite`, Biome e Vitest definidos após prova técnica ([ADR-0004](../decisoes/ADR-0004-runtime-desktop-e-ipc.md), [ADR-0005](../decisoes/ADR-0005-persistencia-sqlite-local.md)).
 
 ## Fluxo desejado
 ```bash

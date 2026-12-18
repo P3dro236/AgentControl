@@ -7,14 +7,14 @@ Sem backend próprio; histórico e índices no computador; retenção indefinida
 | Dado | Armazenamento |
 |---|---|
 | Projetos/preferências | Índice local |
-| Sessões/eventos | Banco local a definir |
+| Sessões/eventos | SQLite local (`node:sqlite` — [ADR-0005](../decisoes/ADR-0005-persistencia-sqlite-local.md)) |
 | Mensagens | Local, conforme verbosidade e filtros |
 | Mudanças de arquivo | Metadados/hashes; evitar cópias indiscriminadas |
 | Contexto | Markdown |
 | Skills | Markdown |
 | Chaves API | Credential store do SO |
 
-Tecnologia do banco permanece pendente de prova técnica.
+Tecnologia do banco definida como SQLite via `node:sqlite` após prova técnica ([ADR-0005](../decisoes/ADR-0005-persistencia-sqlite-local.md)).
 
 ## Retenção e recuperação
 Histórico indefinido por padrão. Expor tamanho, exportação e exclusão explícita; não remover automaticamente. Escritas transacionais, cursor atualizado após persistência, deduplicação, migrações versionadas e recuperação após interrupção.

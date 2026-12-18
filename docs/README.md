@@ -32,6 +32,8 @@ Mapa da documentação do produto. Esta documentação é a referência para imp
 - [ADR-0001 — Arquitetura inicial](decisoes/ADR-0001-arquitetura-inicial.md)
 - [ADR-0002 — Memória Markdown](decisoes/ADR-0002-memoria-markdown.md)
 - [ADR-0003 — Observabilidade via harness](decisoes/ADR-0003-observabilidade-harness.md)
+- [ADR-0004 — Runtime desktop e IPC seguro](decisoes/ADR-0004-runtime-desktop-e-ipc.md)
+- [ADR-0005 — Persistência local em SQLite](decisoes/ADR-0005-persistencia-sqlite-local.md)
 
 ### Manutenção
 Atualize o documento temático junto com mudanças de comportamento/contrato. Registre decisões estruturais em ADRs. Mantenha adiamentos em `produto/pending.md`. Não documente como implementado algo que ainda está apenas especificado.
