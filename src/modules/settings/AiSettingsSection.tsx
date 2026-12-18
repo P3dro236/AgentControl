@@ -1,0 +1,340 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  BUILTIN_AI_PROVIDERS,
+  getAiProviderSpec,
+  normalizeOrRejectModelId,
+} from '../../core/domain/ai';
+import { AiScopeDisclosureCard } from '../../shared/components/AiScopeDisclosureCard';
+import { SparklesIcon } from '../../shared/components/Icons';
+import type {
+  AiConfigSnapshot,
+  AiProviderId,
+  CredentialReference,
+} from '../../shared/ipc/contracts';
+
+interface AiSettingsSectionProps {
+  readonly open: boolean;
+  readonly credentialsVersion: number;
+}
+
+export function AiSettingsSection({
+  open,
+  credentialsVersion,
+}: AiSettingsSectionProps) {
+  const [snapshot, setSnapshot] = useState<AiConfigSnapshot | null>(null);
+  const [credentials, setCredentials] = useState<
+    readonly CredentialReference[]
+  >([]);
+  const [providerId, setProviderId] = useState<AiProviderId>('google-gemini');
+  const [modelInput, setModelInput] = useState('gemini-4-hydrogen');
+  const [credentialKey, setCredentialKey] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [confirmingListModels, setConfirmingListModels] = useState(false);
+  const [listingModels, setListingModels] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<string | null>(null);
+
+  const reqSeqRef = useRef(0);
+  const listReqIdRef = useRef<string | null>(null);
+
+  const loadSettings = useCallback(async () => {
+    const bridge = window.agentControl;
+    if (!bridge) {
+      return;
+    }
+    const seq = reqSeqRef.current + 1;
+    reqSeqRef.current = seq;
+    try {
+      const [aiRes, credRes] = await Promise.all([
+        bridge.getAiConfig(),
+        bridge.listCredentials(),
+      ]);
+      if (reqSeqRef.current !== seq) {
+        return;
+      }
+      if (aiRes.ok) {
+        setSnapshot(aiRes.data);
+        setProviderId(aiRes.data.config.providerId);
+        setModelInput(aiRes.data.config.model);
+        setCredentialKey(aiRes.data.config.credentialKey ?? '');
+      }
+      if (credRes.ok) {
+        setCredentials(credRes.data);
+      }
+    } catch {
+      if (reqSeqRef.current === seq) {
+        setErrorMessage('Falha ao carregar configurações de IA.');
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (open) {
+      void loadSettings();
+    } else {
+      setConfirmingListModels(false);
+    }
+  }, [open, loadSettings]);
+
+  useEffect(() => {
+    if (!open || credentialsVersion === 0) {
+      return;
+    }
+    const bridge = window.agentControl;
+    if (!bridge) {
+      return;
+    }
+    void bridge
+      .listCredentials()
+      .then((res) => {
+        if (res.ok) {
+          setCredentials(res.data);
+        }
+      })
+      .catch(() => undefined);
+  }, [open, credentialsVersion]);
+
+  const providers = snapshot?.providers ?? BUILTIN_AI_PROVIDERS;
+  const activeSpec = getAiProviderSpec(providerId);
+  const discovered = snapshot?.discoveredModels[providerId]?.models ?? [];
+
+  const availableModels = useMemo(() => {
+    const set = new Set<string>([...activeSpec.curatedModels, ...discovered]);
+    return Array.from(set);
+  }, [activeSpec, discovered]);
+
+  const modelValidation = useMemo(
+    () => normalizeOrRejectModelId(providerId, modelInput),
+    [providerId, modelInput],
+  );
+
+  const handleProviderChange = (nextId: AiProviderId) => {
+    setProviderId(nextId);
+    const nextSpec = getAiProviderSpec(nextId);
+    setModelInput(nextSpec.defaultModel);
+    setErrorMessage(null);
+    setFeedback(null);
+    setConfirmingListModels(false);
+  };
+
+  const handleSave = async () => {
+    const bridge = window.agentControl;
+    if (!bridge || !modelValidation.ok) {
+      return;
+    }
+    setSaving(true);
+    setErrorMessage(null);
+    setFeedback(null);
+    try {
+      const res = await bridge.setAiConfig({
+        providerId,
+        model: modelValidation.model,
+        credentialKey: credentialKey.trim() || null,
+      });
+      if (!res.ok) {
+        setErrorMessage(res.error.message);
+        return;
+      }
+      setSnapshot((prev) => (prev ? { ...prev, config: res.data } : prev));
+      setFeedback('Configuração de IA salva localmente.');
+    } catch {
+      setErrorMessage('Erro inesperado ao salvar configuração de IA.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleConfirmListModels = async () => {
+    const bridge = window.agentControl;
+    if (!bridge || !credentialKey.trim()) {
+      return;
+    }
+    const requestId = `models-${Date.now()}`;
+    listReqIdRef.current = requestId;
+    setListingModels(true);
+    setErrorMessage(null);
+    setFeedback(null);
+    try {
+      const res = await bridge.listAiModels({
+        requestId,
+        providerId,
+        credentialKey: credentialKey.trim(),
+        confirmed: true,
+      });
+      if (!res.ok) {
+        setErrorMessage(res.error.message);
+        return;
+      }
+      setSnapshot((prev) =>
+        prev
+          ? {
+              ...prev,
+              discoveredModels: {
+                ...prev.discoveredModels,
+                [providerId]: res.data,
+              },
+            }
+          : prev,
+      );
+      setConfirmingListModels(false);
+      setFeedback(
+        `${res.data.models.length} modelos retornados por ${activeSpec.label}.`,
+      );
+    } catch {
+      setErrorMessage('Erro inesperado ao consultar modelos na API.');
+    } finally {
+      listReqIdRef.current = null;
+      setListingModels(false);
+    }
+  };
+
+  const handleCancelListModels = () => {
+    if (listReqIdRef.current && window.agentControl) {
+      void window.agentControl.cancelAiRequest({
+        requestId: listReqIdRef.current,
+      });
+    }
+    setConfirmingListModels(false);
+  };
+
+  return (
+    <section className="drawer-section" aria-label="Configuração de IA">
+      <div className="rail-section-header">
+        <SparklesIcon size={14} />
+        <h2 className="panel-heading">Provedor de IA</h2>
+      </div>
+      <p className="drawer-item-detail">
+        Opcional. Chamadas HTTPS saem apenas do processo principal após revisão
+        do escopo enviado. Nenhuma chave é salva em SQLite.
+      </p>
+
+      <form
+        className="skills-create-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void handleSave();
+        }}
+      >
+        <label className="ai-field">
+          <span className="memory-field-caption">Provedor</span>
+          <select
+            className="memory-location-select"
+            aria-label="Provedor de IA"
+            value={providerId}
+            onChange={(e) =>
+              handleProviderChange(e.target.value as AiProviderId)
+            }
+          >
+            {providers.map((spec) => (
+              <option key={spec.id} value={spec.id}>
+                {spec.label} ({spec.host})
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="ai-field">
+          <span className="memory-field-caption">Modelo (lista ou manual)</span>
+          <select
+            className="memory-location-select tabular"
+            aria-label="Selecionar modelo sugerido"
+            value={availableModels.includes(modelInput) ? modelInput : ''}
+            onChange={(e) => {
+              if (e.target.value) {
+                setModelInput(e.target.value);
+              }
+            }}
+          >
+            <option value="">Personalizado / digitar abaixo</option>
+            {availableModels.map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
+          </select>
+          <input
+            type="text"
+            className="memory-new-file-input tabular"
+            aria-label="Identificador do modelo de IA"
+            value={modelInput}
+            onChange={(e) => setModelInput(e.target.value)}
+            placeholder={activeSpec.defaultModel}
+          />
+        </label>
+
+        {!modelValidation.ok && (
+          <p className="rail-error" role="alert">
+            {modelValidation.message}
+          </p>
+        )}
+
+        <label className="ai-field">
+          <span className="memory-field-caption">Credencial (cofre do SO)</span>
+          <select
+            className="memory-location-select tabular"
+            aria-label="Referência de credencial de IA"
+            value={credentialKey}
+            onChange={(e) => setCredentialKey(e.target.value)}
+          >
+            <option value="">Nenhuma selecionada</option>
+            {credentials.map((ref) => (
+              <option key={ref.key} value={ref.key}>
+                {ref.label} ({ref.key})
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <div className="ai-scope-actions">
+          <button
+            type="submit"
+            className="rail-action-btn rail-action-btn--primary"
+            disabled={saving || !modelValidation.ok}
+          >
+            {saving ? 'Salvando...' : 'Salvar configuração de IA'}
+          </button>
+          <button
+            type="button"
+            className="rail-action-btn"
+            disabled={!credentialKey.trim() || listingModels}
+            onClick={() => setConfirmingListModels(true)}
+          >
+            Consultar modelos na API
+          </button>
+        </div>
+      </form>
+
+      {confirmingListModels && (
+        <AiScopeDisclosureCard
+          title="Listar modelos remotos"
+          provider={activeSpec}
+          model={modelInput}
+          credentialKey={credentialKey.trim() || null}
+          endpointPath={activeSpec.modelsPath}
+          scopeItems={[
+            {
+              label: 'Requisição GET sem payload de texto',
+              source: 'list-models',
+              bytes: 0,
+            },
+          ]}
+          totalBytes={0}
+          sending={listingModels}
+          onConfirm={() => void handleConfirmListModels()}
+          onCancel={handleCancelListModels}
+        />
+      )}
+
+      {errorMessage && (
+        <p className="rail-error" role="alert">
+          {errorMessage}
+        </p>
+      )}
+      {feedback && (
+        <p className="memory-feedback" role="status">
+          {feedback}
+        </p>
+      )}
+    </section>
+  );
+}

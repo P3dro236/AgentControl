@@ -7,9 +7,13 @@ import type {
 
 interface CredentialsSectionProps {
   readonly open: boolean;
+  readonly onChanged?: () => void;
 }
 
-export function CredentialsSection({ open }: CredentialsSectionProps) {
+export function CredentialsSection({
+  open,
+  onChanged,
+}: CredentialsSectionProps) {
   const [status, setStatus] = useState<CredentialStoreStatus | null>(null);
   const [refs, setRefs] = useState<readonly CredentialReference[]>([]);
   const [keyInput, setKeyInput] = useState('');
@@ -87,6 +91,7 @@ export function CredentialsSection({ open }: CredentialsSectionProps) {
       setSecretInput('');
       setFeedback(`Credencial "${res.data.key}" salva no cofre do SO.`);
       void loadCredentials();
+      onChanged?.();
     } catch {
       setErrorMessage('Erro ao salvar credencial.');
     } finally {
@@ -109,6 +114,7 @@ export function CredentialsSection({ open }: CredentialsSectionProps) {
       }
       setFeedback(`Credencial "${key}" removida.`);
       void loadCredentials();
+      onChanged?.();
     } catch {
       setErrorMessage('Erro ao remover credencial.');
     }

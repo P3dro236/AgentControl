@@ -89,7 +89,15 @@ export function SkillsTerminalPanel({
       .getSkillsTerminalState()
       .then((res) => {
         if (active && res.ok) {
-          setSnapshot((prev) => mergeMonotonicSnapshot(prev, res.data));
+          setSnapshot((prev) => {
+            if (
+              prev.sessionId !== null &&
+              prev.sessionId !== res.data.sessionId
+            ) {
+              return prev;
+            }
+            return mergeMonotonicSnapshot(prev, res.data);
+          });
           if (
             res.data.sessionId &&
             res.data.status !== 'running' &&

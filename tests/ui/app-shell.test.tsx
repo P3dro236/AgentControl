@@ -1273,7 +1273,7 @@ describe('App shell da Fase 1', () => {
     );
 
     render(<App />);
-    expect(await screen.findByText('Fase 5')).toBeTruthy();
+    expect(await screen.findByText('Fase 6')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('tab', { name: 'Memória' }));
     expect(
@@ -1576,31 +1576,27 @@ describe('App shell da Fase 1', () => {
         truncated: false,
       },
     });
-    const setCredMock = vi.fn().mockResolvedValue({
-      ok: true,
-      data: {
-        key: 'openai-api-key',
-        label: 'OpenAI',
+    let storedCreds: Array<{
+      readonly key: string;
+      readonly label: string;
+      readonly updatedAt: string;
+    }> = [];
+    const setCredMock = vi.fn().mockImplementation(async (payload) => {
+      const ref = {
+        key: payload.key as string,
+        label: payload.label as string,
         updatedAt: '2026-12-18T00:00:00.000Z',
-      },
+      };
+      storedCreds = [...storedCreds.filter((c) => c.key !== ref.key), ref];
+      return { ok: true, data: ref };
     });
-    const deleteCredMock = vi
-      .fn()
-      .mockResolvedValue({ ok: true, data: { removed: true } });
+    const deleteCredMock = vi.fn().mockImplementation(async (payload) => {
+      storedCreds = storedCreds.filter((c) => c.key !== payload.key);
+      return { ok: true, data: { removed: true } };
+    });
     const listCredsMock = vi
       .fn()
-      .mockResolvedValueOnce({ ok: true, data: [] })
-      .mockResolvedValueOnce({
-        ok: true,
-        data: [
-          {
-            key: 'openai-api-key',
-            label: 'OpenAI',
-            updatedAt: '2026-12-18T00:00:00.000Z',
-          },
-        ],
-      })
-      .mockResolvedValue({ ok: true, data: [] });
+      .mockImplementation(async () => ({ ok: true, data: [...storedCreds] }));
 
     setBridge(
       createBridge({
@@ -1830,5 +1826,256 @@ describe('App shell da Fase 1', () => {
     pendingDelete.resolve?.({ ok: true, data: { removed: true } });
     expect(await screen.findByText('Skill excluída.')).toBeTruthy();
     expect(betaTextarea.value).toBe('beta-rascunho-novo');
+  });
+
+  it('cobre fluxo da Fase 6: configuração de IA, criação com questionário adaptativo e edição assistida por diff sem questionário', async () => {
+    const project = {
+      id: 'proj-1',
+      name: 'AgentControl',
+      rootPath: '/repos/agent-control',
+      memoryLocation: 'project' as const,
+      createdAt: '2026-12-18T00:00:00.000Z',
+      updatedAt: '2026-12-18T00:00:00.000Z',
+    };
+    const setAiConfig = vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        providerId: 'google-gemini' as const,
+        model: 'gemini-4-hydrogen',
+        credentialKey: 'gemini-key',
+        updatedAt: '2026-12-18T00:00:00.000Z',
+      },
+    });
+    const listAiModels = vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        providerId: 'google-gemini' as const,
+        models: ['gemini-4-hydrogen', 'gemini-4-neon'],
+        fetchedAt: '2026-12-18T00:00:00.000Z',
+      },
+    });
+    const createSkill = vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        scope: 'project' as const,
+        projectId: 'proj-1',
+        relativePath: 'backend/revisao-sql/SKILL.md',
+        absolutePath:
+          '/repos/agent-control/.agents/skills/backend/revisao-sql/SKILL.md',
+        slug: 'revisao-sql',
+        displayName: 'Revisão SQL',
+        description: 'Checklist de revisão SQL.',
+        categoryLabel: 'Backend',
+        categoryFolder: 'backend',
+        sizeBytes: 50,
+        updatedAt: '2026-12-18T00:00:00.000Z',
+        hasExtraFiles: false,
+        content: '# Revisão SQL\n',
+      },
+    });
+    const writeSkill = vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        scope: 'project' as const,
+        projectId: 'proj-1',
+        relativePath: 'backend/revisao-sql/SKILL.md',
+        absolutePath:
+          '/repos/agent-control/.agents/skills/backend/revisao-sql/SKILL.md',
+        slug: 'revisao-sql',
+        displayName: 'Revisão SQL',
+        description: 'Checklist de revisão SQL.',
+        categoryLabel: 'Backend',
+        categoryFolder: 'backend',
+        sizeBytes: 120,
+        updatedAt: '2026-12-18T00:00:00.000Z',
+        hasExtraFiles: false,
+        content:
+          '---\nname: Revisão SQL\ndescription: Checklist de revisão SQL.\n---\n\n# Revisão SQL\n\nVerifique índices.\n',
+      },
+    });
+    const writeContextFile = vi.fn();
+    const editMarkdownWithAi = vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        requestId: 'req-edit-1',
+        providerId: 'google-gemini' as const,
+        model: 'gemini-4-hydrogen',
+        summary: 'Adicionou linha de verificação.',
+        updatedMarkdown: '# README\n\nLinha verificada pela IA.\n',
+      },
+    });
+
+    setBridge(
+      createBridge({
+        listProjects: vi.fn().mockResolvedValue({ ok: true, data: [project] }),
+        listCredentials: vi.fn().mockResolvedValue({
+          ok: true,
+          data: [
+            {
+              key: 'gemini-key',
+              label: 'Google Gemini',
+              updatedAt: '2026-12-18T00:00:00.000Z',
+            },
+          ],
+        }),
+        getAiConfig: vi.fn().mockResolvedValue({
+          ok: true,
+          data: {
+            config: {
+              providerId: 'google-gemini',
+              model: 'gemini-4-hydrogen',
+              credentialKey: 'gemini-key',
+              updatedAt: null,
+            },
+            providers: BUILTIN_AI_PROVIDERS,
+            discoveredModels: {},
+          },
+        }),
+        setAiConfig,
+        listAiModels,
+        createSkill,
+        writeSkill,
+        writeContextFile,
+        editMarkdownWithAi,
+        getContextStatus: vi.fn().mockResolvedValue({
+          ok: true,
+          data: {
+            scope: 'project',
+            projectId: 'proj-1',
+            memoryLocation: 'project',
+            memoryRootPath: '/repos/agent-control/.agent-control',
+            directoriesExist: true,
+            onboardingCompleted: true,
+            requiredTotal: 7,
+            requiredPresent: 1,
+            slots: [
+              {
+                relativePath: 'README.md',
+                kind: 'required',
+                status: 'present',
+                purpose: 'Resumo',
+                sizeBytes: 9,
+              },
+            ],
+            files: [],
+            onboardingPrompt: '',
+          },
+        }),
+      }),
+    );
+
+    render(<App />);
+
+    // 1. Configuração de IA na gaveta direita + rejeição de modelo Gemini legado + listagem confirmada.
+    fireEvent.click(screen.getByRole('button', { name: 'Módulos' }));
+    const modelInput = (await screen.findByLabelText(
+      'Identificador do modelo de IA',
+    )) as HTMLInputElement;
+    fireEvent.change(modelInput, { target: { value: 'gemini-2.5-flash' } });
+    expect(screen.getByText(/foi descontinuado/i)).toBeTruthy();
+
+    fireEvent.change(modelInput, { target: { value: 'gemini-4-hydrogen' } });
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Salvar configuração de IA' }),
+    );
+    expect(
+      await screen.findByText('Configuração de IA salva localmente.'),
+    ).toBeTruthy();
+    expect(setAiConfig).toHaveBeenCalledWith({
+      providerId: 'google-gemini',
+      model: 'gemini-4-hydrogen',
+      credentialKey: 'gemini-key',
+    });
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Consultar modelos na API' }),
+    );
+    expect(
+      screen.getByText(/generativelanguage\.googleapis\.com\/v1\/models/),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar e enviar' }));
+    expect(await screen.findByText(/2 modelos retornados/)).toBeTruthy();
+    expect(listAiModels).toHaveBeenCalledTimes(1);
+
+    // 2. Atalho Criar skill (IA) -> assistente de 3 etapas com questionário adaptativo.
+    fireEvent.click(screen.getByRole('button', { name: /Criar skill \(IA\)/ }));
+    const descInput = await screen.findByLabelText('Descrição livre da skill');
+    fireEvent.change(descInput, {
+      target: { value: 'Revisar migrações SQLite com segurança.' },
+    });
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Gerar questionário (3–10 perguntas)',
+      }),
+    );
+    expect(
+      await screen.findByText(/Etapa 1 — Gerar questionário adaptativo/),
+    ).toBeTruthy();
+    expect(screen.getByText(/gemini-key \(chave nunca exibida\)/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar e enviar' }));
+
+    const q1Input = await screen.findByLabelText('Qual objetivo principal?');
+    fireEvent.change(q1Input, { target: { value: 'Evitar perda de dados' } });
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Revisar escopo e gerar Markdown',
+      }),
+    );
+    expect(
+      await screen.findByText(/Etapa 2 — Gerar Markdown e classificação/),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar e enviar' }));
+
+    expect(await screen.findByDisplayValue('revisao-sql')).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Confirmar e gravar skill' }),
+    );
+    expect(
+      await screen.findByText(
+        'Skill criada com IA em backend/revisao-sql/SKILL.md.',
+      ),
+    ).toBeTruthy();
+    expect(createSkill).toHaveBeenCalledTimes(1);
+    expect(writeSkill).toHaveBeenCalledTimes(1);
+
+    // 3. Edição assistida em Memória SEM questionário + cancelar antes + diff + aplicar + Desfazer.
+    fireEvent.click(screen.getByRole('tab', { name: 'Memória' }));
+    fireEvent.click(await screen.findByRole('button', { name: /README\.md/ }));
+    fireEvent.click(
+      await screen.findByRole('button', { name: /Editar com IA/ }),
+    );
+
+    expect(
+      screen.getByText(/Instrução direta \(sem questionário\)/),
+    ).toBeTruthy();
+    const instrInput = screen.getByLabelText('Instrução de edição para a IA');
+    fireEvent.change(instrInput, {
+      target: { value: 'Adicione uma linha de verificação.' },
+    });
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Revisar escopo e enviar' }),
+    );
+    // Cancelar antes de enviar não chama a API.
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancelar' }));
+    expect(editMarkdownWithAi).not.toHaveBeenCalled();
+
+    // Reabre e confirma.
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Revisar escopo e enviar' }),
+    );
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Confirmar e enviar' }),
+    );
+    expect(
+      await screen.findByText('Adicionou linha de verificação.'),
+    ).toBeTruthy();
+    expect(screen.getByText('Linha verificada pela IA.')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Aplicar ao editor' }));
+    expect(writeContextFile).not.toHaveBeenCalled();
+    expect(await screen.findByText('Linha verificada pela IA.')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Desfazer' }));
+    expect(screen.queryByText('Linha verificada pela IA.')).toBeNull();
   });
 });

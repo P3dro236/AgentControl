@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BookOpenIcon } from '../../shared/components/Icons';
+import { AiAssistedEditBar } from '../../shared/components/AiAssistedEditBar';
+import { BookOpenIcon, SparklesIcon } from '../../shared/components/Icons';
 import type {
   ConsistencyCategory,
   ConsistencyReport,
@@ -99,6 +100,7 @@ export function MemoryWorkspacePanel({
   const [feedback, setFeedback] = useState<string | null>(null);
   const [creatingFile, setCreatingFile] = useState(false);
   const [newFilePath, setNewFilePath] = useState('');
+  const [aiEditOpen, setAiEditOpen] = useState(false);
 
   const busy = pendingOps > 0;
   const contextVersionRef = useRef(0);
@@ -228,6 +230,7 @@ export function MemoryWorkspacePanel({
     setFeedback(null);
     setCreatingFile(false);
     setNewFilePath('');
+    setAiEditOpen(false);
     void loadStatus(effectiveScope, project, {
       autoSwitchView: true,
       hasRestoredTabs: restored.tabs.length > 0,
@@ -623,6 +626,9 @@ export function MemoryWorkspacePanel({
         ? (remaining[remaining.length - 1]?.relativePath ?? null)
         : current,
     );
+    if (activePath === relativePath) {
+      setAiEditOpen(false);
+    }
   };
 
   const handleCopyRaw = async (relativePath: string) => {
@@ -1185,29 +1191,75 @@ export function MemoryWorkspacePanel({
           </section>
         )}
 
-        {view === 'editor' && (
-          <MarkdownEditorPane
-            tabs={tabs}
-            activePath={activePath}
-            saving={saving}
-            feedback={feedback}
-            onSelectTab={setActivePath}
-            onCloseTab={handleCloseTab}
-            onChangeContent={handleChangeContent}
-            onUndo={handleUndo}
-            onRedo={handleRedo}
-            onToggleMode={handleToggleMode}
-            onSave={(path) => void handleSave(path)}
-            onReload={(path) => void handleReload(path)}
-            onCopyRaw={(path) => void handleCopyRaw(path)}
-            onOpenRelativeLink={(fromPath, href) => {
-              const target = resolveRelativeLinkPath(fromPath, href);
-              if (target) {
-                void handleOpenFile(target);
-              }
-            }}
-          />
-        )}
+        {view === 'editor' &&
+          (() => {
+            const activeMemoryTab =
+              tabs.find((t) => t.relativePath === activePath) ?? null;
+            return (
+              <>
+                {activeMemoryTab && (
+                  <div className="skills-action-strip">
+                    <span className="memory-field-caption tabular">
+                      Memória · {activeMemoryTab.relativePath}
+                    </span>
+                    <div className="memory-editor-actions">
+                      <button
+                        type="button"
+                        className="rail-action-btn"
+                        disabled={saving}
+                        onClick={() => setAiEditOpen((prev) => !prev)}
+                      >
+                        <SparklesIcon size={12} /> Editar com IA
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {activeMemoryTab && aiEditOpen && (
+                  <AiAssistedEditBar
+                    key={`${contextKey}:${activeMemoryTab.relativePath}`}
+                    targetKind="memory"
+                    documentPath={activeMemoryTab.relativePath}
+                    currentMarkdown={activeMemoryTab.content}
+                    projectName={project?.name ?? null}
+                    onApply={(updated) => {
+                      handleChangeContent(
+                        activeMemoryTab.relativePath,
+                        updated,
+                      );
+                      setFeedback(
+                        'Alteração da IA aplicada ao editor (use Salvar para gravar ou Desfazer para reverter).',
+                      );
+                    }}
+                    onClose={() => setAiEditOpen(false)}
+                  />
+                )}
+                <MarkdownEditorPane
+                  tabs={tabs}
+                  activePath={activePath}
+                  saving={saving}
+                  feedback={feedback}
+                  onSelectTab={(path) => {
+                    setActivePath(path);
+                    setAiEditOpen(false);
+                  }}
+                  onCloseTab={handleCloseTab}
+                  onChangeContent={handleChangeContent}
+                  onUndo={handleUndo}
+                  onRedo={handleRedo}
+                  onToggleMode={handleToggleMode}
+                  onSave={(path) => void handleSave(path)}
+                  onReload={(path) => void handleReload(path)}
+                  onCopyRaw={(path) => void handleCopyRaw(path)}
+                  onOpenRelativeLink={(fromPath, href) => {
+                    const target = resolveRelativeLinkPath(fromPath, href);
+                    if (target) {
+                      void handleOpenFile(target);
+                    }
+                  }}
+                />
+              </>
+            );
+          })()}
       </div>
     </div>
   );

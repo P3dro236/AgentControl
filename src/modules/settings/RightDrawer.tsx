@@ -1,7 +1,9 @@
+import { useState } from 'react';
 import { ARCHITECTURE_MODULES } from '../../core/domain/modules';
 import { GRAPH_LAYOUT_SPECS } from '../../core/domain/session-graph';
 import { LayersIcon } from '../../shared/components/Icons';
 import type { GraphLayoutId } from '../../shared/ipc/contracts';
+import { AiSettingsSection } from './AiSettingsSection';
 import { CredentialsSection } from './CredentialsSection';
 
 interface DrawerItem {
@@ -38,7 +40,8 @@ const DRAWER_ITEMS: readonly DrawerItem[] = [
     id: 'create-skill',
     label: 'Criar skill (IA)',
     detail: 'Fluxo guiado por descrição e questionário.',
-    phase: 'Fase 6',
+    phase: 'Ativo · F6',
+    active: true,
   },
 ] as const;
 
@@ -46,7 +49,9 @@ interface RightDrawerProps {
   readonly open: boolean;
   readonly graphLayout: GraphLayoutId;
   readonly onChangeGraphLayout: (layout: GraphLayoutId) => void;
-  readonly onOpenModule?: (moduleId: 'files' | 'context' | 'skills') => void;
+  readonly onOpenModule?: (
+    moduleId: 'files' | 'context' | 'skills' | 'create-skill',
+  ) => void;
 }
 
 export function RightDrawer({
@@ -55,6 +60,7 @@ export function RightDrawer({
   onChangeGraphLayout,
   onOpenModule,
 }: RightDrawerProps) {
+  const [credentialsVersion, setCredentialsVersion] = useState(0);
   return (
     <aside
       id="workspace-right-drawer"
@@ -112,7 +118,8 @@ export function RightDrawer({
                 onOpenModule &&
                 (item.id === 'files' ||
                   item.id === 'context' ||
-                  item.id === 'skills');
+                  item.id === 'skills' ||
+                  item.id === 'create-skill');
               const content = (
                 <>
                   <div className="drawer-item-top">
@@ -137,7 +144,13 @@ export function RightDrawer({
                       type="button"
                       className="drawer-item-btn"
                       onClick={() =>
-                        onOpenModule(item.id as 'files' | 'context' | 'skills')
+                        onOpenModule(
+                          item.id as
+                            | 'files'
+                            | 'context'
+                            | 'skills'
+                            | 'create-skill',
+                        )
                       }
                     >
                       {content}
@@ -151,7 +164,15 @@ export function RightDrawer({
           </ul>
         </section>
 
-        <CredentialsSection open={open} />
+        <AiSettingsSection
+          open={open}
+          credentialsVersion={credentialsVersion}
+        />
+
+        <CredentialsSection
+          open={open}
+          onChanged={() => setCredentialsVersion((v) => v + 1)}
+        />
       </div>
     </aside>
   );

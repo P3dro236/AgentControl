@@ -34,6 +34,7 @@ export function App() {
   const [graphLayout, setGraphLayout] = useState<GraphLayoutId>('hierarchy');
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('graph');
   const [focusedDiffPath, setFocusedDiffPath] = useState<string | null>(null);
+  const [openCreateSkillSignal, setOpenCreateSkillSignal] = useState(0);
   const [projectError, setProjectError] = useState<string | null>(null);
 
   const detailsRequestIdRef = useRef(0);
@@ -263,14 +264,17 @@ export function App() {
   }, []);
 
   const handleOpenDrawerModule = useCallback(
-    (moduleId: 'files' | 'context' | 'skills') => {
+    (moduleId: 'files' | 'context' | 'skills' | 'create-skill') => {
       setActiveTab(
         moduleId === 'context'
           ? 'memory'
-          : moduleId === 'skills'
+          : moduleId === 'skills' || moduleId === 'create-skill'
             ? 'skills'
             : 'files',
       );
+      if (moduleId === 'create-skill') {
+        setOpenCreateSkillSignal((n) => n + 1);
+      }
       setDrawerOpen(false);
     },
     [],
@@ -390,6 +394,7 @@ export function App() {
           graphLayout={graphLayout}
           activeTab={activeTab}
           focusedDiffPath={focusedDiffPath}
+          openCreateSkillSignal={openCreateSkillSignal}
           onChangeTab={setActiveTab}
           onChangeGraphLayout={(layout) => void handleChangeGraphLayout(layout)}
           onOpenFileDiff={handleOpenFileDiff}

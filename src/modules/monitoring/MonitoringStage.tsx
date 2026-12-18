@@ -34,6 +34,7 @@ interface MonitoringStageProps {
   readonly graphLayout: GraphLayoutId;
   readonly activeTab: WorkspaceTab;
   readonly focusedDiffPath: string | null;
+  readonly openCreateSkillSignal?: number;
   readonly onChangeTab: (tab: WorkspaceTab) => void;
   readonly onChangeGraphLayout: (layout: GraphLayoutId) => void;
   readonly onOpenFileDiff: (relativePath: string) => void;
@@ -80,6 +81,7 @@ export function MonitoringStage({
   graphLayout,
   activeTab,
   focusedDiffPath,
+  openCreateSkillSignal = 0,
   onChangeTab,
   onChangeGraphLayout,
   onOpenFileDiff,
@@ -185,7 +187,10 @@ export function MonitoringStage({
 
         {(skillsVisited || activeTab === 'skills') && (
           <div className="memory-tab-host" hidden={activeTab !== 'skills'}>
-            <SkillsWorkspacePanel project={selectedProject} />
+            <SkillsWorkspacePanel
+              project={selectedProject}
+              openCreateSkillSignal={openCreateSkillSignal}
+            />
           </div>
         )}
 
@@ -318,7 +323,7 @@ export function MonitoringStage({
               Electron {statusState.status.runtime.electron} · Node{' '}
               {statusState.status.runtime.node}
             </span>
-            <span className="phase-tag phase-tag--compact tabular">Fase 5</span>
+            <span className="phase-tag phase-tag--compact tabular">Fase 6</span>
           </>
         )}
       </footer>

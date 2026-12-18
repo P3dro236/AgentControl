@@ -3,17 +3,24 @@ import {
   type SkillTransferMode,
   STANDARD_SKILL_CATEGORIES,
 } from '../../core/domain/skills';
-import { BookOpenIcon, TerminalIcon } from '../../shared/components/Icons';
+import { AiAssistedEditBar } from '../../shared/components/AiAssistedEditBar';
+import {
+  BookOpenIcon,
+  SparklesIcon,
+  TerminalIcon,
+} from '../../shared/components/Icons';
 import {
   MarkdownEditorPane,
   type OpenMarkdownTab,
 } from '../../shared/components/MarkdownEditorPane';
 import type {
   ProjectRecord,
+  SkillDocument,
   SkillScope,
   SkillSummary,
   SkillsLibraryReport,
 } from '../../shared/ipc/contracts';
+import { AiCreateSkillPanel } from './AiCreateSkillPanel';
 import { SkillsTerminalPanel } from './SkillsTerminalPanel';
 
 const MAX_HISTORY_ENTRIES = 100;
@@ -27,6 +34,7 @@ interface CachedTabs {
 
 interface SkillsWorkspacePanelProps {
   readonly project: ProjectRecord | null;
+  readonly openCreateSkillSignal?: number;
 }
 
 async function copyToClipboard(text: string): Promise<boolean> {
@@ -41,7 +49,10 @@ async function copyToClipboard(text: string): Promise<boolean> {
   }
 }
 
-export function SkillsWorkspacePanel({ project }: SkillsWorkspacePanelProps) {
+export function SkillsWorkspacePanel({
+  project,
+  openCreateSkillSignal = 0,
+}: SkillsWorkspacePanelProps) {
   const [scope, setScope] = useState<SkillScope>(
     project ? 'project' : 'global',
   );
@@ -53,6 +64,20 @@ export function SkillsWorkspacePanel({ project }: SkillsWorkspacePanelProps) {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [terminalOpen, setTerminalOpen] = useState(false);
+  const [aiCreateOpen, setAiCreateOpen] = useState(false);
+  const [aiEditOpen, setAiEditOpen] = useState(false);
+  const lastCreateSignalRef = useRef(0);
+
+  useEffect(() => {
+    if (
+      openCreateSkillSignal > 0 &&
+      openCreateSkillSignal !== lastCreateSignalRef.current
+    ) {
+      lastCreateSignalRef.current = openCreateSkillSignal;
+      setAiCreateOpen(true);
+      setAiEditOpen(false);
+    }
+  }, [openCreateSkillSignal]);
 
   // Formulário inline: Nova skill
   const [creating, setCreating] = useState(false);
@@ -180,6 +205,7 @@ export function SkillsWorkspacePanel({ project }: SkillsWorkspacePanelProps) {
     setFeedback(null);
     setCreating(false);
     setActiveAction(null);
+    setAiEditOpen(false);
 
     void loadLibrary(effectiveScope, project);
 
@@ -756,6 +782,9 @@ export function SkillsWorkspacePanel({ project }: SkillsWorkspacePanelProps) {
   const handleCloseTab = (relativePath: string) => {
     setTabs((prev) => prev.filter((t) => t.relativePath !== relativePath));
     setActivePath((current) => (current === relativePath ? null : current));
+    if (effectiveActivePath === relativePath) {
+      setAiEditOpen(false);
+    }
   };
 
   const handleCopyRaw = async (relativePath: string) => {
@@ -774,6 +803,49 @@ export function SkillsWorkspacePanel({ project }: SkillsWorkspacePanelProps) {
         : 'Área de transferência indisponível neste ambiente.',
     );
   };
+
+  const handleAiSkillCreated = (
+    doc: SkillDocument,
+    createdScope: SkillScope,
+  ) => {
+    const newTab: OpenMarkdownTab = {
+      relativePath: doc.relativePath,
+      absolutePath: doc.absolutePath,
+      savedContent: doc.content,
+      content: doc.content,
+      mode: 'visual',
+      past: [],
+      future: [],
+      updatedAt: doc.updatedAt,
+    };
+    const targetKey =
+      createdScope === 'global' ? 'global' : `project:${project?.id ?? ''}`;
+    setAiCreateOpen(false);
+    setAiEditOpen(false);
+    if (targetKey !== contextKey) {
+      const existing = tabsByContextRef.current.get(targetKey)?.tabs ?? [];
+      syncCache(
+        targetKey,
+        [
+          ...existing.filter((t) => t.relativePath !== doc.relativePath),
+          newTab,
+        ],
+        doc.relativePath,
+      );
+      setScope(createdScope);
+      return;
+    }
+    setTabs((prev) => [
+      ...prev.filter((t) => t.relativePath !== doc.relativePath),
+      newTab,
+    ]);
+    setActivePath(doc.relativePath);
+    setFeedback(`Skill criada com IA em ${doc.relativePath}.`);
+    void loadLibrary(createdScope, project);
+  };
+
+  const activeTab =
+    tabs.find((t) => t.relativePath === effectiveActivePath) ?? null;
 
   return (
     <div className="memory-workspace">
@@ -829,6 +901,17 @@ export function SkillsWorkspacePanel({ project }: SkillsWorkspacePanelProps) {
               onClick={() => setCreating((prev) => !prev)}
             >
               Nova skill
+            </button>
+            <button
+              type="button"
+              className="rail-action-btn"
+              disabled={busy || saving}
+              onClick={() => {
+                setAiCreateOpen((prev) => !prev);
+                setAiEditOpen(false);
+              }}
+            >
+              <SparklesIcon size={12} /> Criar com IA
             </button>
             <button
               type="button"
@@ -996,12 +1079,32 @@ export function SkillsWorkspacePanel({ project }: SkillsWorkspacePanelProps) {
       </aside>
 
       <div className="memory-main">
+        {aiCreateOpen && (
+          <AiCreateSkillPanel
+            defaultScope={effectiveScope}
+            project={project}
+            onCreated={handleAiSkillCreated}
+            onClose={() => setAiCreateOpen(false)}
+          />
+        )}
+
         {activeSkill && (
           <div className="skills-action-strip">
             <span className="memory-field-caption tabular">
               {activeSkill.categoryLabel} · {activeSkill.slug}
             </span>
             <div className="memory-editor-actions">
+              <button
+                type="button"
+                className="rail-action-btn"
+                disabled={saving || !activeTab}
+                onClick={() => {
+                  setAiEditOpen((prev) => !prev);
+                  setAiCreateOpen(false);
+                }}
+              >
+                <SparklesIcon size={12} /> Editar com IA
+              </button>
               <button
                 type="button"
                 className="rail-action-btn"
@@ -1174,6 +1277,23 @@ export function SkillsWorkspacePanel({ project }: SkillsWorkspacePanelProps) {
           </div>
         )}
 
+        {activeSkill && activeTab && aiEditOpen && (
+          <AiAssistedEditBar
+            key={`${contextKey}:${activeTab.relativePath}`}
+            targetKind="skill"
+            documentPath={activeTab.relativePath}
+            currentMarkdown={activeTab.content}
+            projectName={project?.name ?? null}
+            onApply={(updated) => {
+              handleChangeContent(activeTab.relativePath, updated);
+              setFeedback(
+                'Alteração da IA aplicada ao editor (use Salvar para gravar ou Desfazer para reverter).',
+              );
+            }}
+            onClose={() => setAiEditOpen(false)}
+          />
+        )}
+
         <div className="skills-editor-slot">
           <MarkdownEditorPane
             tabs={tabs}
@@ -1185,6 +1305,7 @@ export function SkillsWorkspacePanel({ project }: SkillsWorkspacePanelProps) {
             onSelectTab={(path) => {
               setActivePath(path);
               setActiveAction(null);
+              setAiEditOpen(false);
             }}
             onCloseTab={handleCloseTab}
             onChangeContent={handleChangeContent}
