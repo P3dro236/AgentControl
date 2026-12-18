@@ -103,12 +103,15 @@ export function MarkdownRenderer({
   onOpenRelativeLink,
 }: MarkdownRendererProps) {
   const parsed = useMemo(() => parseMarkdownDocument(markdown), [markdown]);
-  const [editingBlock, setEditingBlock] = useState<{
+  const [editingBlockState, setEditingBlock] = useState<{
+    readonly sourceMarkdown: string;
     readonly startLine: number;
     readonly endLine: number;
     readonly headingLevel?: 1 | 2 | 3 | 4 | 5 | 6;
     readonly draft: string;
   } | null>(null);
+  const editingBlock =
+    editingBlockState?.sourceMarkdown === markdown ? editingBlockState : null;
 
   const commitBlockEdit = () => {
     if (!editingBlock || !onReplaceBlock) {
@@ -210,6 +213,7 @@ export function MarkdownRenderer({
                 aria-label={`Editar bloco na linha ${block.startLine + 1}`}
                 onClick={() =>
                   setEditingBlock({
+                    sourceMarkdown: markdown,
                     startLine: block.startLine,
                     endLine: block.endLine,
                     headingLevel: block.level,
@@ -236,6 +240,7 @@ export function MarkdownRenderer({
                 aria-label={`Editar bloco na linha ${block.startLine + 1}`}
                 onClick={() =>
                   setEditingBlock({
+                    sourceMarkdown: markdown,
                     startLine: block.startLine,
                     endLine: block.endLine,
                     draft: block.text,

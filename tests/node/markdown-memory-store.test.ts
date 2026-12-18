@@ -89,6 +89,13 @@ describe('validateMarkdownRelativePath', () => {
       'a/./b.md',
       'a/b/c/d/e.md',
       'null\0.md',
+      '.md',
+      'CON.md',
+      'nul.md',
+      'dir/LPT1.md',
+      'bad\u0007name.md',
+      'dir /note.md',
+      'dir./note.md',
     ]) {
       expect(validateMarkdownRelativePath(bad), `expected reject: ${bad}`).toBe(
         null,
@@ -167,6 +174,26 @@ describe('MarkdownMemoryStore', () => {
     expect(() =>
       store.writeDocument('project', project, 'BIG.md', oversized),
     ).toThrow(MemoryStoreError);
+
+    writeFileSync(join(repoDir, '.agent-control', 'README.md'), oversized);
+    const bigStatus = store.getStatus('project', project);
+    expect(
+      bigStatus.slots.find((s) => s.relativePath === 'README.md')?.status,
+    ).toBe('too_large');
+    expect(() => store.readDocument('project', project, 'README.md')).toThrow(
+      MemoryStoreError,
+    );
+    const bigReport = store.validateProjectConsistency(project);
+    expect(
+      bigReport.findings.some((f) =>
+        f.message.includes('excede o limite máximo de 512 KB'),
+      ),
+    ).toBe(true);
+
+    const badCentral = makeProject(repoDir, 'central', '../bad');
+    expect(() => store.getStatus('project', badCentral)).toThrow(
+      MemoryStoreError,
+    );
   });
 
   it('bloqueia symlinks validos e quebrados', () => {

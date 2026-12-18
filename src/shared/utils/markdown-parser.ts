@@ -78,17 +78,41 @@ const ORDERED_ITEM_REGEX = /^\s*\d+\.\s+(.*)$/;
 const TABLE_SEP_REGEX = /^\|?(?:\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?$/;
 const SAFE_HREF_REGEX = /^(?:https?:\/\/|mailto:)/i;
 
+function hasAsciiControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function sanitizeHref(raw: string): string | null {
+  if (hasAsciiControlChar(raw)) {
+    return null;
+  }
   const trimmed = raw.trim();
-  if (trimmed.length === 0) {
+  if (trimmed.length === 0 || /^[\\/]{2}/.test(trimmed)) {
     return null;
   }
   if (SAFE_HREF_REGEX.test(trimmed)) {
     return trimmed;
   }
-  // Bloqueia qualquer outro esquema (ex.: javascript:, data:, vbscript:).
-  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)) {
-    return null;
+  if (
+    trimmed.startsWith('#') ||
+    trimmed.startsWith('./') ||
+    trimmed.startsWith('../')
+  ) {
+    return trimmed;
+  }
+  // Allowlist: caminho relativo sem ':' antes da primeira '/', '?' ou '#'.
+  const colonIdx = trimmed.indexOf(':');
+  if (colonIdx !== -1) {
+    const firstSep = trimmed.search(/[/?#]/);
+    if (firstSep === -1 || colonIdx < firstSep) {
+      return null;
+    }
   }
   return trimmed;
 }

@@ -1,6 +1,7 @@
 import {
   closeSync,
   type Dirent,
+  constants as fsConstants,
   fstatSync,
   lstatSync,
   mkdirSync,
@@ -20,6 +21,7 @@ import {
   resolve,
   sep,
 } from 'node:path';
+import { StringDecoder } from 'node:string_decoder';
 import {
   analyzeMemoryConsistency,
   buildGlobalOnboardingPrompt,
@@ -48,6 +50,20 @@ const MAX_REL_PATH_LENGTH = 512;
 const MAX_PROJECT_DOCS_SCAN = 50;
 const MAX_SRC_SCAN_DEPTH = 6;
 const SAFE_PROJECT_ID_REGEX = /^[a-zA-Z0-9_-]+$/;
+const WINDOWS_RESERVED_NAME_REGEX =
+  /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
+const NOFOLLOW_FLAG = fsConstants.O_NOFOLLOW ?? 0;
+const WHITESPACE_PROBE_BYTES = 4_096;
+
+function hasAsciiControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) {
+      return true;
+    }
+  }
+  return false;
+}
 
 export class MemoryStoreError extends Error {
   readonly code: string;
@@ -153,11 +169,28 @@ function ensureDirectoryChainSafe(
   return realpathSync.native(current);
 }
 
+function openNoFollow(filePath: string, flags: number): number {
+  try {
+    return openSync(filePath, flags | NOFOLLOW_FLAG);
+  } catch (error) {
+    if (
+      isNodeError(error) &&
+      (error.code === 'ELOOP' || error.code === 'EMLINK')
+    ) {
+      throw new MemoryStoreError(
+        'SYMLINK_BLOCKED',
+        'Links simbólicos não são permitidos no diretório de memória.',
+      );
+    }
+    throw error;
+  }
+}
+
 function readBoundedUtf8File(
   filePath: string,
   maxBytes: number,
 ): { readonly content: string; readonly stats: Stats } {
-  const fd = openSync(filePath, 'r');
+  const fd = openNoFollow(filePath, fsConstants.O_RDONLY);
   try {
     const stats = fstatSync(fd);
     if (!stats.isFile()) {
@@ -196,11 +229,55 @@ function readBoundedUtf8File(
   }
 }
 
+function probeSlotStatus(filePath: string): {
+  readonly status: 'present' | 'empty' | 'too_large';
+  readonly stats: Stats;
+} {
+  const fd = openNoFollow(filePath, fsConstants.O_RDONLY);
+  try {
+    const stats = fstatSync(fd);
+    if (!stats.isFile()) {
+      throw new MemoryStoreError(
+        'NOT_A_FILE',
+        'O caminho informado não corresponde a um arquivo regular.',
+      );
+    }
+    if (stats.size === 0) {
+      return { status: 'empty', stats };
+    }
+    if (stats.size > MAX_MARKDOWN_BYTES) {
+      return { status: 'too_large', stats };
+    }
+    const decoder = new StringDecoder('utf8');
+    const chunk = Buffer.allocUnsafe(
+      Math.min(stats.size, WHITESPACE_PROBE_BYTES),
+    );
+    let offset = 0;
+    while (offset < stats.size) {
+      const toRead = Math.min(chunk.length, stats.size - offset);
+      const bytesRead = readSync(fd, chunk, 0, toRead, offset);
+      if (bytesRead === 0) {
+        break;
+      }
+      if (decoder.write(chunk.subarray(0, bytesRead)).trim().length > 0) {
+        return { status: 'present', stats };
+      }
+      offset += bytesRead;
+    }
+    if (decoder.end().trim().length > 0) {
+      return { status: 'present', stats };
+    }
+    return { status: 'empty', stats };
+  } finally {
+    closeSync(fd);
+  }
+}
+
 export function validateMarkdownRelativePath(raw: string): string | null {
   if (
     raw.length === 0 ||
     raw.length > MAX_REL_PATH_LENGTH ||
-    raw.includes('\0') ||
+    hasAsciiControlChar(raw) ||
     raw.includes(':') ||
     raw.startsWith('-') ||
     raw.startsWith('/') ||
@@ -222,7 +299,11 @@ export function validateMarkdownRelativePath(raw: string): string | null {
       segment.length === 0 ||
       segment === '.' ||
       segment === '..' ||
-      segment.startsWith('-')
+      segment.toLowerCase() === '.md' ||
+      segment.startsWith('-') ||
+      segment.endsWith(' ') ||
+      segment.endsWith('.') ||
+      WINDOWS_RESERVED_NAME_REGEX.test(segment)
     ) {
       return null;
     }
@@ -648,13 +729,10 @@ export class MarkdownMemoryStore {
         if (!isContainedInside(realRoot, realFile)) {
           return { ...spec, status: 'missing' };
         }
-        const { content, stats } = readBoundedUtf8File(
-          realFile,
-          MAX_MARKDOWN_BYTES,
-        );
+        const { status: slotStatus, stats } = probeSlotStatus(realFile);
         return {
           ...spec,
-          status: content.trim().length > 0 ? 'present' : 'empty',
+          status: slotStatus,
           sizeBytes: stats.size,
           updatedAt: stats.mtime.toISOString(),
         };
@@ -663,7 +741,11 @@ export class MarkdownMemoryStore {
       }
     });
 
-    const files = realRoot ? listMarkdownFiles(realRoot, slotKinds).files : [];
+    const listing = realRoot ? listMarkdownFiles(realRoot, slotKinds) : null;
+    const files = listing?.files ?? [];
+    const truncated = Boolean(
+      listing && (listing.entriesTruncated || listing.depthTruncated),
+    );
 
     const requiredTotal =
       scope === 'project' ? REQUIRED_PROJECT_MEMORY_FILES.length : 0;
@@ -705,6 +787,7 @@ export class MarkdownMemoryStore {
       requiredPresent,
       slots,
       files,
+      ...(truncated ? { truncated: true } : {}),
       onboardingPrompt,
     };
   }
@@ -833,8 +916,12 @@ export class MarkdownMemoryStore {
     }
 
     let fd: number;
+    const writeFlags =
+      fsConstants.O_WRONLY |
+      fsConstants.O_CREAT |
+      (createOnly ? fsConstants.O_EXCL : fsConstants.O_TRUNC);
     try {
-      fd = openSync(fileAbs, createOnly ? 'wx' : 'w');
+      fd = openNoFollow(fileAbs, writeFlags);
     } catch (error) {
       if (createOnly && isNodeError(error) && error.code === 'EEXIST') {
         throw new MemoryFileExistsError(cleanRel);
@@ -906,9 +993,15 @@ export class MarkdownMemoryStore {
 
     const requiredMissingOrEmpty = status.slots
       .filter(
-        (s): s is MemorySlotCheck & { readonly status: 'missing' | 'empty' } =>
+        (
+          s,
+        ): s is MemorySlotCheck & {
+          readonly status: 'missing' | 'empty' | 'too_large';
+        } =>
           s.kind === 'required' &&
-          (s.status === 'missing' || s.status === 'empty'),
+          (s.status === 'missing' ||
+            s.status === 'empty' ||
+            s.status === 'too_large'),
       )
       .map((s) => ({ relativePath: s.relativePath, status: s.status }));
 

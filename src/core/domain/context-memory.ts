@@ -109,7 +109,7 @@ export const GLOBAL_RECOMMENDED_MEMORY_FILES: readonly MemorySlotSpec[] = [
 
 export const PROJECT_MEMORY_DIRECTORIES = ['', 'design', 'logs'] as const;
 
-export type MemorySlotStatus = 'present' | 'empty' | 'missing';
+export type MemorySlotStatus = 'present' | 'empty' | 'missing' | 'too_large';
 
 export interface MemorySlotCheck {
   readonly relativePath: string;
@@ -140,6 +140,7 @@ export interface MemoryStatusReport {
   readonly requiredPresent: number;
   readonly slots: readonly MemorySlotCheck[];
   readonly files: readonly MemoryFileDescriptor[];
+  readonly truncated?: boolean;
   readonly onboardingPrompt: string;
 }
 
@@ -323,7 +324,7 @@ export interface AnalyzeMemoryConsistencyInput {
   }[];
   readonly requiredMissingOrEmpty: readonly {
     readonly relativePath: string;
-    readonly status: 'missing' | 'empty';
+    readonly status: 'missing' | 'empty' | 'too_large';
   }[];
   readonly packageJson?: PackageJsonSnapshot | null;
   readonly hasSourceFiles: boolean;
@@ -421,7 +422,9 @@ export function analyzeMemoryConsistency(
       message:
         slot.status === 'missing'
           ? 'Arquivo mínimo obrigatório ainda não foi criado.'
-          : 'Arquivo mínimo obrigatório existe, mas está vazio.',
+          : slot.status === 'too_large'
+            ? 'Arquivo mínimo obrigatório excede o limite máximo de 512 KB.'
+            : 'Arquivo mínimo obrigatório existe, mas está vazio.',
     });
   }
 

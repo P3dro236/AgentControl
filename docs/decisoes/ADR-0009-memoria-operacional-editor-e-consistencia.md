@@ -23,7 +23,7 @@ Também era necessário resolver duas pendências registradas em `.agent-control
 - **Bootstrap sem conteúdo inventado:** `context:init-structure` cria apenas as pastas (`<memoryRoot>`, `design/`, `logs/` para projetos; `<memoryRoot>` para global), **nunca** escreve arquivos `.md` fictícios. O prompt de onboarding exibe o caminho absoluto e instrui o harness a analisar código/documentação, propor alterações e aguardar confirmação explícita do usuário antes de gravar Markdown.
 - **Editor Visual/Raw seguro e reutilizável:**
   - Parser AST e inline em TypeScript puro (`src/shared/utils/markdown-parser.ts`) + renderizador React (`src/shared/components/MarkdownRenderer.tsx`) sem `dangerouslySetInnerHTML`, bloqueando esquemas `javascript:`, `data:` e `vbscript:`.
-  - **Modo Visual** por padrão sem exibir marcadores Markdown (`#`, `**`, `` ` ``, `- [ ]`, `---`), permitindo alternar checkboxes de tarefas e editar inline o texto de títulos/parágrafos.
+  - **Modo Visual** por padrão ao abrir arquivos existentes, sem exibir marcadores Markdown (`#`, `**`, `` ` ``, `- [ ]`, `---`), permitindo alternar checkboxes de tarefas e editar inline o texto de títulos/parágrafos. Arquivos novos vazios criados via **Novo arquivo** abrem diretamente em **Modo Raw** para edição imediata.
   - **Modo Raw** acessível pelo menu de três pontos (`⋯`), editando o Markdown bruto em `<textarea>`.
   - Pilha explícita de **Desfazer/Refazer** por aba (limite 100 estados).
   - **Copiar** retorna **sempre o Markdown bruto**, independentemente do modo exibido.

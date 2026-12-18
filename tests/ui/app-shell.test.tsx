@@ -1178,4 +1178,160 @@ describe('App shell da Fase 1', () => {
       memoryLocation: 'central',
     });
   });
+
+  it('preserva edicao concorrente durante save, rascunho ao trocar aba principal, feedback em consistencia e desabilita abrir ausente', async () => {
+    const writeTextMock = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: writeTextMock },
+      configurable: true,
+    });
+
+    const project = {
+      id: 'proj-1',
+      name: 'Demo',
+      rootPath: '/workspace/demo',
+      memoryLocation: 'project' as const,
+      createdAt: '2026-12-18T00:00:00.000Z',
+      updatedAt: '2026-12-18T00:00:00.000Z',
+    };
+
+    const status = {
+      scope: 'project' as const,
+      projectId: 'proj-1',
+      memoryLocation: 'project' as const,
+      memoryRootPath: '/workspace/demo/.agent-control',
+      directoriesExist: true,
+      onboardingCompleted: true,
+      requiredTotal: 7,
+      requiredPresent: 7,
+      slots: [
+        {
+          relativePath: 'TODO.md',
+          label: 'TODO',
+          kind: 'required' as const,
+          purpose: 'Pendências',
+          status: 'present' as const,
+        },
+      ],
+      files: [
+        {
+          relativePath: 'TODO.md',
+          name: 'TODO.md',
+          sizeBytes: 10,
+          updatedAt: '2026-12-18T00:00:00.000Z',
+          slotKind: 'required' as const,
+        },
+      ],
+      onboardingPrompt: '# Prompt',
+    };
+
+    const pendingSave: { resolve: ((value: unknown) => void) | null } = {
+      resolve: null,
+    };
+    const writeFileMock = vi.fn().mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          pendingSave.resolve = resolve;
+        }),
+    );
+
+    setBridge(
+      createBridge({
+        listProjects: vi.fn().mockResolvedValue({ ok: true, data: [project] }),
+        getContextStatus: vi.fn().mockResolvedValue({ ok: true, data: status }),
+        readContextFile: vi.fn().mockResolvedValue({
+          ok: true,
+          data: {
+            scope: 'project',
+            projectId: 'proj-1',
+            relativePath: 'TODO.md',
+            absolutePath: '/workspace/demo/.agent-control/TODO.md',
+            content: 'v1',
+            sizeBytes: 2,
+            updatedAt: '2026-12-18T00:00:00.000Z',
+          },
+        }),
+        writeContextFile: writeFileMock,
+        validateContextConsistency: vi.fn().mockResolvedValue({
+          ok: true,
+          data: {
+            projectId: 'proj-1',
+            memoryRootPath: '/workspace/demo/.agent-control',
+            checkedAt: '2026-12-18T00:00:00.000Z',
+            filesChecked: 1,
+            findings: [
+              {
+                id: 'cf-miss',
+                category: 'code_incompatibility',
+                severity: 'warning',
+                documentPath: 'MISSING.md',
+                message: 'Ausente.',
+              },
+            ],
+            reconciliationPrompt: '# Reconciliar',
+          },
+        }),
+      }),
+    );
+
+    render(<App />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Memória' }));
+    fireEvent.click(await screen.findByRole('button', { name: /TODO\.md/ }));
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Mais opções do editor' }),
+    );
+    fireEvent.click(
+      screen.getByRole('menuitem', { name: 'Alternar para modo Raw' }),
+    );
+    const textarea = screen.getByLabelText(
+      'Editor Markdown Raw de TODO.md',
+    ) as HTMLTextAreaElement;
+
+    fireEvent.change(textarea, { target: { value: 'v2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
+    expect(writeFileMock).toHaveBeenCalledTimes(1);
+
+    // Edição concorrente enquanto save ainda está em voo.
+    fireEvent.change(textarea, { target: { value: 'v3-concorrente' } });
+    pendingSave.resolve?.({
+      ok: true,
+      data: {
+        scope: 'project',
+        projectId: 'proj-1',
+        relativePath: 'TODO.md',
+        absolutePath: '/workspace/demo/.agent-control/TODO.md',
+        content: 'v2',
+        sizeBytes: 2,
+        updatedAt: '2026-12-18T00:01:00.000Z',
+      },
+    });
+
+    expect(await screen.findByText('Salvo.')).toBeTruthy();
+    expect(textarea.value).toBe('v3-concorrente');
+
+    // Troca de aba principal e retorno preserva o rascunho.
+    fireEvent.click(screen.getByRole('tab', { name: 'Fluxograma' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Memória' }));
+    expect(
+      (
+        screen.getByLabelText(
+          'Editor Markdown Raw de TODO.md',
+        ) as HTMLTextAreaElement
+      ).value,
+    ).toBe('v3-concorrente');
+
+    // Consistência desabilita Abrir no editor para ausente e exibe feedback ao copiar prompt.
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Validar consistência' }),
+    );
+    const openBtn = (await screen.findByRole('button', {
+      name: 'Abrir no editor',
+    })) as HTMLButtonElement;
+    expect(openBtn.disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Copiar prompt' }));
+    expect(
+      await screen.findByText('Prompt de reconciliação copiado.'),
+    ).toBeTruthy();
+  });
 });

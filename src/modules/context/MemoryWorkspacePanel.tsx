@@ -11,8 +11,14 @@ import type {
 import { MarkdownEditorPane, type OpenMemoryTab } from './MarkdownEditorPane';
 
 const MAX_HISTORY_ENTRIES = 100;
+const MAX_CACHED_CONTEXTS = 10;
 
 type MainView = 'editor' | 'onboarding' | 'consistency';
+
+interface CachedContextTabs {
+  readonly tabs: readonly OpenMemoryTab[];
+  readonly activePath: string | null;
+}
 
 const CATEGORY_LABELS: Readonly<Record<ConsistencyCategory, string>> = {
   broken_path: 'Caminho quebrado',
@@ -25,6 +31,7 @@ const SLOT_STATUS_LABELS = {
   present: 'presente',
   empty: 'vazio',
   missing: 'ausente',
+  too_large: '>512 KB',
 } as const;
 
 interface MemoryWorkspacePanelProps {
@@ -86,13 +93,17 @@ export function MemoryWorkspacePanel({
   const [view, setView] = useState<MainView>('editor');
   const [tabs, setTabs] = useState<readonly OpenMemoryTab[]>([]);
   const [activePath, setActivePath] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [pendingOps, setPendingOps] = useState(0);
   const [saving, setSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [creatingFile, setCreatingFile] = useState(false);
   const [newFilePath, setNewFilePath] = useState('');
 
+  const busy = pendingOps > 0;
+  const contextVersionRef = useRef(0);
+  const tabsByContextRef = useRef(new Map<string, CachedContextTabs>());
+  const activeContextKeyRef = useRef<string | null>(null);
   const statusReqRef = useRef(0);
   const fileReqRef = useRef(0);
   const consistencyReqRef = useRef(0);
@@ -102,11 +113,42 @@ export function MemoryWorkspacePanel({
       ? 'global'
       : `project:${project?.id ?? ''}:${project?.memoryLocation ?? ''}`;
 
+  const syncContextTabsCache = useCallback(
+    (
+      key: string,
+      nextTabs: readonly OpenMemoryTab[],
+      nextActivePath: string | null,
+    ) => {
+      const cache = tabsByContextRef.current;
+      cache.delete(key);
+      if (nextTabs.length > 0) {
+        cache.set(key, { tabs: nextTabs, activePath: nextActivePath });
+        while (cache.size > MAX_CACHED_CONTEXTS) {
+          const oldest = cache.keys().next().value;
+          if (oldest === undefined) {
+            break;
+          }
+          cache.delete(oldest);
+        }
+      }
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (activeContextKeyRef.current === contextKey) {
+      syncContextTabsCache(contextKey, tabs, activePath);
+    }
+  }, [contextKey, tabs, activePath, syncContextTabsCache]);
+
   const loadStatus = useCallback(
     async (
       targetScope: MemoryScope,
       targetProject: ProjectRecord | null,
-      options: { readonly autoSwitchView?: boolean } = {},
+      options: {
+        readonly autoSwitchView?: boolean;
+        readonly hasRestoredTabs?: boolean;
+      } = {},
     ) => {
       const bridge = window.agentControl;
       if (!bridge) {
@@ -115,9 +157,10 @@ export function MemoryWorkspacePanel({
       if (targetScope === 'project' && !targetProject) {
         return;
       }
+      const version = contextVersionRef.current;
       const reqId = statusReqRef.current + 1;
       statusReqRef.current = reqId;
-      setBusy(true);
+      setPendingOps((n) => n + 1);
       setErrorMessage(null);
       try {
         const res = await bridge.getContextStatus(
@@ -125,7 +168,10 @@ export function MemoryWorkspacePanel({
             ? { scope: 'global' }
             : { scope: 'project', projectId: targetProject?.id },
         );
-        if (statusReqRef.current !== reqId) {
+        if (
+          contextVersionRef.current !== version ||
+          statusReqRef.current !== reqId
+        ) {
           return;
         }
         if (!res.ok) {
@@ -135,37 +181,61 @@ export function MemoryWorkspacePanel({
         }
         setStatus(res.data);
         if (options.autoSwitchView) {
-          setView(res.data.onboardingCompleted ? 'editor' : 'onboarding');
+          setView(
+            options.hasRestoredTabs || res.data.onboardingCompleted
+              ? 'editor'
+              : 'onboarding',
+          );
         }
       } catch {
-        if (statusReqRef.current === reqId) {
+        if (
+          contextVersionRef.current === version &&
+          statusReqRef.current === reqId
+        ) {
           setErrorMessage('Erro inesperado ao consultar memória operacional.');
         }
       } finally {
-        if (statusReqRef.current === reqId) {
-          setBusy(false);
+        if (contextVersionRef.current === version) {
+          setPendingOps((n) => Math.max(0, n - 1));
         }
       }
     },
     [],
   );
 
-  // Reset de estado local ao trocar projeto, localização ou escopo.
+  // Restaura abas em cache e invalida requisições em voo ao trocar projeto/localização/escopo.
   // biome-ignore lint/correctness/useExhaustiveDependencies: contextKey encapsula a identidade do escopo/projeto/localização.
   useEffect(() => {
+    contextVersionRef.current += 1;
     statusReqRef.current += 1;
     fileReqRef.current += 1;
     consistencyReqRef.current += 1;
-    setTabs([]);
-    setActivePath(null);
+    activeContextKeyRef.current = contextKey;
+
+    const restored = tabsByContextRef.current.get(contextKey) ?? {
+      tabs: [],
+      activePath: null,
+    };
+    setTabs(restored.tabs);
+    setActivePath(restored.activePath);
+    if (restored.tabs.length > 0) {
+      setView('editor');
+    }
     setConsistency(null);
-    setBusy(false);
+    setPendingOps(0);
     setSaving(false);
     setErrorMessage(null);
     setFeedback(null);
     setCreatingFile(false);
     setNewFilePath('');
-    void loadStatus(effectiveScope, project, { autoSwitchView: true });
+    void loadStatus(effectiveScope, project, {
+      autoSwitchView: true,
+      hasRestoredTabs: restored.tabs.length > 0,
+    });
+
+    return () => {
+      contextVersionRef.current += 1;
+    };
   }, [contextKey, loadStatus]);
 
   const handleOpenFile = useCallback(
@@ -180,6 +250,7 @@ export function MemoryWorkspacePanel({
         setView('editor');
         return;
       }
+      const version = contextVersionRef.current;
       const reqId = fileReqRef.current + 1;
       fileReqRef.current = reqId;
       setErrorMessage(null);
@@ -189,7 +260,10 @@ export function MemoryWorkspacePanel({
             ? { scope: 'global', relativePath }
             : { scope: 'project', projectId: project?.id, relativePath },
         );
-        if (fileReqRef.current !== reqId) {
+        if (
+          contextVersionRef.current !== version ||
+          fileReqRef.current !== reqId
+        ) {
           return;
         }
         if (!res.ok) {
@@ -218,7 +292,10 @@ export function MemoryWorkspacePanel({
         setActivePath(doc.relativePath);
         setView('editor');
       } catch {
-        if (fileReqRef.current === reqId) {
+        if (
+          contextVersionRef.current === version &&
+          fileReqRef.current === reqId
+        ) {
           setErrorMessage('Erro inesperado ao ler arquivo Markdown.');
         }
       }
@@ -231,23 +308,34 @@ export function MemoryWorkspacePanel({
     if (!bridge || !project || project.memoryLocation === memoryLocation) {
       return;
     }
-    setBusy(true);
+    const version = contextVersionRef.current;
+    setPendingOps((n) => n + 1);
     setErrorMessage(null);
     try {
       const res = await bridge.setContextLocation({
         projectId: project.id,
         memoryLocation,
       });
+      if (contextVersionRef.current !== version) {
+        return;
+      }
       if (!res.ok) {
         setErrorMessage(res.error.message);
         return;
       }
-      onProjectUpdated?.(res.data);
-      await loadStatus('project', res.data, { autoSwitchView: true });
+      if (onProjectUpdated) {
+        onProjectUpdated(res.data);
+      } else {
+        await loadStatus('project', res.data, { autoSwitchView: true });
+      }
     } catch {
-      setErrorMessage('Erro inesperado ao alterar localização da memória.');
+      if (contextVersionRef.current === version) {
+        setErrorMessage('Erro inesperado ao alterar localização da memória.');
+      }
     } finally {
-      setBusy(false);
+      if (contextVersionRef.current === version) {
+        setPendingOps((n) => Math.max(0, n - 1));
+      }
     }
   };
 
@@ -256,9 +344,10 @@ export function MemoryWorkspacePanel({
     if (!bridge) {
       return;
     }
+    const version = contextVersionRef.current;
     const reqId = statusReqRef.current + 1;
     statusReqRef.current = reqId;
-    setBusy(true);
+    setPendingOps((n) => n + 1);
     setErrorMessage(null);
     setFeedback(null);
     try {
@@ -267,7 +356,10 @@ export function MemoryWorkspacePanel({
           ? { scope: 'global' }
           : { scope: 'project', projectId: project?.id },
       );
-      if (statusReqRef.current !== reqId) {
+      if (
+        contextVersionRef.current !== version ||
+        statusReqRef.current !== reqId
+      ) {
         return;
       }
       if (!res.ok) {
@@ -277,12 +369,15 @@ export function MemoryWorkspacePanel({
       setStatus(res.data);
       setFeedback('Estrutura de pastas criada (nenhum Markdown inventado).');
     } catch {
-      if (statusReqRef.current === reqId) {
+      if (
+        contextVersionRef.current === version &&
+        statusReqRef.current === reqId
+      ) {
         setErrorMessage('Erro inesperado ao criar estrutura de pastas.');
       }
     } finally {
-      if (statusReqRef.current === reqId) {
-        setBusy(false);
+      if (contextVersionRef.current === version) {
+        setPendingOps((n) => Math.max(0, n - 1));
       }
     }
   };
@@ -299,6 +394,7 @@ export function MemoryWorkspacePanel({
     const normalized = trimmed.toLowerCase().endsWith('.md')
       ? trimmed
       : `${trimmed}.md`;
+    const version = contextVersionRef.current;
     setSaving(true);
     setErrorMessage(null);
     try {
@@ -318,6 +414,9 @@ export function MemoryWorkspacePanel({
               createOnly: true,
             },
       );
+      if (contextVersionRef.current !== version) {
+        return;
+      }
       if (!res.ok) {
         setErrorMessage(res.error.message);
         return;
@@ -342,9 +441,13 @@ export function MemoryWorkspacePanel({
       setView('editor');
       void loadStatus(effectiveScope, project);
     } catch {
-      setErrorMessage('Erro inesperado ao criar novo arquivo.');
+      if (contextVersionRef.current === version) {
+        setErrorMessage('Erro inesperado ao criar novo arquivo.');
+      }
     } finally {
-      setSaving(false);
+      if (contextVersionRef.current === version) {
+        setSaving(false);
+      }
     }
   };
 
@@ -417,6 +520,7 @@ export function MemoryWorkspacePanel({
     if (!bridge || !tab) {
       return;
     }
+    const version = contextVersionRef.current;
     setSaving(true);
     setErrorMessage(null);
     setFeedback(null);
@@ -431,6 +535,9 @@ export function MemoryWorkspacePanel({
               content: tab.content,
             },
       );
+      if (contextVersionRef.current !== version) {
+        return;
+      }
       if (!res.ok) {
         setErrorMessage(res.error.message);
         return;
@@ -442,7 +549,6 @@ export function MemoryWorkspacePanel({
             ? {
                 ...item,
                 savedContent: doc.content,
-                content: doc.content,
                 updatedAt: doc.updatedAt,
               }
             : item,
@@ -451,9 +557,13 @@ export function MemoryWorkspacePanel({
       setFeedback('Salvo.');
       void loadStatus(effectiveScope, project);
     } catch {
-      setErrorMessage('Erro inesperado ao salvar arquivo Markdown.');
+      if (contextVersionRef.current === version) {
+        setErrorMessage('Erro inesperado ao salvar arquivo Markdown.');
+      }
     } finally {
-      setSaving(false);
+      if (contextVersionRef.current === version) {
+        setSaving(false);
+      }
     }
   };
 
@@ -462,6 +572,7 @@ export function MemoryWorkspacePanel({
     if (!bridge) {
       return;
     }
+    const version = contextVersionRef.current;
     setSaving(true);
     setErrorMessage(null);
     try {
@@ -470,6 +581,9 @@ export function MemoryWorkspacePanel({
           ? { scope: 'global', relativePath }
           : { scope: 'project', projectId: project?.id, relativePath },
       );
+      if (contextVersionRef.current !== version) {
+        return;
+      }
       if (!res.ok) {
         setErrorMessage(res.error.message);
         return;
@@ -491,20 +605,24 @@ export function MemoryWorkspacePanel({
       );
       setFeedback('Recarregado do disco.');
     } catch {
-      setErrorMessage('Erro inesperado ao recarregar arquivo.');
+      if (contextVersionRef.current === version) {
+        setErrorMessage('Erro inesperado ao recarregar arquivo.');
+      }
     } finally {
-      setSaving(false);
+      if (contextVersionRef.current === version) {
+        setSaving(false);
+      }
     }
   };
 
   const handleCloseTab = (relativePath: string) => {
-    setTabs((prev) => {
-      const remaining = prev.filter((t) => t.relativePath !== relativePath);
-      if (activePath === relativePath) {
-        setActivePath(remaining[remaining.length - 1]?.relativePath ?? null);
-      }
-      return remaining;
-    });
+    const remaining = tabs.filter((t) => t.relativePath !== relativePath);
+    setTabs(remaining);
+    setActivePath((current) =>
+      current === relativePath
+        ? (remaining[remaining.length - 1]?.relativePath ?? null)
+        : current,
+    );
   };
 
   const handleCopyRaw = async (relativePath: string) => {
@@ -525,15 +643,19 @@ export function MemoryWorkspacePanel({
     if (!bridge || !project) {
       return;
     }
+    const version = contextVersionRef.current;
     const reqId = consistencyReqRef.current + 1;
     consistencyReqRef.current = reqId;
-    setBusy(true);
+    setPendingOps((n) => n + 1);
     setErrorMessage(null);
     try {
       const res = await bridge.validateContextConsistency({
         projectId: project.id,
       });
-      if (consistencyReqRef.current !== reqId) {
+      if (
+        contextVersionRef.current !== version ||
+        consistencyReqRef.current !== reqId
+      ) {
         return;
       }
       if (!res.ok) {
@@ -543,12 +665,15 @@ export function MemoryWorkspacePanel({
       setConsistency(res.data);
       setView('consistency');
     } catch {
-      if (consistencyReqRef.current === reqId) {
+      if (
+        contextVersionRef.current === version &&
+        consistencyReqRef.current === reqId
+      ) {
         setErrorMessage('Erro inesperado ao validar consistência da memória.');
       }
     } finally {
-      if (consistencyReqRef.current === reqId) {
-        setBusy(false);
+      if (contextVersionRef.current === version) {
+        setPendingOps((n) => Math.max(0, n - 1));
       }
     }
   };
@@ -574,6 +699,7 @@ export function MemoryWorkspacePanel({
           <fieldset className="memory-segmented" aria-label="Escopo da memória">
             <button
               type="button"
+              aria-pressed={effectiveScope === 'project'}
               className={
                 effectiveScope === 'project'
                   ? 'memory-seg-btn memory-seg-btn--active'
@@ -586,6 +712,7 @@ export function MemoryWorkspacePanel({
             </button>
             <button
               type="button"
+              aria-pressed={effectiveScope === 'global'}
               className={
                 effectiveScope === 'global'
                   ? 'memory-seg-btn memory-seg-btn--active'
@@ -716,6 +843,11 @@ export function MemoryWorkspacePanel({
               {errorMessage}
             </p>
           )}
+          {status?.truncated && (
+            <p className="memory-field-caption" role="status">
+              Listagem truncada (limite de arquivos ou profundidade atingido).
+            </p>
+          )}
         </div>
 
         <div className="files-block files-block--tree">
@@ -732,7 +864,9 @@ export function MemoryWorkspacePanel({
                           ? 'tree-file-btn tree-file-btn--active'
                           : 'tree-file-btn'
                       }
-                      disabled={slot.status === 'missing'}
+                      disabled={
+                        slot.status === 'missing' || slot.status === 'too_large'
+                      }
                       title={slot.purpose}
                       onClick={() => void handleOpenFile(slot.relativePath)}
                     >
@@ -760,7 +894,9 @@ export function MemoryWorkspacePanel({
                           ? 'tree-file-btn tree-file-btn--active'
                           : 'tree-file-btn'
                       }
-                      disabled={slot.status === 'missing'}
+                      disabled={
+                        slot.status === 'missing' || slot.status === 'too_large'
+                      }
                       title={slot.purpose}
                       onClick={() => void handleOpenFile(slot.relativePath)}
                     >
@@ -790,7 +926,9 @@ export function MemoryWorkspacePanel({
                           ? 'tree-file-btn tree-file-btn--active'
                           : 'tree-file-btn'
                       }
-                      disabled={slot.status === 'missing'}
+                      disabled={
+                        slot.status === 'missing' || slot.status === 'too_large'
+                      }
                       title={slot.purpose}
                       onClick={() => void handleOpenFile(slot.relativePath)}
                     >
@@ -943,6 +1081,12 @@ export function MemoryWorkspacePanel({
                     : 'divergências'}
                 </p>
 
+                {feedback && (
+                  <p className="memory-feedback" role="status">
+                    {feedback}
+                  </p>
+                )}
+
                 {consistency.findings.length === 0 ? (
                   <div className="diff-state-card">
                     <span className="diff-state-title">
@@ -975,6 +1119,11 @@ export function MemoryWorkspacePanel({
                           <button
                             type="button"
                             className="rail-action-btn"
+                            disabled={
+                              !status?.files.some(
+                                (f) => f.relativePath === finding.documentPath,
+                              )
+                            }
                             onClick={() =>
                               void handleOpenFile(finding.documentPath)
                             }

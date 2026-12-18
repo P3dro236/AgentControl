@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { collectProjectFileChanges } from '../../core/domain/session-graph';
 import type {
   GraphLayoutId,
@@ -96,6 +96,13 @@ export function MonitoringStage({
     setSelectionState(next ? { key: scopeKey, selection: next } : null);
   };
 
+  const [memoryVisited, setMemoryVisited] = useState(activeTab === 'memory');
+  useEffect(() => {
+    if (activeTab === 'memory') {
+      setMemoryVisited(true);
+    }
+  }, [activeTab]);
+
   const fileChanges =
     graph && graph.fileChanges.length > 0
       ? graph.fileChanges
@@ -160,11 +167,13 @@ export function MonitoringStage({
           />
         )}
 
-        {activeTab === 'memory' && (
-          <MemoryWorkspacePanel
-            project={selectedProject}
-            onProjectUpdated={onProjectUpdated}
-          />
+        {(memoryVisited || activeTab === 'memory') && (
+          <div className="memory-tab-host" hidden={activeTab !== 'memory'}>
+            <MemoryWorkspacePanel
+              project={selectedProject}
+              onProjectUpdated={onProjectUpdated}
+            />
+          </div>
         )}
 
         {activeTab === 'integration' && (

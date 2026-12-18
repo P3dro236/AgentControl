@@ -65,6 +65,23 @@ describe('markdown-parser (Fase 4)', () => {
     expect(
       tokens.some((t) => t.kind === 'link' && t.href === './README.md'),
     ).toBe(true);
+
+    const bypassInputs = [
+      '[d](data:text/html,<script>1</script>)',
+      '[v](vbscript:msgbox(1))',
+      '[t](java\tscript:alert(1))',
+      '[c](\u0001javascript:alert(1))',
+      '[p](//evil.com/x)',
+      '[u](\\\\attacker\\share)',
+      '[m](/\\evil.com)',
+    ];
+    for (const input of bypassInputs) {
+      const parsed = parseInlineTokens(input);
+      expect(
+        parsed.some((t) => t.kind === 'link'),
+        input,
+      ).toBe(false);
+    }
   });
 
   it('alterna checkbox e substitui texto de bloco preservando marcadores Markdown e EOL', () => {

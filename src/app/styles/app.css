@@ -1594,6 +1594,16 @@ body,
   cursor: pointer;
 }
 
+.memory-tab-host {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.memory-tab-host[hidden] {
+  display: none;
+}
+
 .memory-workspace {
   flex: 1;
   min-height: 0;
@@ -1719,7 +1729,8 @@ body,
   color: var(--color-paper);
 }
 
-.memory-slot-status--empty {
+.memory-slot-status--empty,
+.memory-slot-status--too_large {
   color: var(--color-terracotta);
 }
 

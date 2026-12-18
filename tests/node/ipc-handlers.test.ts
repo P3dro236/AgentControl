@@ -644,5 +644,48 @@ describe('IPC handlers (seguranca e validacao)', () => {
         projectId: 'p1',
       }),
     ).toMatchObject({ ok: true, data: { filesChecked: 1 } });
+
+    expect(
+      byChannel.get(IPC_CHANNELS.CONTEXT_GET_STATUS)?.(frame, {
+        scope: 'invalid',
+      }),
+    ).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENTS' } });
+
+    expect(
+      byChannel.get(IPC_CHANNELS.CONTEXT_GET_STATUS)?.(frame, {
+        scope: 'project',
+        projectId: 'missing',
+      }),
+    ).toMatchObject({ ok: false, error: { code: 'PROJECT_NOT_FOUND' } });
+
+    expect(
+      byChannel.get(IPC_CHANNELS.CONTEXT_WRITE_FILE)?.(frame, {
+        scope: 'project',
+        projectId: 'p1',
+        relativePath: 'README.md',
+        content: '# Hi',
+        createOnly: 'yes',
+      }),
+    ).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENTS' } });
+
+    expect(
+      byChannel.get(IPC_CHANNELS.CONTEXT_WRITE_FILE)?.(frame, {
+        scope: 'project',
+        projectId: 'p1',
+        relativePath: 'README.md',
+        content: 'x'.repeat(512 * 1024 + 1),
+      }),
+    ).toMatchObject({ ok: false, error: { code: 'FILE_TOO_LARGE' } });
+
+    memoryStore.readDocument.mockImplementationOnce(() => {
+      throw Object.assign(new Error('symlink'), { code: 'SYMLINK_BLOCKED' });
+    });
+    expect(
+      byChannel.get(IPC_CHANNELS.CONTEXT_READ_FILE)?.(frame, {
+        scope: 'project',
+        projectId: 'p1',
+        relativePath: 'link.md',
+      }),
+    ).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENTS' } });
   });
 });
