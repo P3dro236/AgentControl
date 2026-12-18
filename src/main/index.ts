@@ -74,6 +74,8 @@ function startApplication(): void {
       getSystemHealth: activeRuntime.getSystemHealth,
       listProjects: activeRuntime.listProjects,
       registerProject: activeRuntime.registerProject,
+      updateProjectMemoryLocation: activeRuntime.updateProjectMemoryLocation,
+      memoryStore: activeRuntime.memoryStore,
       listSessions: activeRuntime.listSessions,
       queryEvents: activeRuntime.queryEvents,
       getSessionGraph: activeRuntime.getSessionGraph,

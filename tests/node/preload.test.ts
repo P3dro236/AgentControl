@@ -33,20 +33,26 @@ describe('preload bridge isolado', () => {
     expect(Object.keys(api).sort()).toEqual([
       'configureAntigravity',
       'getAntigravityStatus',
+      'getContextStatus',
       'getGraphLayout',
       'getProjectFileDiff',
       'getSessionGraph',
       'getSystemStatus',
+      'initContextStructure',
       'listProjectFiles',
       'listProjects',
       'listSessions',
       'pickDirectory',
       'previewAntigravityConfiguration',
       'queryEvents',
+      'readContextFile',
       'registerProject',
+      'setContextLocation',
       'setGraphLayout',
       'syncAntigravity',
       'uninstallAntigravity',
+      'validateContextConsistency',
+      'writeContextFile',
     ]);
 
     await api.getSystemStatus?.('argumento-indevido', { secret: true });

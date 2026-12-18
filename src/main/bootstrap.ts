@@ -8,12 +8,13 @@ import { IngestEventsUseCase } from '../core/use-cases/ingest-events';
 import {
   ListProjectsUseCase,
   RegisterProjectUseCase,
+  UpdateProjectMemoryLocationUseCase,
 } from '../core/use-cases/manage-projects';
 import {
   ListSessionsUseCase,
   QueryEventsUseCase,
 } from '../core/use-cases/query-events';
-import { sha256Hex } from '../infrastructure/filesystem';
+import { MarkdownMemoryStore, sha256Hex } from '../infrastructure/filesystem';
 import {
   ALL_MIGRATIONS,
   SqlitePersistence,
@@ -26,6 +27,8 @@ export interface MainRuntimeContext {
   readonly getSystemHealth: GetSystemHealthUseCase;
   readonly listProjects: ListProjectsUseCase;
   readonly registerProject: RegisterProjectUseCase;
+  readonly updateProjectMemoryLocation: UpdateProjectMemoryLocationUseCase;
+  readonly memoryStore: MarkdownMemoryStore;
   readonly ingestEvents: IngestEventsUseCase;
   readonly listSessions: ListSessionsUseCase;
   readonly queryEvents: QueryEventsUseCase;
@@ -73,6 +76,10 @@ export function bootstrapMainRuntime(
     persistence.projects,
     sha256Hex,
   );
+  const updateProjectMemoryLocation = new UpdateProjectMemoryLocationUseCase(
+    persistence.projects,
+  );
+  const memoryStore = new MarkdownMemoryStore(dataDir);
   const ingestEvents = new IngestEventsUseCase(persistence, sha256Hex);
   const listSessions = new ListSessionsUseCase(persistence.sessions);
   const queryEvents = new QueryEventsUseCase(persistence.events);
@@ -105,6 +112,8 @@ export function bootstrapMainRuntime(
     getSystemHealth,
     listProjects,
     registerProject,
+    updateProjectMemoryLocation,
+    memoryStore,
     ingestEvents,
     listSessions,
     queryEvents,

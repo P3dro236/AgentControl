@@ -15,6 +15,12 @@ export const IPC_CHANNELS = {
   PREFERENCES_SET_GRAPH_LAYOUT: 'preferences:set-graph-layout',
   FILES_LIST_TREE: 'files:list-tree',
   FILES_GET_DIFF: 'files:get-diff',
+  CONTEXT_GET_STATUS: 'context:get-status',
+  CONTEXT_SET_LOCATION: 'context:set-location',
+  CONTEXT_INIT_STRUCTURE: 'context:init-structure',
+  CONTEXT_READ_FILE: 'context:read-file',
+  CONTEXT_WRITE_FILE: 'context:write-file',
+  CONTEXT_VALIDATE_CONSISTENCY: 'context:validate-consistency',
 } as const;
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS];

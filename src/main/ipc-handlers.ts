@@ -2,13 +2,20 @@ import { realpathSync, statSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 import { type BrowserWindow, dialog, ipcMain } from 'electron';
 import {
+  type ConsistencyReport,
+  MEMORY_SCOPES,
+  type MemoryDocument,
+  type MemoryScope,
+  type MemoryStatusReport,
+} from '../core/domain/context-memory';
+import {
   DETAIL_PROFILE_SPECS,
   DETAIL_PROFILES,
   type DetailProfile,
   type IntegrationHarnessId,
   type ProjectIntegrationRecord,
 } from '../core/domain/integration';
-import type { ProjectRecord } from '../core/domain/project';
+import type { MemoryLocation, ProjectRecord } from '../core/domain/project';
 import type {
   ProjectFileDiff,
   ProjectFileTree,
@@ -29,6 +36,7 @@ import type { GetSystemHealthUseCase } from '../core/use-cases/get-system-health
 import type {
   ListProjectsUseCase,
   RegisterProjectUseCase,
+  UpdateProjectMemoryLocationUseCase,
 } from '../core/use-cases/manage-projects';
 import type {
   ListSessionsUseCase,
@@ -46,8 +54,10 @@ const LOCALHOST_HOSTS = new Set(['localhost', '127.0.0.1']);
 const FIDELITY_SET = new Set<string>(EVENT_FIDELITIES);
 const DETAIL_PROFILE_SET = new Set<string>(DETAIL_PROFILES);
 const GRAPH_LAYOUT_SET = new Set<string>(GRAPH_LAYOUT_IDS);
+const MEMORY_SCOPE_SET = new Set<string>(MEMORY_SCOPES);
 const GRAPH_LAYOUT_PREF_KEY = 'graph.layout';
 const MAX_STRING_LENGTH = 512;
+const MAX_MARKDOWN_IPC_BYTES = 512 * 1024;
 
 export interface TrustedOriginPolicy {
   readonly allowedFileUrl?: string;
@@ -125,10 +135,33 @@ export interface SystemStatusHandlerOptions extends TrustedOriginPolicy {
   readonly onError?: (channel: string, error: unknown) => void;
 }
 
+export interface MemoryStorePort {
+  getStatus(scope: MemoryScope, project?: ProjectRecord): MemoryStatusReport;
+  initializeStructure(
+    scope: MemoryScope,
+    project?: ProjectRecord,
+  ): MemoryStatusReport;
+  readDocument(
+    scope: MemoryScope,
+    project: ProjectRecord | undefined,
+    relativePath: string,
+  ): MemoryDocument;
+  writeDocument(
+    scope: MemoryScope,
+    project: ProjectRecord | undefined,
+    relativePath: string,
+    content: string,
+    createOnly?: boolean,
+  ): MemoryDocument;
+  validateProjectConsistency(project: ProjectRecord): ConsistencyReport;
+}
+
 export interface IpcHandlersDependencies {
   readonly getSystemHealth: GetSystemHealthUseCase;
   readonly listProjects?: ListProjectsUseCase;
   readonly registerProject?: RegisterProjectUseCase;
+  readonly updateProjectMemoryLocation?: UpdateProjectMemoryLocationUseCase;
+  readonly memoryStore?: MemoryStorePort;
   readonly listSessions?: ListSessionsUseCase;
   readonly queryEvents?: QueryEventsUseCase;
   readonly getSessionGraph?: GetSessionGraphUseCase;
@@ -821,6 +854,301 @@ export function registerIpcHandlers(
           ok: true,
           data: getProjectFileDiff(project, payload.relativePath),
         };
+      },
+    );
+  }
+
+  if (deps.memoryStore && deps.findProjectById) {
+    const memoryStore = deps.memoryStore;
+    const findProjectById = deps.findProjectById;
+
+    const resolveScopeAndProject = (
+      payload: Record<string, unknown>,
+    ):
+      | { readonly scope: MemoryScope; readonly project?: ProjectRecord }
+      | IpcResult<never> => {
+      if (
+        typeof payload.scope !== 'string' ||
+        !MEMORY_SCOPE_SET.has(payload.scope)
+      ) {
+        return invalidArgsResult('Escopo de memória inválido.');
+      }
+      const scope = payload.scope as MemoryScope;
+      if (scope === 'global') {
+        if (payload.projectId !== undefined) {
+          return invalidArgsResult(
+            'Escopo global não deve informar projectId.',
+          );
+        }
+        return { scope };
+      }
+      if (!isBoundedNonEmptyString(payload.projectId)) {
+        return invalidArgsResult(
+          'Informe projectId válido para operar na memória do projeto.',
+        );
+      }
+      const project = findProjectById(payload.projectId);
+      if (!project) {
+        return errorResult(
+          'PROJECT_NOT_FOUND',
+          'Projeto informado não foi encontrado.',
+        );
+      }
+      return { scope, project };
+    };
+
+    const readErrorCode = (error: unknown): string | undefined => {
+      if (
+        typeof error === 'object' &&
+        error !== null &&
+        'code' in error &&
+        typeof (error as { code?: unknown }).code === 'string'
+      ) {
+        return (error as { code: string }).code;
+      }
+      return undefined;
+    };
+
+    registerAuthorizedHandler(
+      IPC_CHANNELS.CONTEXT_GET_STATUS,
+      options,
+      logError,
+      'CONTEXT_STATUS_ERROR',
+      'Falha ao consultar estado da memória operacional.',
+      (args) => {
+        const payload = args[0];
+        if (args.length !== 1 || !isPlainObject(payload)) {
+          return invalidArgsResult(
+            'Payload inválido para status da memória operacional.',
+          );
+        }
+        const resolved = resolveScopeAndProject(payload);
+        if ('ok' in resolved) {
+          return resolved;
+        }
+        return {
+          ok: true,
+          data: memoryStore.getStatus(resolved.scope, resolved.project),
+        };
+      },
+    );
+
+    registerAuthorizedHandler(
+      IPC_CHANNELS.CONTEXT_INIT_STRUCTURE,
+      options,
+      logError,
+      'CONTEXT_INIT_ERROR',
+      'Falha ao inicializar estrutura de diretórios da memória.',
+      (args) => {
+        const payload = args[0];
+        if (args.length !== 1 || !isPlainObject(payload)) {
+          return invalidArgsResult(
+            'Payload inválido para inicialização da memória.',
+          );
+        }
+        const resolved = resolveScopeAndProject(payload);
+        if ('ok' in resolved) {
+          return resolved;
+        }
+        return {
+          ok: true,
+          data: memoryStore.initializeStructure(
+            resolved.scope,
+            resolved.project,
+          ),
+        };
+      },
+    );
+
+    registerAuthorizedHandler(
+      IPC_CHANNELS.CONTEXT_READ_FILE,
+      options,
+      logError,
+      'CONTEXT_READ_ERROR',
+      'Falha ao ler arquivo Markdown da memória.',
+      (args) => {
+        const payload = args[0];
+        if (
+          args.length !== 1 ||
+          !isPlainObject(payload) ||
+          !isBoundedNonEmptyString(payload.relativePath, MAX_STRING_LENGTH)
+        ) {
+          return invalidArgsResult(
+            'Informe escopo e relativePath válidos para ler o arquivo.',
+          );
+        }
+        const resolved = resolveScopeAndProject(payload);
+        if ('ok' in resolved) {
+          return resolved;
+        }
+        try {
+          return {
+            ok: true,
+            data: memoryStore.readDocument(
+              resolved.scope,
+              resolved.project,
+              payload.relativePath,
+            ),
+          };
+        } catch (error) {
+          const code = readErrorCode(error);
+          if (code === 'FILE_NOT_FOUND') {
+            return errorResult(
+              'FILE_NOT_FOUND',
+              'Arquivo Markdown não encontrado na memória.',
+            );
+          }
+          if (code === 'INVALID_PATH' || code === 'SYMLINK_BLOCKED') {
+            return invalidArgsResult(
+              'Caminho de arquivo Markdown inválido ou bloqueado.',
+            );
+          }
+          if (code === 'FILE_TOO_LARGE') {
+            return errorResult(
+              'FILE_TOO_LARGE',
+              'Arquivo excede o limite máximo de 512 KB.',
+            );
+          }
+          throw error;
+        }
+      },
+    );
+
+    registerAuthorizedHandler(
+      IPC_CHANNELS.CONTEXT_WRITE_FILE,
+      options,
+      logError,
+      'CONTEXT_WRITE_ERROR',
+      'Falha ao gravar arquivo Markdown da memória.',
+      (args) => {
+        const payload = args[0];
+        if (
+          args.length !== 1 ||
+          !isPlainObject(payload) ||
+          !isBoundedNonEmptyString(payload.relativePath, MAX_STRING_LENGTH) ||
+          typeof payload.content !== 'string'
+        ) {
+          return invalidArgsResult(
+            'Informe escopo, relativePath e content válidos para salvar o arquivo.',
+          );
+        }
+        if (
+          payload.createOnly !== undefined &&
+          typeof payload.createOnly !== 'boolean'
+        ) {
+          return invalidArgsResult('Campo createOnly deve ser booleano.');
+        }
+        if (
+          Buffer.byteLength(payload.content, 'utf8') > MAX_MARKDOWN_IPC_BYTES
+        ) {
+          return errorResult(
+            'FILE_TOO_LARGE',
+            'Conteúdo excede o limite máximo de 512 KB.',
+          );
+        }
+        const resolved = resolveScopeAndProject(payload);
+        if ('ok' in resolved) {
+          return resolved;
+        }
+        try {
+          return {
+            ok: true,
+            data: memoryStore.writeDocument(
+              resolved.scope,
+              resolved.project,
+              payload.relativePath,
+              payload.content,
+              payload.createOnly === true,
+            ),
+          };
+        } catch (error) {
+          const code = readErrorCode(error);
+          if (code === 'FILE_ALREADY_EXISTS') {
+            return errorResult(
+              'FILE_ALREADY_EXISTS',
+              'Já existe um arquivo com esse caminho na memória.',
+            );
+          }
+          if (code === 'INVALID_PATH' || code === 'SYMLINK_BLOCKED') {
+            return invalidArgsResult(
+              'Caminho de arquivo Markdown inválido ou bloqueado.',
+            );
+          }
+          if (code === 'FILE_TOO_LARGE') {
+            return errorResult(
+              'FILE_TOO_LARGE',
+              'Conteúdo excede o limite máximo de 512 KB.',
+            );
+          }
+          throw error;
+        }
+      },
+    );
+
+    registerAuthorizedHandler(
+      IPC_CHANNELS.CONTEXT_VALIDATE_CONSISTENCY,
+      options,
+      logError,
+      'CONTEXT_CONSISTENCY_ERROR',
+      'Falha ao validar consistência da memória operacional.',
+      (args) => {
+        const payload = args[0];
+        if (
+          args.length !== 1 ||
+          !isPlainObject(payload) ||
+          !isBoundedNonEmptyString(payload.projectId)
+        ) {
+          return invalidArgsResult(
+            'Informe projectId válido para validar consistência.',
+          );
+        }
+        const project = findProjectById(payload.projectId);
+        if (!project) {
+          return errorResult(
+            'PROJECT_NOT_FOUND',
+            'Projeto informado não foi encontrado.',
+          );
+        }
+        return {
+          ok: true,
+          data: memoryStore.validateProjectConsistency(project),
+        };
+      },
+    );
+  }
+
+  if (deps.updateProjectMemoryLocation) {
+    const updateLocation = deps.updateProjectMemoryLocation;
+    registerAuthorizedHandler(
+      IPC_CHANNELS.CONTEXT_SET_LOCATION,
+      options,
+      logError,
+      'CONTEXT_SET_LOCATION_ERROR',
+      'Falha ao atualizar localização da memória do projeto.',
+      (args) => {
+        const payload = args[0];
+        if (
+          args.length !== 1 ||
+          !isPlainObject(payload) ||
+          !isBoundedNonEmptyString(payload.projectId) ||
+          (payload.memoryLocation !== 'project' &&
+            payload.memoryLocation !== 'central')
+        ) {
+          return invalidArgsResult(
+            'Informe projectId e memoryLocation válidos ("project" ou "central").',
+          );
+        }
+        const updated = updateLocation.execute({
+          projectId: payload.projectId,
+          memoryLocation: payload.memoryLocation as MemoryLocation,
+        });
+        if (!updated) {
+          return errorResult(
+            'PROJECT_NOT_FOUND',
+            'Projeto informado não foi encontrado.',
+          );
+        }
+        return { ok: true, data: updated };
       },
     );
   }

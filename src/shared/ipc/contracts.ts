@@ -1,4 +1,17 @@
 import type {
+  ConsistencyCategory,
+  ConsistencyFinding,
+  ConsistencyReport,
+  ConsistencySeverity,
+  MemoryDocument,
+  MemoryFileDescriptor,
+  MemoryScope,
+  MemorySlotCheck,
+  MemorySlotKind,
+  MemorySlotStatus,
+  MemoryStatusReport,
+} from '../../core/domain/context-memory';
+import type {
   EventQueryFilter,
   PersistedEvent,
 } from '../../core/domain/event-query';
@@ -52,6 +65,10 @@ export type {
   AntigravityIntegrationStatus,
   ConfigurationFilePreview,
   ConfigurationPreview,
+  ConsistencyCategory,
+  ConsistencyFinding,
+  ConsistencyReport,
+  ConsistencySeverity,
   DatabaseHealth,
   DetailProfile,
   DetailProfileSpec,
@@ -72,7 +89,14 @@ export type {
   GraphToolInvocationItem,
   GraphToolNode,
   HarnessDetectionResult,
+  MemoryDocument,
+  MemoryFileDescriptor,
   MemoryLocation,
+  MemoryScope,
+  MemorySlotCheck,
+  MemorySlotKind,
+  MemorySlotStatus,
+  MemoryStatusReport,
   PersistedEvent,
   ProjectFileDiff,
   ProjectFileDiffReason,
@@ -148,6 +172,34 @@ export interface GetProjectFileDiffPayload {
   readonly relativePath: string;
 }
 
+export interface ContextScopePayload {
+  readonly scope: MemoryScope;
+  readonly projectId?: string;
+}
+
+export interface SetContextLocationPayload {
+  readonly projectId: string;
+  readonly memoryLocation: MemoryLocation;
+}
+
+export interface ReadContextFilePayload {
+  readonly scope: MemoryScope;
+  readonly projectId?: string;
+  readonly relativePath: string;
+}
+
+export interface WriteContextFilePayload {
+  readonly scope: MemoryScope;
+  readonly projectId?: string;
+  readonly relativePath: string;
+  readonly content: string;
+  readonly createOnly?: boolean;
+}
+
+export interface ValidateContextConsistencyPayload {
+  readonly projectId: string;
+}
+
 export interface IpcError {
   readonly code: string;
   readonly message: string;
@@ -198,4 +250,22 @@ export interface AgentControlBridge {
   getProjectFileDiff(
     payload: GetProjectFileDiffPayload,
   ): Promise<IpcResult<ProjectFileDiff>>;
+  getContextStatus(
+    payload: ContextScopePayload,
+  ): Promise<IpcResult<MemoryStatusReport>>;
+  setContextLocation(
+    payload: SetContextLocationPayload,
+  ): Promise<IpcResult<ProjectRecord>>;
+  initContextStructure(
+    payload: ContextScopePayload,
+  ): Promise<IpcResult<MemoryStatusReport>>;
+  readContextFile(
+    payload: ReadContextFilePayload,
+  ): Promise<IpcResult<MemoryDocument>>;
+  writeContextFile(
+    payload: WriteContextFilePayload,
+  ): Promise<IpcResult<MemoryDocument>>;
+  validateContextConsistency(
+    payload: ValidateContextConsistencyPayload,
+  ): Promise<IpcResult<ConsistencyReport>>;
 }

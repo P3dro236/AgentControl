@@ -495,4 +495,154 @@ describe('IPC handlers (seguranca e validacao)', () => {
       }),
     ).toMatchObject({ ok: true, data: { status: 'unchanged' } });
   });
+
+  it('registra e valida os 6 canais IPC de memoria operacional da Fase 4', () => {
+    const project = {
+      id: 'p1',
+      name: 'Demo',
+      rootPath: '/repos/demo',
+      memoryLocation: 'project' as const,
+      createdAt: '2026-12-18T00:00:00.000Z',
+      updatedAt: '2026-12-18T00:00:00.000Z',
+    };
+    const statusFixture = {
+      scope: 'project' as const,
+      projectId: 'p1',
+      memoryLocation: 'project' as const,
+      memoryRootPath: '/repos/demo/.agent-control',
+      directoriesExist: true,
+      onboardingCompleted: false,
+      requiredTotal: 7,
+      requiredPresent: 0,
+      slots: [],
+      files: [],
+      onboardingPrompt: '# Prompt',
+    };
+    const docFixture = {
+      scope: 'project' as const,
+      projectId: 'p1',
+      relativePath: 'README.md',
+      absolutePath: '/repos/demo/.agent-control/README.md',
+      content: '# Hi\n',
+      sizeBytes: 5,
+      updatedAt: '2026-12-18T00:00:00.000Z',
+    };
+    const memoryStore = {
+      getStatus: vi.fn().mockReturnValue(statusFixture),
+      initializeStructure: vi.fn().mockReturnValue(statusFixture),
+      readDocument: vi.fn().mockReturnValue(docFixture),
+      writeDocument: vi
+        .fn()
+        .mockImplementation((_s, _p, _r, _c, createOnly?: boolean) => {
+          if (createOnly) {
+            const err = Object.assign(new Error('exists'), {
+              code: 'FILE_ALREADY_EXISTS',
+            });
+            throw err;
+          }
+          return docFixture;
+        }),
+      validateProjectConsistency: vi.fn().mockReturnValue({
+        projectId: 'p1',
+        memoryRootPath: '/repos/demo/.agent-control',
+        checkedAt: '2026-12-18T00:00:00.000Z',
+        filesChecked: 1,
+        findings: [],
+        reconciliationPrompt: 'OK',
+      }),
+    };
+    const updateLocationExecute = vi
+      .fn()
+      .mockReturnValue({ ...project, memoryLocation: 'central' });
+
+    registerIpcHandlers(
+      {
+        getSystemHealth: createUseCase(),
+        findProjectById: (id) => (id === 'p1' ? project : null),
+        memoryStore,
+        updateProjectMemoryLocation: {
+          execute: updateLocationExecute,
+        } as never,
+      },
+      { allowedFileUrl: ALLOWED_FILE_URL, platform: 'win32' },
+    );
+
+    const byChannel = new Map(
+      handleMock.mock.calls.map((c) => [
+        c[0] as string,
+        c[1] as (
+          event: { senderFrame: { url: string; parent: unknown } | null },
+          ...args: unknown[]
+        ) => unknown,
+      ]),
+    );
+    const frame = { senderFrame: { url: ALLOWED_FILE_URL, parent: null } };
+
+    for (const ch of [
+      IPC_CHANNELS.CONTEXT_GET_STATUS,
+      IPC_CHANNELS.CONTEXT_SET_LOCATION,
+      IPC_CHANNELS.CONTEXT_INIT_STRUCTURE,
+      IPC_CHANNELS.CONTEXT_READ_FILE,
+      IPC_CHANNELS.CONTEXT_WRITE_FILE,
+      IPC_CHANNELS.CONTEXT_VALIDATE_CONSISTENCY,
+    ]) {
+      expect(byChannel.get(ch)?.({ senderFrame: null })).toMatchObject({
+        ok: false,
+        error: { code: 'UNAUTHORIZED_SENDER' },
+      });
+    }
+
+    expect(
+      byChannel.get(IPC_CHANNELS.CONTEXT_GET_STATUS)?.(frame, {
+        scope: 'global',
+      }),
+    ).toMatchObject({ ok: true });
+    expect(
+      byChannel.get(IPC_CHANNELS.CONTEXT_GET_STATUS)?.(frame, {
+        scope: 'global',
+        projectId: 'p1',
+      }),
+    ).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENTS' } });
+    expect(
+      byChannel.get(IPC_CHANNELS.CONTEXT_INIT_STRUCTURE)?.(frame, {
+        scope: 'project',
+        projectId: 'p1',
+      }),
+    ).toMatchObject({ ok: true });
+    expect(
+      byChannel.get(IPC_CHANNELS.CONTEXT_READ_FILE)?.(frame, {
+        scope: 'project',
+        projectId: 'p1',
+        relativePath: 'README.md',
+      }),
+    ).toMatchObject({ ok: true, data: { relativePath: 'README.md' } });
+    expect(
+      byChannel.get(IPC_CHANNELS.CONTEXT_WRITE_FILE)?.(frame, {
+        scope: 'project',
+        projectId: 'p1',
+        relativePath: 'README.md',
+        content: '# Dup',
+        createOnly: true,
+      }),
+    ).toMatchObject({ ok: false, error: { code: 'FILE_ALREADY_EXISTS' } });
+    expect(
+      byChannel.get(IPC_CHANNELS.CONTEXT_WRITE_FILE)?.(frame, {
+        scope: 'project',
+        projectId: 'p1',
+        relativePath: 'README.md',
+        content: '# Updated',
+      }),
+    ).toMatchObject({ ok: true });
+    expect(
+      byChannel.get(IPC_CHANNELS.CONTEXT_SET_LOCATION)?.(frame, {
+        projectId: 'p1',
+        memoryLocation: 'central',
+      }),
+    ).toMatchObject({ ok: true, data: { memoryLocation: 'central' } });
+    expect(
+      byChannel.get(IPC_CHANNELS.CONTEXT_VALIDATE_CONSISTENCY)?.(frame, {
+        projectId: 'p1',
+      }),
+    ).toMatchObject({ ok: true, data: { filesChecked: 1 } });
+  });
 });

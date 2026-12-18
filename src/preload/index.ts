@@ -5,13 +5,18 @@ import type {
   AntigravityConfigurePayload,
   AntigravityPreviewPayload,
   AntigravityProjectPayload,
+  ContextScopePayload,
   GetProjectFileDiffPayload,
   GetSessionGraphPayload,
   GraphLayoutPreferencePayload,
   ListProjectFilesPayload,
   ListSessionsPayload,
   QueryEventsPayload,
+  ReadContextFilePayload,
   RegisterProjectPayload,
+  SetContextLocationPayload,
+  ValidateContextConsistencyPayload,
+  WriteContextFilePayload,
 } from '../shared/ipc/contracts';
 
 const agentControlBridge: AgentControlBridge = {
@@ -50,6 +55,18 @@ const agentControlBridge: AgentControlBridge = {
     ipcRenderer.invoke(IPC_CHANNELS.FILES_LIST_TREE, payload),
   getProjectFileDiff: (payload: GetProjectFileDiffPayload) =>
     ipcRenderer.invoke(IPC_CHANNELS.FILES_GET_DIFF, payload),
+  getContextStatus: (payload: ContextScopePayload) =>
+    ipcRenderer.invoke(IPC_CHANNELS.CONTEXT_GET_STATUS, payload),
+  setContextLocation: (payload: SetContextLocationPayload) =>
+    ipcRenderer.invoke(IPC_CHANNELS.CONTEXT_SET_LOCATION, payload),
+  initContextStructure: (payload: ContextScopePayload) =>
+    ipcRenderer.invoke(IPC_CHANNELS.CONTEXT_INIT_STRUCTURE, payload),
+  readContextFile: (payload: ReadContextFilePayload) =>
+    ipcRenderer.invoke(IPC_CHANNELS.CONTEXT_READ_FILE, payload),
+  writeContextFile: (payload: WriteContextFilePayload) =>
+    ipcRenderer.invoke(IPC_CHANNELS.CONTEXT_WRITE_FILE, payload),
+  validateContextConsistency: (payload: ValidateContextConsistencyPayload) =>
+    ipcRenderer.invoke(IPC_CHANNELS.CONTEXT_VALIDATE_CONSISTENCY, payload),
 };
 
 contextBridge.exposeInMainWorld('agentControl', agentControlBridge);
