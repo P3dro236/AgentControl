@@ -48,7 +48,7 @@ docs/
 | **Event Core** | Validação runtime, correlação, deduplicação e roteamento |
 | **File Observer** | Observação de mudanças no filesystem independentemente do harness |
 | **Session Graph** | Projeção de eventos canônicos em nós e arestas *(ativo — F3, `projectSessionGraph`)* |
-| **History/Analytics** | Consulta histórica, métricas (duração, falhas, ferramentas) e comparação |
+| **History/Analytics** | Consulta histórica, métricas (duração, falhas, ferramentas), comparação e relatórios *(ativo — F7, `SqliteHistoryRepository`)* |
 | **Context Manager** | Estrutura Markdown, onboarding e verificação de consistência *(ativo — F4, `MarkdownMemoryStore`)* |
 | **Skills Manager** | Biblioteca global/projeto, editor visual/Raw e terminal real *(ativo — F5, `MarkdownSkillsStore` + `SkillsTerminalRunner`)* |
 | **AI Gateway** | Comunicação opcional com provedores externos de IA *(ativo — F6, `HttpAiGateway`)* |
@@ -92,6 +92,7 @@ Contrato conceitual `HarnessAdapter` ([docs/integracoes/adaptadores.md](../docs/
 - Canais IPC ativos da Fase 4 (total de 22 canais seguros): `context:get-status`, `context:set-location`, `context:init-structure`, `context:read-file`, `context:write-file`, `context:validate-consistency`.
 - Canais IPC ativos da Fase 5 (total de 39 invoke + 1 push): `skills:{list,read,create,write,duplicate,delete,transfer,import,export}`, `skills:terminal:{run,write-stdin,cancel,get-state}` (+ push `skills:terminal:event`), `credentials:{status,list,set,delete}` (write-only, sem `credentials:get`).
 - Canais IPC ativos da Fase 6 (total de 46 invoke + 1 push): `ai:{get-config,set-config,list-models,generate-skill-questions,generate-skill-markdown,edit-markdown,cancel}` (4 chamadas externas exigindo `confirmed === true`, allowlist fixa HTTPS no `main`, `store: false`, `safeAiLogger`).
+- Canais IPC ativos da Fase 7 (total de 53 invoke + 1 push): `history:{get-overview,compare-sessions,search-events,get-storage-info,export-report,export-project-json,delete-session}` (`delete-session` exige `confirmed === true`; `export-*` usa diálogos nativos no `main` e escrita atômica `.tmp` + `renameSync`).
 
 ## Modelo Canônico de Eventos (Conceitual)
 
@@ -130,7 +131,7 @@ Conforme [docs/produto/pending.md](../docs/produto/pending.md) e auditoria docum
 5. ~~Formato e mecanismo real de log/configuração do Antigravity.~~ *(Resolvido: ADR-0006)*
 6. ~~Mecanismo para detecção de sessões em andamento (e marcação de observação tardia).~~ *(Resolvido para Antigravity: `discoverProjectTranscripts` + `observedLate`)*
 7. Correlação de delegação quando faltarem IDs nativos.
-8. Política técnica de compactação/limite de histórico mantendo retenção indefinida por padrão.
+8. ~~Política técnica de compactação/limite de histórico mantendo retenção indefinida por padrão.~~ *(Resolvido: ADR-0012 — retenção indefinida por padrão, exposição de tamanho SQLite, exportação local atômica `.md`/`.json`, exclusão explícita com `confirmed === true` e varredura analítica limitada aos 25.000 eventos mais recentes com aviso de truncamento)*
 9. ~~Estratégia de diff (incluindo origem da versão anterior sem cópias indiscriminadas, binários, arquivos grandes e removidos).~~ *(Resolvido: ADR-0008)*
 10. Mecanismo exato de captura com UI fechada (processo em segundo plano/bandeja vs. retomada incremental por cursor após reabertura).
 11. ~~Lista e atualização de modelos padrão por provedor de IA.~~ *(Resolvido: catálogo base curado + ID manual + `ai:list-models` confirmado sob demanda com cache em `app_preferences` — ADR-0011)*

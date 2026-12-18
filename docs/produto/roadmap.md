@@ -63,10 +63,10 @@ Prioridade: validar funcionamento real antes de investir no acabamento visual.
 **Saída:** IA opcional para skills/documentos.
 
 ## Fase 7 — Histórico e métricas
-- [ ] Duração, falhas e ferramentas.
-- [ ] Comparação de execuções.
-- [ ] Relatórios e planos de melhoria.
-- [ ] Pesquisa, filtros e testes de volume.
+- [x] Duração, falhas e ferramentas.
+- [x] Comparação de execuções.
+- [x] Relatórios e planos de melhoria.
+- [x] Pesquisa, filtros e testes de volume.
 **Saída:** histórico analítico.
 
 ## Fase 8 — Expansão

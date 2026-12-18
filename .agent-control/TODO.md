@@ -11,7 +11,7 @@ Lista viva de investigações, pendências, implementações planejadas, problem
 - [x] Investigar o **formato e mecanismo real de log/configuração do Antigravity** *(ADR-0006: Lifecycle Hooks + `transcript.jsonl`)*.
 - [x] Definir estratégia para **detecção de sessões em andamento** e sinalização de observação tardia *(descoberta passiva em `brain/` + `observedLate`)*.
 - [ ] Definir estratégia de **correlação de delegação** quando faltarem IDs nativos.
-- [ ] Definir **política técnica de compactação/limite** de histórico preservando retenção indefinida por padrão.
+- [x] Definir **política técnica de compactação/limite** de histórico preservando retenção indefinida por padrão *(ADR-0012: retenção indefinida por padrão, tamanho SQLite, exportação local atômica `.md`/`.json`, exclusão explícita `confirmed === true` e varredura analítica limitada aos 25.000 eventos mais recentes)*.
 - [x] Definir **estratégia de diff** *(ADR-0008: Git `HEAD` via `execFileSync`, `256 KB`, binário, removido, indisponibilidade explícita sem cópias indiscriminadas)*.
 - [x] Definir como será obtida a **lista e atualização de modelos padrão** por provedor de IA *(ADR-0011: catálogo base curado + ID manual + `ai:list-models` confirmado sob demanda com cache em `app_preferences`)*.
 - [x] Definir **caminhos padrão** para pasta central de memória e skills globais em Windows e Linux *(ADR-0009: `<dataDir>/memory/`; ADR-0010: `<dataDir>/skills/global/` e `<project.rootPath>/.agents/skills/`)*.
@@ -34,6 +34,7 @@ Lista viva de investigações, pendências, implementações planejadas, problem
 - [ ] Ampliar testes de symlink de diretório (`design/` e `.agent-control/`) e troca de projeto/escopo durante `save`/`reload` em voo na UI *(riscos residuais menores da Fase 4)*.
 - [x] Evitar sobrescrever `#killTimer` em chamadas repetidas de `cancel()` em `src/infrastructure/process/skills-terminal-runner.ts` e ignorar resposta tardia de `getSkillsTerminalState` quando `prev.sessionId !== null` e diferente em `src/modules/skills/SkillsTerminalPanel.tsx` *(corrigido na Fase 6 — `0148f91` e `d1696d9`)*.
 - [ ] Modularizar futuramente `src/main/ipc-handlers.ts` por domínio (ex.: `skills` e `credentials`) e ampliar testes de `EPIPE` em stdin fechado e truncamento do buffer circular (`> 256 KB` / `> 400 chunks`) *(sugestões não bloqueantes da Fase 5)*.
+- [ ] Envolver `closeSync(fd)` no bloco de limpeza de `.tmp` em `src/infrastructure/filesystem/safe-export-writer.ts` e aplicar `sanitizeMarkdownInline` em `rec.title`/`rec.evidence`/`rec.action` ao serializar Markdown em `src/core/domain/history-reports.ts` *(2 achados `BAIXO` não bloqueantes da Fase 7 — Rodada 2)*.
 - [ ] Decidir o modelo de **captura com UI fechada** (processo em segundo plano/bandeja vs. gravação contínua pelo harness com retomada por cursor).
 - [x] Alinhar se o `Credential store` deve ser entregue na Fase 5 (Skills) ou Fase 6 (IA) em [docs/produto/roadmap.md](../docs/produto/roadmap.md) *(entregue na Fase 5 via `electron.safeStorage` write-only — ADR-0010; consumido pelo AI Gateway na Fase 6)*.
 - [x] Alinhar o template `.agent-control/` (9 arquivos em [docs/arquitetura/contexto-operacional.md](../docs/arquitetura/contexto-operacional.md) vs. 11 arquivos usados neste repositório) antes da Fase 4 *(ADR-0009: 7 mínimos obrigatórios + 4 complementares/condicionais)*.
@@ -88,9 +89,15 @@ Lista viva de investigações, pendências, implementações planejadas, problem
 - [x] 7 canais IPC invoke (`ai:*`, total **46 invoke + 1 push**, `47` métodos no bridge) com `confirmed === true` obrigatório nas 4 chamadas externas e `safeAiLogger`.
 - [x] UI da Fase 6 (`AiScopeDisclosureCard`, `AiAssistedEditBar`, `AiSettingsSection`, `AiCreateSkillPanel`, `SparklesIcon`, atalho `Criar skill (IA) · Ativo · F6` no `RightDrawer` e tag `Fase 6`), além dos 2 ajustes `BAIXO` da Fase 5 (`120/120` testes, smoke test `schemaVersion=3`, Code Review `APROVADO` na Rodada 2 com `0` achados).
 
+### Fase 7 — Histórico e métricas *(concluída)*
+- [x] Registrar `ADR-0012` (histórico analítico, comparação de execuções, política de retenção indefinida com controles locais e estratégia de volume sobre `node:sqlite`, `schemaVersion = 3`).
+- [x] Domínio puro (`src/core/domain/history-analytics.ts`, `src/core/domain/history-reports.ts`), porta `HistoryRepositoryPort` e casos de uso (`src/core/use-cases/history-analytics.ts`): duração (`native`/`elapsed_active`/`observed_span`), falhas, ferramentas (sem tokens/custo nem métricas de skills), truncamento consciente (`25.000` eventos, `eventsOmittedByTruncation`), comparação lado a lado e relatórios Markdown + planos de melhoria.
+- [x] `SqliteHistoryRepository`, `event-row-mapper.ts` compartilhado e `safe-export-writer.ts` (escrita atômica `.tmp` + `renameSync` para `.md` e `.json` em streaming), com guarda `json_valid(data_json) = 1`, filtro por data via subconsulta indexada, seleção dos `maxEvents + 1` eventos mais recentes, escape `LIKE`, tamanho em disco SQLite e exclusão transacional sem órfãos (preservando `ingestion_cursors`).
+- [x] 7 canais IPC invoke (`history:*`, total **53 invoke + 1 push**, `54` métodos no bridge) com `confirmed === true` em `history:delete-session` e validação `PROJECT_NOT_FOUND` em `history:get-storage-info`.
+- [x] Workbench analítico (`HistoryWorkspacePanel`, `HistoryOverviewSection`, `HistoryCompareAndSearchSections`, `history-formatters`, `HistoryIcon`), filtro rápido em `ProjectsRail`, atalho no `RightDrawer`, aba `Histórico` e tag `Fase 7` em `MonitoringStage`, e teste de volume com 12.300 eventos / 60 sessões (`128/128` testes, smoke test `schemaVersion=3`, Code Review `APROVADO` na Rodada 2).
+
 ### Fases Seguintes (Visão Macro)
-- [ ] **Fase 7 — Histórico e métricas *(próxima)*:** duração, falhas, ferramentas, comparação de execuções, relatórios, pesquisa/filtros e testes de volume.
-- [ ] **Fase 8 — Expansão:** adaptadores Claude Code e Codex, polimento visual, acessibilidade, movimento reduzido e releases/instaladores Windows/Linux.
+- [ ] **Fase 8 — Expansão *(próxima)*:** adaptadores Claude Code e Codex, polimento visual, acessibilidade, movimento reduzido e releases/instaladores Windows/Linux.
 
 ## 4. Problemas e Lacunas Encontrados
 

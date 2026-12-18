@@ -23,7 +23,7 @@ Este documento registra **somente** decisões de experiência, navegação e flu
 - O grafo **permanece** após a conclusão da execução.
 - Seleção de agente abre **painel lateral** com detalhes, mensagens, ferramentas, arquivos e histórico disponíveis.
 - **Configurabilidade:** 3 layouts implementados sobre o mesmo `SessionGraphModel` (`hierarchy`, `swimlanes`, `radial` — [ADR-0007](../../docs/decisoes/ADR-0007-motor-de-grafo-e-layouts.md)); selecionáveis na barra do canvas ou em **Configurações** (`RightDrawer`) e persistidos em `app_preferences`.
-- **Palco em abas (Fase 6):** `Fluxograma` (padrão), `Arquivos e Diffs`, `Memória`, `Skills` (ambas mantidas montadas via `.memory-tab-host[hidden]` após a primeira visita para preservar rascunhos) e `Integração e Eventos`, acompanhados de barra de status técnica persistente no rodapé (`Fase 6`).
+- **Palco em abas (Fase 7):** `Fluxograma` (padrão), `Arquivos e Diffs`, `Memória`, `Skills` (ambas mantidas montadas via `.memory-tab-host[hidden]` após a primeira visita para preservar rascunhos), `Histórico` e `Integração e Eventos`, acompanhados de barra de status técnica persistente no rodapé (`Fase 7`).
 
 ### Estados da Tela Principal
 - **Ativo:** canvas atualizado em tempo real.
@@ -50,10 +50,15 @@ Este documento registra **somente** decisões de experiência, navegação e flu
 - **Transparência obrigatória:** identificar provedor, host HTTPS, modelo e referência de credencial (sem a chave), mostrar o payload textual exato (`<details>`) e permitir cancelar antes e durante o envio ([ADR-0011](../../docs/decisoes/ADR-0011-gateway-de-ia-questionario-e-transparencia.md)).
 - **Onboarding de memória:** mostra o caminho absoluto e gera prompt preenchido para o harness inspecionar o projeto e propor mudanças mediante confirmação.
 
+### Histórico Analítico e Comparação (Fase 7)
+- **Aba `Histórico` (e atalho `Histórico e métricas · Ativo · F7` no `RightDrawer`):** 4 subvisões segmentadas (`Visão geral`, `Comparar execuções`, `Pesquisa de eventos` e `Relatório e plano`), barra de filtros (busca, status, harness, ferramenta, período De/Até, somente falhas) e faixa de retenção/tamanho SQLite (`Retenção indefinida`, `Exportar backup (.json)`).
+- **Transparência de escopo e truncamento:** indica explicitamente que tokens, custo estimado e métricas de skills não são coletados; sinaliza truncamento acima de 25.000 eventos no topo e `— (truncado)` em sessões omitidas; exclusão de sessão exige confirmação inline (`confirmed === true`).
+- **Filtro rápido lateral:** `ProjectsRail` inclui filtro rápido de sessões resetado automaticamente ao trocar de projeto.
+
 ## Pendente (Não Definido Ainda)
 
 - Wireframes detalhados, dimensões exatas de painéis e breakpoints de janela desktop.
 - Lista definitiva de algoritmos/layouts de grafo a comparar nos protótipos da Fase 3.
 - Mapa de atalhos de teclado e detalhes finos de navegação por foco/acessibilidade (Fase 8).
-- Desenho de telas analíticas, comparação de execuções e relatórios (Fase 7).
+- ~~Desenho de telas analíticas, comparação de execuções e relatórios (Fase 7).~~ *(Implementado na Fase 7 — polimento visual final permanece na Fase 8.)*
 - Fluxos visuais detalhados de configuração assistida/autorização de adaptadores e movimentação/resolução de conflitos de skills.
