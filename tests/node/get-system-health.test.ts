@@ -1,18 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import type { PersistencePort } from '../../src/core/ports/persistence-port';
+import type { HealthReadablePort } from '../../src/core/ports/persistence-port';
 import { GetSystemHealthUseCase } from '../../src/core/use-cases/get-system-health';
 
-function createStubPersistence(healthy: boolean): PersistencePort {
+function createStubPersistence(healthy: boolean): HealthReadablePort {
   return {
     getHealth: () => ({
       engine: 'node:sqlite',
       journalMode: 'WAL',
-      schemaVersion: healthy ? 1 : 0,
-      appliedMigrations: healthy ? 1 : 0,
+      schemaVersion: healthy ? 2 : 0,
+      appliedMigrations: healthy ? 2 : 0,
       healthy,
     }),
-    getAppliedMigrations: () => [],
-    close: () => {},
   };
 }
 
@@ -41,8 +39,8 @@ describe('GetSystemHealthUseCase', () => {
       persistence: {
         engine: 'node:sqlite',
         journalMode: 'WAL',
-        schemaVersion: 1,
-        appliedMigrations: 1,
+        schemaVersion: 2,
+        appliedMigrations: 2,
         healthy: true,
       },
       ipc: {

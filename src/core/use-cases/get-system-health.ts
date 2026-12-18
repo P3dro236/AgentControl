@@ -1,5 +1,5 @@
 import type { SystemStatus } from '../domain/system-status';
-import type { PersistencePort } from '../ports/persistence-port';
+import type { HealthReadablePort } from '../ports/persistence-port';
 
 export interface RuntimeMetadata {
   readonly appVersion: string;
@@ -13,12 +13,12 @@ export interface RuntimeMetadata {
 }
 
 export class GetSystemHealthUseCase {
-  readonly #persistence: PersistencePort;
+  readonly #persistence: HealthReadablePort;
   readonly #runtime: RuntimeMetadata;
   readonly #now: () => Date;
 
   constructor(
-    persistence: PersistencePort,
+    persistence: HealthReadablePort,
     runtime: RuntimeMetadata,
     now: () => Date = () => new Date(),
   ) {

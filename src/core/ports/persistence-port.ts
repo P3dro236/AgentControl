@@ -1,7 +1,10 @@
+import type { EventQueryFilter, PersistedEvent } from '../domain/event-query';
 import type { ProjectRecord } from '../domain/project';
+import type { SessionRecord } from '../domain/session';
 import type { DatabaseHealth } from '../domain/system-status';
+import type { CanonicalEvent } from '../events/canonical-event';
 
-export type { DatabaseHealth };
+export type { DatabaseHealth, EventQueryFilter, PersistedEvent };
 
 export interface MigrationDefinition {
   readonly version: number;
@@ -16,14 +19,50 @@ export interface AppliedMigration {
   readonly appliedAt: string;
 }
 
-export interface PersistencePort {
+export interface IngestionCursor {
+  readonly sourceKey: string;
+  readonly projectId: string;
+  readonly sourcePath: string;
+  readonly byteOffset: number;
+  readonly lineNumber: number;
+  readonly fileSize: number;
+  readonly headerFingerprint?: string;
+  readonly updatedAt: string;
+}
+
+export interface HealthReadablePort {
   getHealth(): DatabaseHealth;
-  getAppliedMigrations(): readonly AppliedMigration[];
-  close(): void;
 }
 
 export interface ProjectRepositoryPort {
   listAll(): readonly ProjectRecord[];
   findById(id: string): ProjectRecord | null;
+  findByRootPath(rootPath: string): ProjectRecord | null;
   save(project: ProjectRecord): void;
+}
+
+export interface SessionRepositoryPort {
+  findById(id: string): SessionRecord | null;
+  listByProject(projectId: string): readonly SessionRecord[];
+  save(session: SessionRecord): void;
+}
+
+export interface EventRepositoryPort {
+  insertIfAbsent(event: CanonicalEvent, dedupKey: string): boolean;
+  query(filter: EventQueryFilter): readonly PersistedEvent[];
+}
+
+export interface CursorRepositoryPort {
+  findByKey(sourceKey: string): IngestionCursor | null;
+  save(cursor: IngestionCursor): void;
+}
+
+export interface PersistencePort extends HealthReadablePort {
+  readonly projects: ProjectRepositoryPort;
+  readonly sessions: SessionRepositoryPort;
+  readonly events: EventRepositoryPort;
+  readonly cursors: CursorRepositoryPort;
+  runInTransaction<T>(work: () => T): T;
+  getAppliedMigrations(): readonly AppliedMigration[];
+  close(): void;
 }

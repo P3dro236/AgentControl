@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { PersistencePort } from '../../src/core/ports/persistence-port';
+import type { HealthReadablePort } from '../../src/core/ports/persistence-port';
 import { GetSystemHealthUseCase } from '../../src/core/use-cases/get-system-health';
 import { IPC_CHANNELS } from '../../src/shared/ipc/channels';
 
@@ -23,7 +23,7 @@ import {
 const ALLOWED_FILE_URL = 'file:///C:/app/out/renderer/index.html';
 
 function createUseCase(shouldThrow = false): GetSystemHealthUseCase {
-  const persistence: PersistencePort = {
+  const persistence: HealthReadablePort = {
     getHealth: () => {
       if (shouldThrow) {
         throw new Error('SECRET_INTERNAL_STACK_DETAIL_12345');
@@ -31,13 +31,11 @@ function createUseCase(shouldThrow = false): GetSystemHealthUseCase {
       return {
         engine: 'node:sqlite',
         journalMode: 'WAL',
-        schemaVersion: 1,
-        appliedMigrations: 1,
+        schemaVersion: 2,
+        appliedMigrations: 2,
         healthy: true,
       };
     },
-    getAppliedMigrations: () => [],
-    close: () => {},
   };
 
   return new GetSystemHealthUseCase(persistence, {

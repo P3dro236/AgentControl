@@ -1,30 +1,46 @@
 import type {
   AppliedMigration,
+  CursorRepositoryPort,
   DatabaseHealth,
+  EventRepositoryPort,
   MigrationDefinition,
   PersistencePort,
   ProjectRepositoryPort,
+  SessionRepositoryPort,
 } from '../../core/ports/persistence-port';
 import { MigrationRunner } from './migration-runner';
 import { ALL_MIGRATIONS } from './migrations';
+import { SqliteCursorRepository } from './sqlite-cursor-repository';
 import { SqliteDatabase } from './sqlite-database';
+import { SqliteEventRepository } from './sqlite-event-repository';
 import { SqliteProjectRepository } from './sqlite-project-repository';
+import { SqliteSessionRepository } from './sqlite-session-repository';
 
 export class SqlitePersistence implements PersistencePort {
   readonly #db: SqliteDatabase;
   readonly #migrationRunner: MigrationRunner;
   readonly projects: ProjectRepositoryPort;
+  readonly sessions: SessionRepositoryPort;
+  readonly events: EventRepositoryPort;
+  readonly cursors: CursorRepositoryPort;
 
   constructor(filePath: string) {
     this.#db = new SqliteDatabase(filePath);
     this.#migrationRunner = new MigrationRunner(this.#db);
     this.projects = new SqliteProjectRepository(this.#db);
+    this.sessions = new SqliteSessionRepository(this.#db);
+    this.events = new SqliteEventRepository(this.#db);
+    this.cursors = new SqliteCursorRepository(this.#db);
   }
 
   migrate(
     migrations: readonly MigrationDefinition[] = ALL_MIGRATIONS,
   ): readonly AppliedMigration[] {
     return this.#migrationRunner.run(migrations);
+  }
+
+  runInTransaction<T>(work: () => T): T {
+    return this.#db.runInTransaction(work);
   }
 
   getAppliedMigrations(): readonly AppliedMigration[] {
@@ -51,5 +67,8 @@ export class SqlitePersistence implements PersistencePort {
 
 export { MigrationIntegrityError, MigrationRunner } from './migration-runner';
 export { ALL_MIGRATIONS } from './migrations';
+export { SqliteCursorRepository } from './sqlite-cursor-repository';
 export { SqliteDatabase } from './sqlite-database';
+export { SqliteEventRepository } from './sqlite-event-repository';
 export { SqliteProjectRepository } from './sqlite-project-repository';
+export { SqliteSessionRepository } from './sqlite-session-repository';

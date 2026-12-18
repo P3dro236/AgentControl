@@ -71,6 +71,17 @@ export class SqliteProjectRepository implements ProjectRepositoryPort {
     return row ? mapProjectRow(row) : null;
   }
 
+  findByRootPath(rootPath: string): ProjectRecord | null {
+    assertNonEmpty(rootPath, 'rootPath');
+    const row = this.#db.connection
+      .prepare(
+        'SELECT id, name, root_path, memory_location, created_at, updated_at FROM projects WHERE root_path = ?;',
+      )
+      .get(rootPath) as RawProjectRow | undefined;
+
+    return row ? mapProjectRow(row) : null;
+  }
+
   save(project: ProjectRecord): void {
     assertNonEmpty(project.id, 'id');
     assertNonEmpty(project.name, 'name');
