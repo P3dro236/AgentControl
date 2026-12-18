@@ -26,6 +26,14 @@ import {
   MAX_CREDENTIAL_SECRET_BYTES,
 } from '../core/domain/credentials';
 import {
+  EVENT_CATEGORY_FILTERS,
+  type EventCategoryFilter,
+  type HistoryFilterCriteria,
+  type HistoryStorageInfo,
+  MAX_EVENT_SEARCH_LIMIT,
+  MAX_HISTORY_SEARCH_QUERY_LENGTH,
+} from '../core/domain/history-analytics';
+import {
   DETAIL_PROFILE_SPECS,
   DETAIL_PROFILES,
   type DetailProfile,
@@ -37,6 +45,7 @@ import type {
   ProjectFileDiff,
   ProjectFileTree,
 } from '../core/domain/project-files';
+import { SESSION_STATUSES, type SessionStatus } from '../core/domain/session';
 import {
   DEFAULT_GRAPH_LAYOUT,
   GRAPH_LAYOUT_IDS,
@@ -54,6 +63,8 @@ import {
 import {
   EVENT_FIDELITIES,
   type EventFidelity,
+  HARNESS_SOURCES,
+  type HarnessSourceId,
 } from '../core/events/canonical-event';
 import type { HarnessAdapterPort } from '../core/ports/adapter-port';
 import type { AiGatewayPort } from '../core/ports/ai-gateway-port';
@@ -61,6 +72,12 @@ import type { CredentialStorePort } from '../core/ports/credential-store-port';
 import type { PreferencesRepositoryPort } from '../core/ports/persistence-port';
 import type { GetSessionGraphUseCase } from '../core/use-cases/get-session-graph';
 import type { GetSystemHealthUseCase } from '../core/use-cases/get-system-health';
+import type {
+  CompareSessionsUseCase,
+  DeleteHistorySessionUseCase,
+  GetProjectHistoryOverviewUseCase,
+  SearchHistoryEventsUseCase,
+} from '../core/use-cases/history-analytics';
 import type {
   ListProjectsUseCase,
   RegisterProjectUseCase,
@@ -72,6 +89,8 @@ import type {
 } from '../core/use-cases/query-events';
 import { IPC_CHANNELS } from '../shared/ipc/channels';
 import type {
+  ExportHistoryProjectJsonResponse,
+  ExportHistoryReportResponse,
   IpcResult,
   PickDirectoryResponse,
   SkillExportResponse,
@@ -87,6 +106,9 @@ const DETAIL_PROFILE_SET = new Set<string>(DETAIL_PROFILES);
 const GRAPH_LAYOUT_SET = new Set<string>(GRAPH_LAYOUT_IDS);
 const MEMORY_SCOPE_SET = new Set<string>(MEMORY_SCOPES);
 const SKILL_SCOPE_SET = new Set<string>(SKILL_SCOPES);
+const SESSION_STATUS_SET = new Set<string>(SESSION_STATUSES);
+const HARNESS_SOURCE_SET = new Set<string>(HARNESS_SOURCES);
+const EVENT_CATEGORY_SET = new Set<string>(EVENT_CATEGORY_FILTERS);
 const GRAPH_LAYOUT_PREF_KEY = 'graph.layout';
 const MAX_STRING_LENGTH = 512;
 const MAX_MARKDOWN_IPC_BYTES = 512 * 1024;
@@ -257,6 +279,26 @@ export interface SkillsTerminalPort {
   cancel(sessionId: string): SkillsTerminalSessionSnapshot;
 }
 
+export interface HistoryIpcDependencies {
+  readonly getOverview: GetProjectHistoryOverviewUseCase;
+  readonly compareSessions: CompareSessionsUseCase;
+  readonly searchEvents: SearchHistoryEventsUseCase;
+  readonly deleteSession: DeleteHistorySessionUseCase;
+  readonly getStorageInfo: (projectId?: string) => HistoryStorageInfo;
+  readonly exportReportToPath: (
+    destAbsPath: string,
+    markdown: string,
+  ) => string;
+  readonly exportProjectJsonToPath: (
+    project: ProjectRecord,
+    destAbsPath: string,
+  ) => {
+    readonly exportedPath: string;
+    readonly sessionCount: number;
+    readonly eventCount: number;
+  };
+}
+
 export interface IpcHandlersDependencies {
   readonly getSystemHealth: GetSystemHealthUseCase;
   readonly listProjects?: ListProjectsUseCase;
@@ -270,6 +312,7 @@ export interface IpcHandlersDependencies {
   readonly listSessions?: ListSessionsUseCase;
   readonly queryEvents?: QueryEventsUseCase;
   readonly getSessionGraph?: GetSessionGraphUseCase;
+  readonly history?: HistoryIpcDependencies;
   readonly preferences?: PreferencesRepositoryPort;
   readonly listProjectFiles?: (project: ProjectRecord) => ProjectFileTree;
   readonly getProjectFileDiff?: (
@@ -2380,6 +2423,495 @@ export function registerIpcHandlers(
           ok: true,
           data: { canceled: aiGateway.cancelRequest(payload.requestId) },
         };
+      },
+    );
+  }
+
+  if (deps.history && deps.findProjectById) {
+    const history = deps.history;
+    const findProjectById = deps.findProjectById;
+
+    const mapHistoryError = <T>(error: unknown): IpcResult<T> | null => {
+      const code = readErrorCode(error);
+      if (
+        code === 'PROJECT_NOT_FOUND' ||
+        code === 'SESSION_NOT_FOUND' ||
+        code === 'INVALID_DATE_RANGE' ||
+        code === 'INVALID_PATH' ||
+        code === 'SYMLINK_BLOCKED' ||
+        code === 'PATH_NOT_DIRECTORY' ||
+        code === 'NOT_A_FILE'
+      ) {
+        const message =
+          error instanceof Error && error.message.trim().length > 0
+            ? error.message
+            : 'Falha ao operar no histórico.';
+        return errorResult<T>(code, message);
+      }
+      return null;
+    };
+
+    const parseOptionalBoundedString = (
+      value: unknown,
+      maxLength: number,
+    ): string | undefined | symbol => {
+      if (value === undefined) {
+        return undefined;
+      }
+      if (typeof value !== 'string' || value.length > maxLength) {
+        return Symbol.for('invalid');
+      }
+      const trimmed = value.trim();
+      return trimmed.length > 0 ? trimmed : undefined;
+    };
+
+    const parseOverviewFilter = (
+      projectId: string,
+      raw: Record<string, unknown>,
+    ): HistoryFilterCriteria | IpcResult<never> => {
+      const query = parseOptionalBoundedString(
+        raw.query,
+        MAX_HISTORY_SEARCH_QUERY_LENGTH,
+      );
+      const toolName = parseOptionalBoundedString(raw.toolName, 128);
+      const fromDate = parseOptionalBoundedString(raw.fromDate, 64);
+      const toDate = parseOptionalBoundedString(raw.toDate, 64);
+      if (
+        typeof query === 'symbol' ||
+        typeof toolName === 'symbol' ||
+        typeof fromDate === 'symbol' ||
+        typeof toDate === 'symbol'
+      ) {
+        return invalidArgsResult('Parâmetros textuais de filtro inválidos.');
+      }
+      if (
+        raw.status !== undefined &&
+        (typeof raw.status !== 'string' || !SESSION_STATUS_SET.has(raw.status))
+      ) {
+        return invalidArgsResult('Filtro de status de sessão inválido.');
+      }
+      if (
+        raw.harness !== undefined &&
+        (typeof raw.harness !== 'string' ||
+          !HARNESS_SOURCE_SET.has(raw.harness))
+      ) {
+        return invalidArgsResult('Filtro de harness inválido.');
+      }
+      if (
+        raw.onlyFailures !== undefined &&
+        typeof raw.onlyFailures !== 'boolean'
+      ) {
+        return invalidArgsResult('Filtro onlyFailures deve ser booleano.');
+      }
+      if (
+        raw.observedLate !== undefined &&
+        typeof raw.observedLate !== 'boolean'
+      ) {
+        return invalidArgsResult('Filtro observedLate deve ser booleano.');
+      }
+      return {
+        projectId,
+        ...(query ? { query } : {}),
+        ...(raw.status ? { status: raw.status as SessionStatus } : {}),
+        ...(raw.harness ? { harness: raw.harness as HarnessSourceId } : {}),
+        ...(toolName ? { toolName } : {}),
+        ...(raw.onlyFailures ? { onlyFailures: true } : {}),
+        ...(raw.observedLate !== undefined
+          ? { observedLate: raw.observedLate }
+          : {}),
+        ...(fromDate ? { fromDate } : {}),
+        ...(toDate ? { toDate } : {}),
+      };
+    };
+
+    registerAuthorizedHandler(
+      IPC_CHANNELS.HISTORY_GET_OVERVIEW,
+      options,
+      logError,
+      'HISTORY_GET_OVERVIEW_ERROR',
+      'Falha ao consultar resumo analítico do histórico.',
+      (args) => {
+        const payload = args[0];
+        if (
+          args.length !== 1 ||
+          !isPlainObject(payload) ||
+          !isBoundedNonEmptyString(payload.projectId)
+        ) {
+          return invalidArgsResult('Informe projectId válido.');
+        }
+        const parsed = parseOverviewFilter(payload.projectId, payload);
+        if ('ok' in parsed) {
+          return parsed;
+        }
+        try {
+          return { ok: true, data: history.getOverview.execute(parsed) };
+        } catch (error) {
+          const mapped = mapHistoryError(error);
+          if (mapped) {
+            return mapped;
+          }
+          throw error;
+        }
+      },
+    );
+
+    registerAuthorizedHandler(
+      IPC_CHANNELS.HISTORY_COMPARE_SESSIONS,
+      options,
+      logError,
+      'HISTORY_COMPARE_SESSIONS_ERROR',
+      'Falha ao comparar execuções.',
+      (args) => {
+        const payload = args[0];
+        if (
+          args.length !== 1 ||
+          !isPlainObject(payload) ||
+          !isBoundedNonEmptyString(payload.projectId) ||
+          !isBoundedNonEmptyString(payload.baseSessionId) ||
+          !isBoundedNonEmptyString(payload.candidateSessionId)
+        ) {
+          return invalidArgsResult(
+            'Informe projectId, baseSessionId e candidateSessionId válidos.',
+          );
+        }
+        try {
+          return {
+            ok: true,
+            data: history.compareSessions.execute({
+              projectId: payload.projectId,
+              baseSessionId: payload.baseSessionId,
+              candidateSessionId: payload.candidateSessionId,
+            }),
+          };
+        } catch (error) {
+          const mapped = mapHistoryError(error);
+          if (mapped) {
+            return mapped;
+          }
+          throw error;
+        }
+      },
+    );
+
+    registerAuthorizedHandler(
+      IPC_CHANNELS.HISTORY_SEARCH_EVENTS,
+      options,
+      logError,
+      'HISTORY_SEARCH_EVENTS_ERROR',
+      'Falha ao pesquisar eventos do histórico.',
+      (args) => {
+        const payload = args[0];
+        if (
+          args.length !== 1 ||
+          !isPlainObject(payload) ||
+          !isBoundedNonEmptyString(payload.projectId)
+        ) {
+          return invalidArgsResult('Informe projectId válido.');
+        }
+        const sessionId = parseOptionalBoundedString(payload.sessionId, 256);
+        const type = parseOptionalBoundedString(payload.type, 128);
+        const toolName = parseOptionalBoundedString(payload.toolName, 128);
+        const query = parseOptionalBoundedString(
+          payload.query,
+          MAX_HISTORY_SEARCH_QUERY_LENGTH,
+        );
+        const fromDate = parseOptionalBoundedString(payload.fromDate, 64);
+        const toDate = parseOptionalBoundedString(payload.toDate, 64);
+        if (
+          typeof sessionId === 'symbol' ||
+          typeof type === 'symbol' ||
+          typeof toolName === 'symbol' ||
+          typeof query === 'symbol' ||
+          typeof fromDate === 'symbol' ||
+          typeof toDate === 'symbol'
+        ) {
+          return invalidArgsResult('Parâmetros de busca inválidos.');
+        }
+        if (
+          payload.category !== undefined &&
+          (typeof payload.category !== 'string' ||
+            !EVENT_CATEGORY_SET.has(payload.category))
+        ) {
+          return invalidArgsResult('Categoria de evento inválida.');
+        }
+        if (
+          payload.fidelity !== undefined &&
+          (typeof payload.fidelity !== 'string' ||
+            !FIDELITY_SET.has(payload.fidelity))
+        ) {
+          return invalidArgsResult('Fidelidade de evento inválida.');
+        }
+        if (
+          payload.harness !== undefined &&
+          (typeof payload.harness !== 'string' ||
+            !HARNESS_SOURCE_SET.has(payload.harness))
+        ) {
+          return invalidArgsResult('Harness inválido.');
+        }
+        if (
+          payload.onlyFailures !== undefined &&
+          typeof payload.onlyFailures !== 'boolean'
+        ) {
+          return invalidArgsResult('onlyFailures deve ser booleano.');
+        }
+        if (
+          payload.limit !== undefined &&
+          (typeof payload.limit !== 'number' ||
+            !Number.isFinite(payload.limit) ||
+            payload.limit < 1 ||
+            payload.limit > MAX_EVENT_SEARCH_LIMIT)
+        ) {
+          return invalidArgsResult(
+            `limit deve estar entre 1 e ${MAX_EVENT_SEARCH_LIMIT}.`,
+          );
+        }
+        if (
+          payload.offset !== undefined &&
+          (typeof payload.offset !== 'number' ||
+            !Number.isFinite(payload.offset) ||
+            payload.offset < 0)
+        ) {
+          return invalidArgsResult('offset deve ser um número >= 0.');
+        }
+        try {
+          return {
+            ok: true,
+            data: history.searchEvents.execute({
+              projectId: payload.projectId,
+              ...(sessionId ? { sessionId } : {}),
+              ...(payload.category
+                ? { category: payload.category as EventCategoryFilter }
+                : {}),
+              ...(type ? { type } : {}),
+              ...(payload.fidelity
+                ? { fidelity: payload.fidelity as EventFidelity }
+                : {}),
+              ...(payload.harness
+                ? { harness: payload.harness as HarnessSourceId }
+                : {}),
+              ...(toolName ? { toolName } : {}),
+              ...(payload.onlyFailures ? { onlyFailures: true } : {}),
+              ...(query ? { query } : {}),
+              ...(fromDate ? { fromDate } : {}),
+              ...(toDate ? { toDate } : {}),
+              ...(payload.limit !== undefined ? { limit: payload.limit } : {}),
+              ...(payload.offset !== undefined
+                ? { offset: payload.offset }
+                : {}),
+            }),
+          };
+        } catch (error) {
+          const mapped = mapHistoryError(error);
+          if (mapped) {
+            return mapped;
+          }
+          throw error;
+        }
+      },
+    );
+
+    registerAuthorizedHandler(
+      IPC_CHANNELS.HISTORY_GET_STORAGE_INFO,
+      options,
+      logError,
+      'HISTORY_GET_STORAGE_INFO_ERROR',
+      'Falha ao consultar informações de armazenamento local.',
+      (args) => {
+        if (args.length === 0) {
+          return { ok: true, data: history.getStorageInfo() };
+        }
+        const payload = args[0];
+        if (args.length !== 1 || !isPlainObject(payload)) {
+          return invalidArgsResult('Payload inválido.');
+        }
+        const projectId = parseOptionalBoundedString(payload.projectId, 256);
+        if (typeof projectId === 'symbol') {
+          return invalidArgsResult('projectId inválido.');
+        }
+        return { ok: true, data: history.getStorageInfo(projectId) };
+      },
+    );
+
+    registerAuthorizedHandler(
+      IPC_CHANNELS.HISTORY_EXPORT_REPORT,
+      options,
+      logError,
+      'HISTORY_EXPORT_REPORT_ERROR',
+      'Falha ao exportar relatório de histórico.',
+      async (args) => {
+        const payload = args[0];
+        if (
+          args.length !== 1 ||
+          !isPlainObject(payload) ||
+          !isBoundedNonEmptyString(payload.projectId) ||
+          (payload.mode !== 'overview' && payload.mode !== 'comparison')
+        ) {
+          return invalidArgsResult('Payload inválido para exportar relatório.');
+        }
+        const project = findProjectById(payload.projectId);
+        if (!project) {
+          return errorResult<ExportHistoryReportResponse>(
+            'PROJECT_NOT_FOUND',
+            'Projeto informado não foi encontrado.',
+          );
+        }
+
+        let markdown: string;
+        try {
+          if (payload.mode === 'comparison') {
+            if (
+              !isBoundedNonEmptyString(payload.baseSessionId) ||
+              !isBoundedNonEmptyString(payload.candidateSessionId)
+            ) {
+              return invalidArgsResult(
+                'Informe baseSessionId e candidateSessionId para exportar comparação.',
+              );
+            }
+            markdown = history.compareSessions.execute({
+              projectId: project.id,
+              baseSessionId: payload.baseSessionId,
+              candidateSessionId: payload.candidateSessionId,
+            }).markdownReport;
+          } else {
+            const rawFilter = isPlainObject(payload.filter)
+              ? payload.filter
+              : {};
+            const parsed = parseOverviewFilter(project.id, rawFilter);
+            if ('ok' in parsed) {
+              return parsed;
+            }
+            markdown = history.getOverview.execute(parsed).markdownReport;
+          }
+        } catch (error) {
+          const mapped = mapHistoryError<ExportHistoryReportResponse>(error);
+          if (mapped) {
+            return mapped;
+          }
+          throw error;
+        }
+
+        const slug = slugifySkillSegment(project.name) ?? 'projeto';
+        const defaultName =
+          payload.mode === 'comparison'
+            ? `${slug}-comparacao-execucoes.md`
+            : `${slug}-relatorio-historico.md`;
+        const win = deps.getWindow?.() ?? null;
+        const dialogOpts = {
+          title: 'Exportar relatório de histórico (Markdown)',
+          defaultPath: defaultName,
+          filters: [{ name: 'Markdown', extensions: ['md'] }],
+        };
+        const chosen = win
+          ? await dialog.showSaveDialog(win, dialogOpts)
+          : await dialog.showSaveDialog(dialogOpts);
+        if (chosen.canceled || !chosen.filePath) {
+          return { ok: true, data: { canceled: true } };
+        }
+        try {
+          const exportedPath = history.exportReportToPath(
+            chosen.filePath,
+            markdown,
+          );
+          return { ok: true, data: { canceled: false, exportedPath } };
+        } catch (error) {
+          const mapped = mapHistoryError<ExportHistoryReportResponse>(error);
+          if (mapped) {
+            return mapped;
+          }
+          throw error;
+        }
+      },
+    );
+
+    registerAuthorizedHandler(
+      IPC_CHANNELS.HISTORY_EXPORT_PROJECT_JSON,
+      options,
+      logError,
+      'HISTORY_EXPORT_PROJECT_JSON_ERROR',
+      'Falha ao exportar backup JSON do histórico.',
+      async (args) => {
+        const payload = args[0];
+        if (
+          args.length !== 1 ||
+          !isPlainObject(payload) ||
+          !isBoundedNonEmptyString(payload.projectId)
+        ) {
+          return invalidArgsResult('Informe projectId válido.');
+        }
+        const project = findProjectById(payload.projectId);
+        if (!project) {
+          return errorResult<ExportHistoryProjectJsonResponse>(
+            'PROJECT_NOT_FOUND',
+            'Projeto informado não foi encontrado.',
+          );
+        }
+        const slug = slugifySkillSegment(project.name) ?? 'projeto';
+        const win = deps.getWindow?.() ?? null;
+        const dialogOpts = {
+          title: 'Exportar backup local do histórico (JSON)',
+          defaultPath: `${slug}-history-backup.json`,
+          filters: [{ name: 'JSON', extensions: ['json'] }],
+        };
+        const chosen = win
+          ? await dialog.showSaveDialog(win, dialogOpts)
+          : await dialog.showSaveDialog(dialogOpts);
+        if (chosen.canceled || !chosen.filePath) {
+          return { ok: true, data: { canceled: true } };
+        }
+        try {
+          const result = history.exportProjectJsonToPath(
+            project,
+            chosen.filePath,
+          );
+          return { ok: true, data: { canceled: false, ...result } };
+        } catch (error) {
+          const mapped =
+            mapHistoryError<ExportHistoryProjectJsonResponse>(error);
+          if (mapped) {
+            return mapped;
+          }
+          throw error;
+        }
+      },
+    );
+
+    registerAuthorizedHandler(
+      IPC_CHANNELS.HISTORY_DELETE_SESSION,
+      options,
+      logError,
+      'HISTORY_DELETE_SESSION_ERROR',
+      'Falha ao excluir sessão do histórico.',
+      (args) => {
+        const payload = args[0];
+        if (
+          args.length !== 1 ||
+          !isPlainObject(payload) ||
+          !isBoundedNonEmptyString(payload.projectId) ||
+          !isBoundedNonEmptyString(payload.sessionId)
+        ) {
+          return invalidArgsResult('Informe projectId e sessionId válidos.');
+        }
+        if (payload.confirmed !== true) {
+          return errorResult(
+            'CONFIRMATION_REQUIRED',
+            'Confirmação explícita obrigatória para excluir uma sessão do histórico.',
+          );
+        }
+        try {
+          return {
+            ok: true,
+            data: history.deleteSession.execute(
+              payload.projectId,
+              payload.sessionId,
+            ),
+          };
+        } catch (error) {
+          const mapped = mapHistoryError(error);
+          if (mapped) {
+            return mapped;
+          }
+          throw error;
+        }
       },
     );
   }

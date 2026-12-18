@@ -429,6 +429,77 @@ function createBridge(
     cancelAiRequest: vi
       .fn()
       .mockResolvedValue({ ok: true, data: { canceled: true } }),
+    getHistoryOverview: vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        projectId: 'proj-1',
+        projectName: 'AgentControl',
+        generatedAt: '2026-12-18T12:00:00.000Z',
+        filter: { projectId: 'proj-1' },
+        isTruncated: false,
+        analyzedEventCount: 0,
+        totalSessionsInProject: 0,
+        matchingSessionCount: 0,
+        completedSessions: 0,
+        failedSessions: 0,
+        runningSessions: 0,
+        unknownSessions: 0,
+        observedLateSessions: 0,
+        terminalFailureRate: null,
+        avgDurationMs: null,
+        medianDurationMs: null,
+        maxDurationMs: null,
+        totalToolInvocations: 0,
+        totalToolFailures: 0,
+        totalAgentFailures: 0,
+        totalDiagnostics: 0,
+        unassignedEventCount: 0,
+        unassignedFileChangeCount: 0,
+        knownToolNames: [],
+        tools: [],
+        failures: [],
+        sessions: [],
+        improvementRecommendations: [],
+        markdownReport: '# Relatório\n',
+      },
+    }),
+    compareHistorySessions: vi.fn().mockResolvedValue({
+      ok: false,
+      error: { code: 'SESSION_NOT_FOUND', message: 'Sessão não encontrada.' },
+    }),
+    searchHistoryEvents: vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        totalMatching: 0,
+        limit: 100,
+        offset: 0,
+        hasMore: false,
+        events: [],
+      },
+    }),
+    getHistoryStorageInfo: vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        dbFileBytes: 4096,
+        walFileBytes: 0,
+        shmFileBytes: 0,
+        totalSqliteBytes: 4096,
+        retentionPolicy: 'indefinite',
+        totalProjects: 0,
+        totalSessions: 0,
+        totalEvents: 0,
+      },
+    }),
+    exportHistoryReport: vi
+      .fn()
+      .mockResolvedValue({ ok: true, data: { canceled: true } }),
+    exportHistoryProjectJson: vi
+      .fn()
+      .mockResolvedValue({ ok: true, data: { canceled: true } }),
+    deleteHistorySession: vi.fn().mockResolvedValue({
+      ok: true,
+      data: { removed: true, deletedEvents: 0 },
+    }),
     ...overrides,
   };
 }

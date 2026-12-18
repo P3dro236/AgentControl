@@ -1034,4 +1034,125 @@ describe('IPC handlers (seguranca e validacao)', () => {
       byChannel.get(IPC_CHANNELS.AI_CANCEL)?.(frame, { requestId: 'r-e2' }),
     ).toMatchObject({ ok: true, data: { canceled: true } });
   });
+
+  it('valida origem e confirmed:true nos 7 canais IPC de histórico', async () => {
+    const project = {
+      id: 'p1',
+      name: 'Demo',
+      rootPath: '/repos/demo',
+      memoryLocation: 'project' as const,
+      createdAt: '2026-12-18T00:00:00.000Z',
+      updatedAt: '2026-12-18T00:00:00.000Z',
+    };
+    const historyDeps = {
+      getOverview: {
+        execute: vi.fn().mockReturnValue({
+          projectId: 'p1',
+          projectName: 'Demo',
+          markdownReport: '# Relatório\n',
+        }),
+      } as never,
+      compareSessions: {
+        execute: vi.fn().mockReturnValue({
+          projectId: 'p1',
+          markdownReport: '# Comparação\n',
+        }),
+      } as never,
+      searchEvents: {
+        execute: vi.fn().mockReturnValue({
+          totalMatching: 0,
+          limit: 100,
+          offset: 0,
+          hasMore: false,
+          events: [],
+        }),
+      } as never,
+      deleteSession: {
+        execute: vi.fn().mockReturnValue({ removed: true, deletedEvents: 12 }),
+      } as never,
+      getStorageInfo: vi.fn().mockReturnValue({
+        dbFileBytes: 4096,
+        walFileBytes: 0,
+        shmFileBytes: 0,
+        totalSqliteBytes: 4096,
+        retentionPolicy: 'indefinite',
+        totalProjects: 1,
+        totalSessions: 1,
+        totalEvents: 12,
+      }),
+      exportReportToPath: vi.fn().mockReturnValue('/tmp/out.md'),
+      exportProjectJsonToPath: vi.fn().mockReturnValue({
+        exportedPath: '/tmp/out.json',
+        sessionCount: 1,
+        eventCount: 12,
+      }),
+    };
+
+    registerIpcHandlers(
+      {
+        getSystemHealth: createUseCase(),
+        findProjectById: (id) => (id === 'p1' ? project : null),
+        history: historyDeps,
+      },
+      { allowedFileUrl: ALLOWED_FILE_URL, platform: 'win32' },
+    );
+
+    const byChannel = new Map(
+      handleMock.mock.calls.map((c) => [
+        c[0] as string,
+        c[1] as (
+          event: { senderFrame: { url: string; parent: unknown } | null },
+          ...args: unknown[]
+        ) => unknown,
+      ]),
+    );
+    const frame = { senderFrame: { url: ALLOWED_FILE_URL, parent: null } };
+
+    for (const ch of [
+      IPC_CHANNELS.HISTORY_GET_OVERVIEW,
+      IPC_CHANNELS.HISTORY_COMPARE_SESSIONS,
+      IPC_CHANNELS.HISTORY_SEARCH_EVENTS,
+      IPC_CHANNELS.HISTORY_GET_STORAGE_INFO,
+      IPC_CHANNELS.HISTORY_EXPORT_REPORT,
+      IPC_CHANNELS.HISTORY_EXPORT_PROJECT_JSON,
+      IPC_CHANNELS.HISTORY_DELETE_SESSION,
+    ]) {
+      expect(byChannel.get(ch)?.({ senderFrame: null })).toMatchObject({
+        ok: false,
+        error: { code: 'UNAUTHORIZED_SENDER' },
+      });
+    }
+
+    expect(
+      byChannel.get(IPC_CHANNELS.HISTORY_GET_OVERVIEW)?.(frame, {
+        projectId: 'p1',
+      }),
+    ).toMatchObject({ ok: true });
+    expect(
+      byChannel.get(IPC_CHANNELS.HISTORY_GET_STORAGE_INFO)?.(frame),
+    ).toMatchObject({ ok: true, data: { retentionPolicy: 'indefinite' } });
+    expect(
+      byChannel.get(IPC_CHANNELS.HISTORY_DELETE_SESSION)?.(frame, {
+        projectId: 'p1',
+        sessionId: 's1',
+        confirmed: false,
+      }),
+    ).toMatchObject({ ok: false, error: { code: 'CONFIRMATION_REQUIRED' } });
+    expect(
+      byChannel.get(IPC_CHANNELS.HISTORY_DELETE_SESSION)?.(frame, {
+        projectId: 'p1',
+        sessionId: 's1',
+        confirmed: true,
+      }),
+    ).toMatchObject({ ok: true, data: { removed: true, deletedEvents: 12 } });
+    await expect(
+      byChannel.get(IPC_CHANNELS.HISTORY_EXPORT_REPORT)?.(frame, {
+        projectId: 'missing',
+        mode: 'overview',
+      }),
+    ).resolves.toMatchObject({
+      ok: false,
+      error: { code: 'PROJECT_NOT_FOUND' },
+    });
+  });
 });

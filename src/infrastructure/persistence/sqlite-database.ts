@@ -44,6 +44,10 @@ export class SqliteDatabase {
     return this.#connection;
   }
 
+  get filePath(): string {
+    return this.#filePath;
+  }
+
   isOpen(): boolean {
     return this.#open;
   }

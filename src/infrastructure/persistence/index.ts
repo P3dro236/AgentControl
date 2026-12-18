@@ -1,3 +1,4 @@
+import type { HistoryRepositoryPort } from '../../core/ports/history-repository-port';
 import type {
   AppliedMigration,
   CursorRepositoryPort,
@@ -15,6 +16,7 @@ import { ALL_MIGRATIONS } from './migrations';
 import { SqliteCursorRepository } from './sqlite-cursor-repository';
 import { SqliteDatabase } from './sqlite-database';
 import { SqliteEventRepository } from './sqlite-event-repository';
+import { SqliteHistoryRepository } from './sqlite-history-repository';
 import { SqliteIntegrationRepository } from './sqlite-integration-repository';
 import { SqlitePreferencesRepository } from './sqlite-preferences-repository';
 import { SqliteProjectRepository } from './sqlite-project-repository';
@@ -29,6 +31,7 @@ export class SqlitePersistence implements PersistencePort {
   readonly cursors: CursorRepositoryPort;
   readonly integrations: IntegrationRepositoryPort;
   readonly preferences: PreferencesRepositoryPort;
+  readonly history: HistoryRepositoryPort;
 
   constructor(filePath: string) {
     this.#db = new SqliteDatabase(filePath);
@@ -39,6 +42,11 @@ export class SqlitePersistence implements PersistencePort {
     this.cursors = new SqliteCursorRepository(this.#db);
     this.integrations = new SqliteIntegrationRepository(this.#db);
     this.preferences = new SqlitePreferencesRepository(this.#db);
+    this.history = new SqliteHistoryRepository(this.#db);
+  }
+
+  get dbFilePath(): string {
+    return this.#db.filePath;
   }
 
   migrate(
@@ -78,6 +86,10 @@ export { ALL_MIGRATIONS } from './migrations';
 export { SqliteCursorRepository } from './sqlite-cursor-repository';
 export { SqliteDatabase } from './sqlite-database';
 export { SqliteEventRepository } from './sqlite-event-repository';
+export {
+  escapeSqlLikePattern,
+  SqliteHistoryRepository,
+} from './sqlite-history-repository';
 export { SqliteIntegrationRepository } from './sqlite-integration-repository';
 export { SqlitePreferencesRepository } from './sqlite-preferences-repository';
 export { SqliteProjectRepository } from './sqlite-project-repository';

@@ -7,6 +7,12 @@ import type { AiGatewayPort } from '../core/ports/ai-gateway-port';
 import type { CredentialStorePort } from '../core/ports/credential-store-port';
 import { GetSessionGraphUseCase } from '../core/use-cases/get-session-graph';
 import { GetSystemHealthUseCase } from '../core/use-cases/get-system-health';
+import {
+  CompareSessionsUseCase,
+  DeleteHistorySessionUseCase,
+  GetProjectHistoryOverviewUseCase,
+  SearchHistoryEventsUseCase,
+} from '../core/use-cases/history-analytics';
 import { IngestEventsUseCase } from '../core/use-cases/ingest-events';
 import {
   ListProjectsUseCase,
@@ -19,6 +25,7 @@ import {
 } from '../core/use-cases/query-events';
 import { SafeStorageCredentialStore } from '../infrastructure/credentials';
 import {
+  inspectSqliteStorageBytes,
   MarkdownMemoryStore,
   MarkdownSkillsStore,
   sha256Hex,
@@ -49,6 +56,23 @@ export interface MainRuntimeContext {
   readonly listSessions: ListSessionsUseCase;
   readonly queryEvents: QueryEventsUseCase;
   readonly getSessionGraph: GetSessionGraphUseCase;
+  readonly getHistoryOverview: GetProjectHistoryOverviewUseCase;
+  readonly compareSessions: CompareSessionsUseCase;
+  readonly searchHistoryEvents: SearchHistoryEventsUseCase;
+  readonly deleteHistorySession: DeleteHistorySessionUseCase;
+  readonly getHistoryStorageInfo: (projectId?: string) => {
+    readonly dbFileBytes: number;
+    readonly walFileBytes: number;
+    readonly shmFileBytes: number;
+    readonly totalSqliteBytes: number;
+    readonly retentionPolicy: 'indefinite';
+    readonly totalProjects: number;
+    readonly totalSessions: number;
+    readonly totalEvents: number;
+    readonly projectId?: string;
+    readonly projectSessions?: number;
+    readonly projectEvents?: number;
+  };
   readonly watchers: WatcherCoordinator;
   readonly antigravity: HarnessAdapterPort;
   readonly shutdown: () => void;
@@ -116,6 +140,35 @@ export function bootstrapMainRuntime(
   const listSessions = new ListSessionsUseCase(persistence.sessions);
   const queryEvents = new QueryEventsUseCase(persistence.events);
   const getSessionGraph = new GetSessionGraphUseCase(persistence);
+  const getHistoryOverview = new GetProjectHistoryOverviewUseCase(
+    persistence.projects,
+    persistence.sessions,
+    persistence.history,
+  );
+  const compareSessions = new CompareSessionsUseCase(
+    persistence.projects,
+    persistence.sessions,
+    persistence.history,
+  );
+  const searchHistoryEvents = new SearchHistoryEventsUseCase(
+    persistence.projects,
+    persistence.history,
+  );
+  const deleteHistorySession = new DeleteHistorySessionUseCase(
+    persistence.projects,
+    persistence.sessions,
+    persistence.history,
+  );
+  const getHistoryStorageInfo = (projectId?: string) => {
+    const bytes = inspectSqliteStorageBytes(persistence.dbFilePath);
+    const counts = persistence.history.getStorageCounts(projectId);
+    return {
+      ...bytes,
+      retentionPolicy: 'indefinite' as const,
+      ...counts,
+      ...(projectId ? { projectId } : {}),
+    };
+  };
   const watchers = new WatcherCoordinator(ingestEvents);
   const antigravity = new AntigravityAdapter({
     persistence,
@@ -156,6 +209,11 @@ export function bootstrapMainRuntime(
     listSessions,
     queryEvents,
     getSessionGraph,
+    getHistoryOverview,
+    compareSessions,
+    searchHistoryEvents,
+    deleteHistorySession,
+    getHistoryStorageInfo,
     watchers,
     antigravity,
     shutdown,

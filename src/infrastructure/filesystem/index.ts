@@ -29,3 +29,10 @@ export {
   inspectProjectFileDiff,
   inspectProjectFileTree,
 } from './project-files-inspector';
+export {
+  exportMarkdownReportToPath,
+  exportProjectHistoryJsonToPath,
+  inspectSqliteStorageBytes,
+  SafeExportError,
+  writeSafeExportFile,
+} from './safe-export-writer';

@@ -7,15 +7,21 @@ import type {
   AntigravityProjectPayload,
   CancelAiRequestPayload,
   CancelSkillsTerminalPayload,
+  CompareHistorySessionsPayload,
   ContextScopePayload,
   CreateSkillPayload,
   DeleteCredentialPayload,
+  DeleteHistorySessionPayload,
   DeleteSkillPayload,
   DuplicateSkillPayload,
   EditMarkdownWithAiPayload,
+  ExportHistoryProjectJsonPayload,
+  ExportHistoryReportPayload,
   ExportSkillPayload,
   GenerateSkillMarkdownPayload,
   GenerateSkillQuestionsPayload,
+  GetHistoryOverviewPayload,
+  GetHistoryStorageInfoPayload,
   GetProjectFileDiffPayload,
   GetSessionGraphPayload,
   GraphLayoutPreferencePayload,
@@ -28,6 +34,7 @@ import type {
   ReadSkillPayload,
   RegisterProjectPayload,
   RunSkillsTerminalPayload,
+  SearchHistoryEventsPayload,
   SetAiConfigPayload,
   SetContextLocationPayload,
   SetCredentialPayload,
@@ -151,6 +158,22 @@ const agentControlBridge: AgentControlBridge = {
     ipcRenderer.invoke(IPC_CHANNELS.AI_EDIT_MARKDOWN, payload),
   cancelAiRequest: (payload: CancelAiRequestPayload) =>
     ipcRenderer.invoke(IPC_CHANNELS.AI_CANCEL, payload),
+  getHistoryOverview: (payload: GetHistoryOverviewPayload) =>
+    ipcRenderer.invoke(IPC_CHANNELS.HISTORY_GET_OVERVIEW, payload),
+  compareHistorySessions: (payload: CompareHistorySessionsPayload) =>
+    ipcRenderer.invoke(IPC_CHANNELS.HISTORY_COMPARE_SESSIONS, payload),
+  searchHistoryEvents: (payload: SearchHistoryEventsPayload) =>
+    ipcRenderer.invoke(IPC_CHANNELS.HISTORY_SEARCH_EVENTS, payload),
+  getHistoryStorageInfo: (payload?: GetHistoryStorageInfoPayload) =>
+    payload === undefined
+      ? ipcRenderer.invoke(IPC_CHANNELS.HISTORY_GET_STORAGE_INFO)
+      : ipcRenderer.invoke(IPC_CHANNELS.HISTORY_GET_STORAGE_INFO, payload),
+  exportHistoryReport: (payload: ExportHistoryReportPayload) =>
+    ipcRenderer.invoke(IPC_CHANNELS.HISTORY_EXPORT_REPORT, payload),
+  exportHistoryProjectJson: (payload: ExportHistoryProjectJsonPayload) =>
+    ipcRenderer.invoke(IPC_CHANNELS.HISTORY_EXPORT_PROJECT_JSON, payload),
+  deleteHistorySession: (payload: DeleteHistorySessionPayload) =>
+    ipcRenderer.invoke(IPC_CHANNELS.HISTORY_DELETE_SESSION, payload),
 };
 
 contextBridge.exposeInMainWorld('agentControl', agentControlBridge);

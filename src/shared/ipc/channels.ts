@@ -46,6 +46,13 @@ export const IPC_CHANNELS = {
   AI_GENERATE_SKILL_MARKDOWN: 'ai:generate-skill-markdown',
   AI_EDIT_MARKDOWN: 'ai:edit-markdown',
   AI_CANCEL: 'ai:cancel',
+  HISTORY_GET_OVERVIEW: 'history:get-overview',
+  HISTORY_COMPARE_SESSIONS: 'history:compare-sessions',
+  HISTORY_SEARCH_EVENTS: 'history:search-events',
+  HISTORY_GET_STORAGE_INFO: 'history:get-storage-info',
+  HISTORY_EXPORT_REPORT: 'history:export-report',
+  HISTORY_EXPORT_PROJECT_JSON: 'history:export-project-json',
+  HISTORY_DELETE_SESSION: 'history:delete-session',
 } as const;
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS];

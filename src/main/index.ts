@@ -1,5 +1,7 @@
 import { app, BrowserWindow } from 'electron';
 import {
+  exportMarkdownReportToPath,
+  exportProjectHistoryJsonToPath,
   inspectProjectFileDiff,
   inspectProjectFileTree,
 } from '../infrastructure/filesystem';
@@ -95,6 +97,26 @@ function startApplication(): void {
       listSessions: activeRuntime.listSessions,
       queryEvents: activeRuntime.queryEvents,
       getSessionGraph: activeRuntime.getSessionGraph,
+      history: {
+        getOverview: activeRuntime.getHistoryOverview,
+        compareSessions: activeRuntime.compareSessions,
+        searchEvents: activeRuntime.searchHistoryEvents,
+        deleteSession: activeRuntime.deleteHistorySession,
+        getStorageInfo: activeRuntime.getHistoryStorageInfo,
+        exportReportToPath: exportMarkdownReportToPath,
+        exportProjectJsonToPath: (project, destAbsPath) =>
+          exportProjectHistoryJsonToPath({
+            destAbsPath,
+            project,
+            sessions: activeRuntime.persistence.sessions.listByProject(
+              project.id,
+            ),
+            eventBatches:
+              activeRuntime.persistence.history.iterateProjectEvents(
+                project.id,
+              ),
+          }),
+      },
       preferences: activeRuntime.persistence.preferences,
       listProjectFiles: (project) => inspectProjectFileTree(project),
       getProjectFileDiff: (project, relativePath) =>

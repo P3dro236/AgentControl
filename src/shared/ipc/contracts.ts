@@ -36,6 +36,24 @@ import type {
   PersistedEvent,
 } from '../../core/domain/event-query';
 import type {
+  EventCategoryFilter,
+  FailureCategory,
+  FailureRecord,
+  HistoryEventSearchFilter,
+  HistoryEventSearchResult,
+  HistoryFilterCriteria,
+  HistoryStorageInfo,
+  ImprovementRecommendation,
+  ProjectAnalyticsOverview,
+  RecommendationPriority,
+  SessionAnalyticsSummary,
+  SessionComparisonDeltas,
+  SessionComparisonReport,
+  SessionDurationKind,
+  ToolComparisonRow,
+  ToolMetricSummary,
+} from '../../core/domain/history-analytics';
+import type {
   AdapterCapabilities,
   AdapterSyncSummary,
   AntigravityIntegrationStatus,
@@ -57,7 +75,7 @@ import type {
   ProjectFileTree,
   ProjectTreeEntry,
 } from '../../core/domain/project-files';
-import type { SessionRecord } from '../../core/domain/session';
+import type { SessionRecord, SessionStatus } from '../../core/domain/session';
 import type {
   GraphActorKind,
   GraphActorNode,
@@ -91,7 +109,10 @@ import type {
   DatabaseHealth,
   SystemStatus,
 } from '../../core/domain/system-status';
-import type { EventFidelity } from '../../core/events/canonical-event';
+import type {
+  EventFidelity,
+  HarnessSourceId,
+} from '../../core/events/canonical-event';
 
 export type {
   AdapterCapabilities,
@@ -125,8 +146,11 @@ export type {
   DiffHunk,
   DiffLine,
   DiffLineKind,
+  EventCategoryFilter,
   EventFidelity,
   EventQueryFilter,
+  FailureCategory,
+  FailureRecord,
   GraphActorKind,
   GraphActorNode,
   GraphDirectionalEdge,
@@ -139,6 +163,12 @@ export type {
   GraphToolInvocationItem,
   GraphToolNode,
   HarnessDetectionResult,
+  HarnessSourceId,
+  HistoryEventSearchFilter,
+  HistoryEventSearchResult,
+  HistoryFilterCriteria,
+  HistoryStorageInfo,
+  ImprovementRecommendation,
   MemoryDocument,
   MemoryFileDescriptor,
   MemoryLocation,
@@ -148,6 +178,7 @@ export type {
   MemorySlotStatus,
   MemoryStatusReport,
   PersistedEvent,
+  ProjectAnalyticsOverview,
   ProjectFileDiff,
   ProjectFileDiffReason,
   ProjectFileDiffStatus,
@@ -155,9 +186,15 @@ export type {
   ProjectIntegrationRecord,
   ProjectRecord,
   ProjectTreeEntry,
+  RecommendationPriority,
+  SessionAnalyticsSummary,
+  SessionComparisonDeltas,
+  SessionComparisonReport,
+  SessionDurationKind,
   SessionGraphModel,
   SessionGraphState,
   SessionRecord,
+  SessionStatus,
   SkillConflict,
   SkillConflictKind,
   SkillDocument,
@@ -171,6 +208,8 @@ export type {
   SkillTransferMode,
   SkillTransferResult,
   SystemStatus,
+  ToolComparisonRow,
+  ToolMetricSummary,
 };
 
 export interface RegisterProjectPayload {
@@ -412,6 +451,80 @@ export interface CancelAiRequestPayload {
   readonly requestId: string;
 }
 
+export interface GetHistoryOverviewPayload {
+  readonly projectId: string;
+  readonly query?: string;
+  readonly status?: SessionStatus;
+  readonly harness?: HarnessSourceId;
+  readonly toolName?: string;
+  readonly onlyFailures?: boolean;
+  readonly observedLate?: boolean;
+  readonly fromDate?: string;
+  readonly toDate?: string;
+}
+
+export interface CompareHistorySessionsPayload {
+  readonly projectId: string;
+  readonly baseSessionId: string;
+  readonly candidateSessionId: string;
+}
+
+export interface SearchHistoryEventsPayload {
+  readonly projectId: string;
+  readonly sessionId?: string;
+  readonly category?: EventCategoryFilter;
+  readonly type?: string;
+  readonly fidelity?: EventFidelity;
+  readonly harness?: HarnessSourceId;
+  readonly toolName?: string;
+  readonly onlyFailures?: boolean;
+  readonly query?: string;
+  readonly fromDate?: string;
+  readonly toDate?: string;
+  readonly limit?: number;
+  readonly offset?: number;
+}
+
+export interface GetHistoryStorageInfoPayload {
+  readonly projectId?: string;
+}
+
+export interface ExportHistoryReportPayload {
+  readonly projectId: string;
+  readonly mode: 'overview' | 'comparison';
+  readonly filter?: Omit<GetHistoryOverviewPayload, 'projectId'>;
+  readonly baseSessionId?: string;
+  readonly candidateSessionId?: string;
+}
+
+export type ExportHistoryReportResponse =
+  | { readonly canceled: true }
+  | { readonly canceled: false; readonly exportedPath: string };
+
+export interface ExportHistoryProjectJsonPayload {
+  readonly projectId: string;
+}
+
+export type ExportHistoryProjectJsonResponse =
+  | { readonly canceled: true }
+  | {
+      readonly canceled: false;
+      readonly exportedPath: string;
+      readonly sessionCount: number;
+      readonly eventCount: number;
+    };
+
+export interface DeleteHistorySessionPayload {
+  readonly projectId: string;
+  readonly sessionId: string;
+  readonly confirmed: boolean;
+}
+
+export interface DeleteHistorySessionResponse {
+  readonly removed: boolean;
+  readonly deletedEvents: number;
+}
+
 export interface IpcError {
   readonly code: string;
   readonly message: string;
@@ -541,4 +654,25 @@ export interface AgentControlBridge {
   cancelAiRequest(
     payload: CancelAiRequestPayload,
   ): Promise<IpcResult<{ readonly canceled: boolean }>>;
+  getHistoryOverview(
+    payload: GetHistoryOverviewPayload,
+  ): Promise<IpcResult<ProjectAnalyticsOverview>>;
+  compareHistorySessions(
+    payload: CompareHistorySessionsPayload,
+  ): Promise<IpcResult<SessionComparisonReport>>;
+  searchHistoryEvents(
+    payload: SearchHistoryEventsPayload,
+  ): Promise<IpcResult<HistoryEventSearchResult>>;
+  getHistoryStorageInfo(
+    payload?: GetHistoryStorageInfoPayload,
+  ): Promise<IpcResult<HistoryStorageInfo>>;
+  exportHistoryReport(
+    payload: ExportHistoryReportPayload,
+  ): Promise<IpcResult<ExportHistoryReportResponse>>;
+  exportHistoryProjectJson(
+    payload: ExportHistoryProjectJsonPayload,
+  ): Promise<IpcResult<ExportHistoryProjectJsonResponse>>;
+  deleteHistorySession(
+    payload: DeleteHistorySessionPayload,
+  ): Promise<IpcResult<DeleteHistorySessionResponse>>;
 }
