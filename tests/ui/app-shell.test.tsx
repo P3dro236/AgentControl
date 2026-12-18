@@ -269,6 +269,7 @@ describe('App shell da Fase 1', () => {
     render(<App />);
 
     expect(await screen.findByText('Observada tardiamente')).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: 'Integração e Eventos' }));
     expect(await screen.findByText('file.modified')).toBeTruthy();
     expect(screen.getByText('src/index.ts')).toBeTruthy();
   });
@@ -410,6 +411,7 @@ describe('App shell da Fase 1', () => {
     );
 
     render(<App />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Integração e Eventos' }));
 
     expect(await screen.findByText(/Integração · Antigravity/)).toBeTruthy();
     expect(await screen.findByText(/Instalação local detectada/)).toBeTruthy();
@@ -500,6 +502,7 @@ describe('App shell da Fase 1', () => {
     );
 
     render(<App />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Integração e Eventos' }));
     const previewBtn = (await screen.findByRole('button', {
       name: 'Revisar alterações',
     })) as HTMLButtonElement;
@@ -531,5 +534,343 @@ describe('App shell da Fase 1', () => {
     await Promise.resolve();
     expect(screen.queryByText('stale')).toBeNull();
     expect(previewBtnAfterSwitch.disabled).toBe(false);
+  });
+
+  it('renderiza fluxograma, alterna layouts persistidos, abre inspetor e navega para Arquivos e Diffs', async () => {
+    const setLayoutMock = vi.fn().mockImplementation(async ({ layout }) => ({
+      ok: true,
+      data: { layout },
+    }));
+    const longCommand =
+      'npm run test -- --runInBand --reporter=verbose tests/node/session-graph.test.ts tests/node/project-files-inspector.test.ts';
+    const getDiffMock = vi.fn().mockImplementation(async ({ relativePath }) =>
+      relativePath === 'src/parser.ts'
+        ? {
+            ok: true,
+            data: {
+              relativePath,
+              status: 'available',
+              baseLabel: 'HEAD',
+              targetLabel: 'Working Tree',
+              addedLines: 1,
+              removedLines: 1,
+              hunks: [
+                {
+                  header: '@@ -1,1 +1,1 @@',
+                  oldStart: 1,
+                  oldLines: 1,
+                  newStart: 1,
+                  newLines: 1,
+                  lines: [
+                    {
+                      kind: 'remove',
+                      oldLineNumber: 1,
+                      content: 'const x = 1;',
+                    },
+                    { kind: 'add', newLineNumber: 1, content: 'const x = 2;' },
+                  ],
+                },
+              ],
+            },
+          }
+        : {
+            ok: true,
+            data: {
+              relativePath,
+              status: 'unavailable',
+              reason: 'NO_PREVIOUS_VERSION',
+              message:
+                'Diff indisponível: arquivo não possui versão anterior registrada no HEAD.',
+              addedLines: 0,
+              removedLines: 0,
+              hunks: [],
+            },
+          },
+    );
+
+    setBridge(
+      createBridge({
+        listProjects: vi.fn().mockResolvedValue({
+          ok: true,
+          data: [
+            {
+              id: 'proj-1',
+              name: 'DemoRepo',
+              rootPath: '/workspace/demo',
+              memoryLocation: 'project',
+              createdAt: '2026-12-18T00:00:00.000Z',
+              updatedAt: '2026-12-18T00:00:00.000Z',
+            },
+          ],
+        }),
+        listSessions: vi.fn().mockResolvedValue({
+          ok: true,
+          data: [
+            {
+              id: 'sess-done',
+              projectId: 'proj-1',
+              harness: 'antigravity',
+              title: 'Implementar parser',
+              status: 'completed',
+              observedLate: false,
+              firstEventAt: '2026-12-18T10:00:00.000Z',
+              lastEventAt: '2026-12-18T10:01:00.000Z',
+              eventCount: 10,
+              createdAt: '2026-12-18T10:00:00.000Z',
+              updatedAt: '2026-12-18T10:01:00.000Z',
+            },
+          ],
+        }),
+        getSessionGraph: vi.fn().mockResolvedValue({
+          ok: true,
+          data: {
+            projectId: 'proj-1',
+            session: {
+              id: 'sess-done',
+              projectId: 'proj-1',
+              harness: 'antigravity',
+              title: 'Implementar parser',
+              status: 'completed',
+              observedLate: false,
+              firstEventAt: '2026-12-18T10:00:00.000Z',
+              lastEventAt: '2026-12-18T10:01:00.000Z',
+              eventCount: 10,
+              createdAt: '2026-12-18T10:00:00.000Z',
+              updatedAt: '2026-12-18T10:01:00.000Z',
+            },
+            state: 'completed',
+            incompleteDataReasons: [],
+            isTruncated: false,
+            actors: [
+              {
+                id: 'sess-done',
+                kind: 'agent',
+                label: 'Agente principal',
+                status: 'completed',
+                phase: 'execution',
+                fidelity: 'native',
+                isActive: false,
+                observedLate: false,
+                firstSeenAt: '2026-12-18T10:00:00.000Z',
+                lastSeenAt: '2026-12-18T10:01:00.000Z',
+                messageSentCount: 1,
+                messageReceivedCount: 1,
+                toolInvocationCount: 1,
+                failedToolCount: 0,
+                touchedFileCount: 1,
+              },
+              {
+                id: 'sub-rev',
+                kind: 'subagent',
+                label: 'Code Reviewer',
+                parentAgentId: 'sess-done',
+                status: 'completed',
+                fidelity: 'native',
+                isActive: false,
+                observedLate: false,
+                firstSeenAt: '2026-12-18T10:00:20.000Z',
+                lastSeenAt: '2026-12-18T10:00:50.000Z',
+                messageSentCount: 1,
+                messageReceivedCount: 1,
+                toolInvocationCount: 0,
+                failedToolCount: 0,
+                touchedFileCount: 0,
+              },
+            ],
+            tools: [
+              {
+                id: 'tool:sess-done:run_command',
+                agentId: 'sess-done',
+                toolName: 'run_command',
+                invocationCount: 1,
+                runningCount: 0,
+                succeededCount: 1,
+                failedCount: 0,
+                latestStatus: 'succeeded',
+                lastInvokedAt: '2026-12-18T10:00:10.000Z',
+                fidelity: 'native',
+                invocations: [
+                  {
+                    id: 'inv-1',
+                    eventId: 'e-tool',
+                    agentId: 'sess-done',
+                    toolName: 'run_command',
+                    status: 'succeeded',
+                    startedAt: '2026-12-18T10:00:08.000Z',
+                    completedAt: '2026-12-18T10:00:10.000Z',
+                    exitCode: 0,
+                    commandLine: longCommand,
+                    fidelity: 'native',
+                  },
+                ],
+              },
+            ],
+            edges: [
+              {
+                id: 'edge:sess-done->sub-rev',
+                fromNodeId: 'sess-done',
+                toNodeId: 'sub-rev',
+                hasOppositePair: true,
+                isReturnFlow: false,
+                hasDelegation: true,
+                messageCount: 1,
+                latestAt: '2026-12-18T10:00:20.000Z',
+                isActive: false,
+                fidelity: 'native',
+                messageIds: ['m1'],
+              },
+              {
+                id: 'edge:sub-rev->sess-done',
+                fromNodeId: 'sub-rev',
+                toNodeId: 'sess-done',
+                hasOppositePair: true,
+                isReturnFlow: true,
+                hasDelegation: false,
+                messageCount: 1,
+                latestAt: '2026-12-18T10:00:50.000Z',
+                isActive: false,
+                fidelity: 'native',
+                messageIds: ['m2'],
+              },
+            ],
+            messages: [
+              {
+                id: 'm1',
+                eventId: 'e1',
+                fromNodeId: 'sess-done',
+                toNodeId: 'sub-rev',
+                direction: 'outbound',
+                kind: 'delegation',
+                occurredAt: '2026-12-18T10:00:20.000Z',
+                visibility: 'summary',
+                summary: 'Revise src/parser.ts',
+                fidelity: 'native',
+              },
+              {
+                id: 'm2',
+                eventId: 'e2',
+                fromNodeId: 'sub-rev',
+                toNodeId: 'sess-done',
+                direction: 'inbound',
+                kind: 'message',
+                occurredAt: '2026-12-18T10:00:50.000Z',
+                visibility: 'full',
+                content: 'Veredito: APROVADO',
+                fidelity: 'native',
+              },
+            ],
+            fileChanges: [
+              {
+                id: 'f1',
+                eventId: 'ef1',
+                path: '/workspace/demo/src/parser.ts',
+                relativePath: 'src/parser.ts',
+                isExternalPath: false,
+                change: 'modified',
+                source: 'harness',
+                sessionId: 'sess-done',
+                agentId: 'sess-done',
+                occurredAt: '2026-12-18T10:00:05.000Z',
+                fidelity: 'derived',
+              },
+              {
+                id: 'f2',
+                eventId: 'ef2',
+                path: 'notes.md',
+                relativePath: 'notes.md',
+                isExternalPath: false,
+                change: 'created',
+                source: 'filesystem',
+                occurredAt: '2026-12-18T10:00:15.000Z',
+                fidelity: 'native',
+              },
+            ],
+            timeline: [
+              {
+                eventId: 'et1',
+                occurredAt: '2026-12-18T10:00:02.000Z',
+                type: 'phase.changed',
+                actorId: 'sess-done',
+                summary: 'Fase alterada para execution',
+                fidelity: 'derived',
+              },
+            ],
+          },
+        }),
+        listProjectFiles: vi.fn().mockResolvedValue({
+          ok: true,
+          data: {
+            projectId: 'proj-1',
+            rootPath: '/workspace/demo',
+            totalFiles: 2,
+            totalDirectories: 1,
+            truncated: false,
+            entries: [
+              {
+                name: 'src',
+                relativePath: 'src',
+                kind: 'directory',
+                children: [
+                  {
+                    name: 'parser.ts',
+                    relativePath: 'src/parser.ts',
+                    kind: 'file',
+                    sizeBytes: 42,
+                  },
+                ],
+              },
+              {
+                name: 'notes.md',
+                relativePath: 'notes.md',
+                kind: 'file',
+                sizeBytes: 12,
+              },
+            ],
+          },
+        }),
+        setGraphLayout: setLayoutMock,
+        getProjectFileDiff: getDiffMock,
+      }),
+    );
+
+    render(<App />);
+
+    // Grafo concluido preservado com agente principal, subagente e ferramenta auxiliar.
+    expect(await screen.findByTestId('graph-active-canvas')).toBeTruthy();
+    expect(screen.getByText('Concluída')).toBeTruthy();
+    expect(screen.getByText('Agente principal')).toBeTruthy();
+    expect(screen.getByText('Code Reviewer')).toBeTruthy();
+    expect(screen.getByText('run_command')).toBeTruthy();
+
+    // Alterna layout para Raias na barra e verifica persistencia IPC.
+    fireEvent.click(screen.getByRole('button', { name: 'Raias' }));
+    expect(setLayoutMock).toHaveBeenCalledWith({ layout: 'swimlanes' });
+
+    // Abre inspetor lateral ao clicar no agente principal.
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Agente Agente principal' }),
+    );
+    expect(await screen.findByText('Veredito: APROVADO')).toBeTruthy();
+
+    // Aba Ferramentas com expandir/resumir comando.
+    fireEvent.click(screen.getByRole('tab', { name: /Ferramentas/ }));
+    expect(screen.queryByText(longCommand)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Expandir comando' }));
+    expect(screen.getByText(longCommand)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Resumir comando' }));
+    expect(screen.queryByText(longCommand)).toBeNull();
+
+    // Aba Arquivos -> clicar em Ver diff abre Arquivos e Diffs com diff unificado.
+    fireEvent.click(screen.getByRole('tab', { name: 'Arquivos (1)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ver diff' }));
+
+    expect(await screen.findByText('@@ -1,1 +1,1 @@')).toBeTruthy();
+    expect(screen.getByText('harness')).toBeTruthy();
+    expect(screen.getByText('filesystem')).toBeTruthy();
+
+    // Seleciona arquivo sem versao no HEAD -> estado honesto Diff indisponivel.
+    const notesButtons = screen.getAllByRole('button', { name: /notes\.md/ });
+    fireEvent.click(notesButtons[0] as HTMLElement);
+    expect(await screen.findByText('Diff indisponível')).toBeTruthy();
   });
 });

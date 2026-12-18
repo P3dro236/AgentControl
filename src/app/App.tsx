@@ -2,13 +2,16 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   MonitoringStage,
   type StatusLoadState,
+  type WorkspaceTab,
 } from '../modules/monitoring/MonitoringStage';
 import { ProjectsRail } from '../modules/projects/ProjectsRail';
 import { RightDrawer } from '../modules/settings/RightDrawer';
 import { PanelRightIcon } from '../shared/components/Icons';
 import type {
+  GraphLayoutId,
   PersistedEvent,
   ProjectRecord,
+  SessionGraphModel,
   SessionRecord,
 } from '../shared/ipc/contracts';
 
@@ -22,9 +25,54 @@ export function App() {
     null,
   );
   const [sessions, setSessions] = useState<readonly SessionRecord[]>([]);
+  const [selectedSessionId, setSelectedSessionId] = useState<string | null>(
+    null,
+  );
   const [events, setEvents] = useState<readonly PersistedEvent[]>([]);
+  const [graph, setGraph] = useState<SessionGraphModel | null>(null);
+  const [graphLoading, setGraphLoading] = useState(false);
+  const [graphLayout, setGraphLayout] = useState<GraphLayoutId>('hierarchy');
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>('graph');
+  const [focusedDiffPath, setFocusedDiffPath] = useState<string | null>(null);
   const [projectError, setProjectError] = useState<string | null>(null);
+
   const detailsRequestIdRef = useRef(0);
+  const graphRequestIdRef = useRef(0);
+  const manualEmptySessionRef = useRef(false);
+
+  const loadSessionGraph = useCallback(
+    async (projectId: string, sessionId: string) => {
+      const bridge = window.agentControl;
+      if (!bridge) {
+        return;
+      }
+      const reqId = graphRequestIdRef.current + 1;
+      graphRequestIdRef.current = reqId;
+      setGraphLoading(true);
+      try {
+        const res = await bridge.getSessionGraph({ projectId, sessionId });
+        if (graphRequestIdRef.current !== reqId) {
+          return;
+        }
+        if (res.ok) {
+          setGraph(res.data);
+        } else {
+          setGraph(null);
+          setProjectError(res.error.message);
+        }
+      } catch {
+        if (graphRequestIdRef.current === reqId) {
+          setGraph(null);
+          setProjectError('Erro inesperado ao projetar fluxograma da sessão.');
+        }
+      } finally {
+        if (graphRequestIdRef.current === reqId) {
+          setGraphLoading(false);
+        }
+      }
+    },
+    [],
+  );
 
   const loadProjectDetails = useCallback(async (projectId: string) => {
     const bridge = window.agentControl;
@@ -46,9 +94,20 @@ export function App() {
       }
 
       if (sessionsRes.ok) {
-        setSessions(sessionsRes.data);
+        const nextSessions = sessionsRes.data;
+        setSessions(nextSessions);
+        if (!manualEmptySessionRef.current) {
+          setSelectedSessionId((current) => {
+            if (current && nextSessions.some((s) => s.id === current)) {
+              return current;
+            }
+            const running = nextSessions.find((s) => s.status === 'running');
+            return running?.id ?? nextSessions[0]?.id ?? null;
+          });
+        }
       } else {
         setSessions([]);
+        setSelectedSessionId(null);
         setProjectError(sessionsRes.error.message);
       }
 
@@ -63,6 +122,7 @@ export function App() {
         return;
       }
       setSessions([]);
+      setSelectedSessionId(null);
       setEvents([]);
       setProjectError('Erro inesperado ao consultar sessões e eventos.');
     }
@@ -103,6 +163,17 @@ export function App() {
       });
 
     bridge
+      .getGraphLayout()
+      .then((result) => {
+        if (active && result.ok) {
+          setGraphLayout(result.data.layout);
+        }
+      })
+      .catch(() => {
+        // Mantém layout padrão em caso de falha na leitura da preferência.
+      });
+
+    bridge
       .listProjects()
       .then((result) => {
         if (!active) {
@@ -130,6 +201,13 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    manualEmptySessionRef.current = false;
+    setSelectedSessionId(null);
+    setGraph(null);
+    setGraphLoading(false);
+    setFocusedDiffPath(null);
+    graphRequestIdRef.current += 1;
+
     if (!selectedProjectId) {
       detailsRequestIdRef.current += 1;
       setSessions([]);
@@ -139,6 +217,39 @@ export function App() {
     setProjectError(null);
     void loadProjectDetails(selectedProjectId);
   }, [selectedProjectId, loadProjectDetails]);
+
+  useEffect(() => {
+    if (!selectedProjectId || !selectedSessionId) {
+      graphRequestIdRef.current += 1;
+      setGraph(null);
+      setGraphLoading(false);
+      return;
+    }
+    void loadSessionGraph(selectedProjectId, selectedSessionId);
+  }, [selectedProjectId, selectedSessionId, loadSessionGraph]);
+
+  const handleSelectSession = useCallback((sessionId: string | null) => {
+    manualEmptySessionRef.current = sessionId === null;
+    setSelectedSessionId(sessionId);
+  }, []);
+
+  const handleChangeGraphLayout = useCallback(async (layout: GraphLayoutId) => {
+    setGraphLayout(layout);
+    const bridge = window.agentControl;
+    if (!bridge) {
+      return;
+    }
+    try {
+      await bridge.setGraphLayout({ layout });
+    } catch {
+      setProjectError('Não foi possível persistir o layout do fluxograma.');
+    }
+  }, []);
+
+  const handleOpenFileDiff = useCallback((relativePath: string) => {
+    setFocusedDiffPath(relativePath);
+    setActiveTab('files');
+  }, []);
 
   const registerPath = useCallback(
     async (rootPath: string): Promise<boolean> => {
@@ -189,6 +300,21 @@ export function App() {
     }
   }, [registerPath]);
 
+  const handleRefresh = useCallback(() => {
+    if (!selectedProjectId) {
+      return;
+    }
+    void loadProjectDetails(selectedProjectId);
+    if (selectedSessionId) {
+      void loadSessionGraph(selectedProjectId, selectedSessionId);
+    }
+  }, [
+    selectedProjectId,
+    selectedSessionId,
+    loadProjectDetails,
+    loadSessionGraph,
+  ]);
+
   const selectedProject =
     projects.find((item) => item.id === selectedProjectId) ?? null;
 
@@ -223,8 +349,10 @@ export function App() {
           projects={projects}
           selectedProjectId={selectedProjectId}
           sessions={sessions}
+          selectedSessionId={selectedSessionId}
           errorMessage={projectError}
           onSelectProject={setSelectedProjectId}
+          onSelectSession={handleSelectSession}
           onPickProject={() => void handlePickProject()}
           onRegisterProjectPath={registerPath}
         />
@@ -232,13 +360,22 @@ export function App() {
           statusState={statusState}
           selectedProject={selectedProject}
           events={events}
-          onRefreshEvents={() => {
-            if (selectedProjectId) {
-              void loadProjectDetails(selectedProjectId);
-            }
-          }}
+          graph={graph}
+          graphLoading={graphLoading}
+          graphLayout={graphLayout}
+          activeTab={activeTab}
+          focusedDiffPath={focusedDiffPath}
+          onChangeTab={setActiveTab}
+          onChangeGraphLayout={(layout) => void handleChangeGraphLayout(layout)}
+          onOpenFileDiff={handleOpenFileDiff}
+          onRefreshEvents={handleRefresh}
+          onClearSession={() => handleSelectSession(null)}
         />
-        <RightDrawer open={drawerOpen} />
+        <RightDrawer
+          open={drawerOpen}
+          graphLayout={graphLayout}
+          onChangeGraphLayout={(layout) => void handleChangeGraphLayout(layout)}
+        />
       </div>
     </div>
   );

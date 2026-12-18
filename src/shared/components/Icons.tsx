@@ -96,3 +96,69 @@ export function LayersIcon({ size = 15 }: IconProps) {
     </svg>
   );
 }
+
+export function GitBranchIcon({ size = 15 }: IconProps) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 16 16"
+      fill="none"
+      aria-hidden="true"
+    >
+      <circle
+        cx="4.5"
+        cy="3.5"
+        r="1.75"
+        stroke="currentColor"
+        strokeWidth="1.5"
+      />
+      <circle
+        cx="4.5"
+        cy="12.5"
+        r="1.75"
+        stroke="currentColor"
+        strokeWidth="1.5"
+      />
+      <circle
+        cx="11.5"
+        cy="6"
+        r="1.75"
+        stroke="currentColor"
+        strokeWidth="1.5"
+      />
+      <path
+        d="M4.5 5.25V10.75M4.5 9C4.5 7.2 7 6 9.75 6"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+export function FileCodeIcon({ size = 15 }: IconProps) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 16 16"
+      fill="none"
+      aria-hidden="true"
+    >
+      <path
+        d="M3.5 2H9.5L12.5 5V14H3.5V2Z"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M9.5 2V5H12.5M6.25 8.5L5 9.75L6.25 11M9.75 8.5L11 9.75L9.75 11"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}

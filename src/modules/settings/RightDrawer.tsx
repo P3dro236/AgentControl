@@ -1,13 +1,30 @@
+import { ARCHITECTURE_MODULES } from '../../core/domain/modules';
+import { GRAPH_LAYOUT_SPECS } from '../../core/domain/session-graph';
 import { LayersIcon } from '../../shared/components/Icons';
+import type { GraphLayoutId } from '../../shared/ipc/contracts';
 
 interface DrawerItem {
   readonly id: string;
   readonly label: string;
   readonly detail: string;
   readonly phase: string;
+  readonly active?: boolean;
 }
 
 const DRAWER_ITEMS: readonly DrawerItem[] = [
+  {
+    id: 'files',
+    label: 'Arquivos e diffs',
+    detail: 'Árvore do projeto, alterações harness/fs e diff via HEAD.',
+    phase: 'Ativo · F3',
+    active: true,
+  },
+  {
+    id: 'context',
+    label: 'Memória operacional',
+    detail: 'Contexto global e por projeto em Markdown.',
+    phase: 'Fase 4',
+  },
   {
     id: 'skills',
     label: 'Skills',
@@ -15,54 +32,95 @@ const DRAWER_ITEMS: readonly DrawerItem[] = [
     phase: 'Fase 5',
   },
   {
-    id: 'context',
-    label: 'Arquivos e contexto',
-    detail: 'Árvore de arquivos e memória operacional.',
-    phase: 'Fase 4',
-  },
-  {
     id: 'create-skill',
-    label: 'Criar skill',
+    label: 'Criar skill (IA)',
     detail: 'Fluxo guiado por descrição e questionário.',
     phase: 'Fase 6',
-  },
-  {
-    id: 'settings',
-    label: 'Configurações',
-    detail: 'Adaptadores, layouts de grafo e provedores de IA.',
-    phase: 'Fase 2+',
   },
 ] as const;
 
 interface RightDrawerProps {
   readonly open: boolean;
+  readonly graphLayout: GraphLayoutId;
+  readonly onChangeGraphLayout: (layout: GraphLayoutId) => void;
 }
 
-export function RightDrawer({ open }: RightDrawerProps) {
+export function RightDrawer({
+  open,
+  graphLayout,
+  onChangeGraphLayout,
+}: RightDrawerProps) {
   return (
     <aside
       id="workspace-right-drawer"
       className={open ? 'right-drawer right-drawer--open' : 'right-drawer'}
-      aria-label="Menu de módulos"
+      aria-label="Menu de módulos e configurações"
       aria-hidden={!open}
     >
       <div className="right-drawer-inner">
-        <div className="rail-section-header">
-          <LayersIcon size={14} />
-          <h2 className="panel-heading">Módulos</h2>
-        </div>
+        <section className="drawer-section">
+          <div className="rail-section-header">
+            <LayersIcon size={14} />
+            <h2 className="panel-heading">Visualização do Fluxograma</h2>
+          </div>
+          <p className="drawer-item-detail">
+            Compare os 3 layouts sobre o mesmo modelo de eventos. A escolha é
+            salva localmente em SQLite.
+          </p>
+          <fieldset
+            className="drawer-layout-fieldset"
+            aria-label="Escolher layout do fluxograma nas configurações"
+          >
+            {GRAPH_LAYOUT_SPECS.map((spec) => {
+              const checked = graphLayout === spec.id;
+              return (
+                <label
+                  key={spec.id}
+                  className={
+                    checked
+                      ? 'drawer-layout-card drawer-layout-card--selected'
+                      : 'drawer-layout-card'
+                  }
+                >
+                  <input
+                    type="radio"
+                    name="settings-graph-layout"
+                    value={spec.id}
+                    checked={checked}
+                    onChange={() => onChangeGraphLayout(spec.id)}
+                  />
+                  <span className="drawer-item-label">{spec.label}</span>
+                  <span className="drawer-item-detail">{spec.bestFor}</span>
+                </label>
+              );
+            })}
+          </fieldset>
+        </section>
 
-        <ul className="drawer-list">
-          {DRAWER_ITEMS.map((item) => (
-            <li key={item.id} className="drawer-item">
-              <div className="drawer-item-top">
-                <span className="drawer-item-label">{item.label}</span>
-                <span className="module-badge tabular">{item.phase}</span>
-              </div>
-              <p className="drawer-item-detail">{item.detail}</p>
-            </li>
-          ))}
-        </ul>
+        <section className="drawer-section">
+          <h2 className="panel-heading">
+            Módulos ({ARCHITECTURE_MODULES.length})
+          </h2>
+          <ul className="drawer-list">
+            {DRAWER_ITEMS.map((item) => (
+              <li key={item.id} className="drawer-item">
+                <div className="drawer-item-top">
+                  <span className="drawer-item-label">{item.label}</span>
+                  <span
+                    className={
+                      item.active
+                        ? 'module-badge module-badge--active tabular'
+                        : 'module-badge tabular'
+                    }
+                  >
+                    {item.phase}
+                  </span>
+                </div>
+                <p className="drawer-item-detail">{item.detail}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
       </div>
     </aside>
   );

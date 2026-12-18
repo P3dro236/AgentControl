@@ -1,10 +1,18 @@
-import { ARCHITECTURE_MODULES } from '../../core/domain/modules';
-import { ActivityIcon } from '../../shared/components/Icons';
+import { useState } from 'react';
 import type {
+  GraphFileChangeItem,
+  GraphLayoutId,
   PersistedEvent,
   ProjectRecord,
+  SessionGraphModel,
   SystemStatus,
 } from '../../shared/ipc/contracts';
+import { ProjectFilesPanel } from '../files/ProjectFilesPanel';
+import { GraphInspectorPanel } from '../graph/GraphInspectorPanel';
+import {
+  type GraphSelection,
+  SessionGraphCanvas,
+} from '../graph/SessionGraphCanvas';
 import { AntigravityPanel } from './AntigravityPanel';
 
 export type StatusLoadState =
@@ -12,11 +20,22 @@ export type StatusLoadState =
   | { readonly kind: 'ready'; readonly status: SystemStatus }
   | { readonly kind: 'error'; readonly message: string };
 
+export type WorkspaceTab = 'graph' | 'files' | 'integration';
+
 interface MonitoringStageProps {
   readonly statusState: StatusLoadState;
   readonly selectedProject: ProjectRecord | null;
   readonly events: readonly PersistedEvent[];
+  readonly graph: SessionGraphModel | null;
+  readonly graphLoading: boolean;
+  readonly graphLayout: GraphLayoutId;
+  readonly activeTab: WorkspaceTab;
+  readonly focusedDiffPath: string | null;
+  readonly onChangeTab: (tab: WorkspaceTab) => void;
+  readonly onChangeGraphLayout: (layout: GraphLayoutId) => void;
+  readonly onOpenFileDiff: (relativePath: string) => void;
   readonly onRefreshEvents: () => void;
+  readonly onClearSession: () => void;
 }
 
 function summarizeEventPayload(record: PersistedEvent): string {
@@ -48,190 +67,272 @@ function formatTime(iso: string): string {
   return date.toISOString().slice(11, 23);
 }
 
+function deriveFallbackFileChanges(
+  events: readonly PersistedEvent[],
+): GraphFileChangeItem[] {
+  const items: GraphFileChangeItem[] = [];
+  for (const record of events) {
+    const { event } = record;
+    if (
+      !event.type.startsWith('file.') ||
+      typeof event.data.path !== 'string'
+    ) {
+      continue;
+    }
+    const change =
+      event.data.change === 'created' ||
+      event.data.change === 'modified' ||
+      event.data.change === 'deleted' ||
+      event.data.change === 'renamed'
+        ? event.data.change
+        : 'modified';
+    const source =
+      event.data.source === 'filesystem' ||
+      event.source.harness === 'filesystem'
+        ? 'filesystem'
+        : 'harness';
+    const rawPath = event.data.path.replace(/\\/g, '/');
+    items.push({
+      id: `file:${event.id}`,
+      eventId: event.id,
+      path: event.data.path,
+      relativePath: rawPath,
+      isExternalPath: rawPath.startsWith('/') || /^[a-zA-Z]:\//.test(rawPath),
+      change,
+      ...(typeof event.data.previousPath === 'string'
+        ? { previousPath: event.data.previousPath.replace(/\\/g, '/') }
+        : {}),
+      source,
+      ...(event.sessionId ? { sessionId: event.sessionId } : {}),
+      occurredAt: event.occurredAt,
+      fidelity: event.fidelity,
+    });
+  }
+  return items;
+}
+
 export function MonitoringStage({
   statusState,
   selectedProject,
   events,
+  graph,
+  graphLoading,
+  graphLayout,
+  activeTab,
+  focusedDiffPath,
+  onChangeTab,
+  onChangeGraphLayout,
+  onOpenFileDiff,
   onRefreshEvents,
+  onClearSession,
 }: MonitoringStageProps) {
+  const scopeKey = `${selectedProject?.id ?? ''}:${graph?.session?.id ?? ''}`;
+  const [selectionState, setSelectionState] = useState<{
+    readonly key: string;
+    readonly selection: GraphSelection;
+  } | null>(null);
+  const selection =
+    selectionState?.key === scopeKey ? selectionState.selection : null;
+  const setSelection = (next: GraphSelection | null) => {
+    setSelectionState(next ? { key: scopeKey, selection: next } : null);
+  };
+
+  const fileChanges =
+    graph && graph.fileChanges.length > 0
+      ? graph.fileChanges
+      : deriveFallbackFileChanges(events);
+
   return (
     <main className="monitoring-stage" aria-label="Monitoramento de execução">
-      <div className="stage-surface">
-        <div className="stage-empty-state">
-          <div className="stage-empty-header">
-            <span className="stage-indicator" aria-hidden="true" />
-            <ActivityIcon size={16} />
-            <h1 className="stage-title">Sem agentes ativos</h1>
-          </div>
-          <p className="stage-description">
-            Nenhuma execução de harness em andamento. O núcleo de eventos, o
-            file watcher e o adaptador Antigravity estão ativos; o fluxograma
-            visual entra na Fase 3 — nenhum evento é simulado.
-          </p>
-        </div>
+      <div className="stage-tabs" role="tablist" aria-label="Visões do projeto">
+        {(
+          [
+            ['graph', 'Fluxograma'],
+            ['files', 'Arquivos e Diffs'],
+            ['integration', 'Integração e Eventos'],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === id}
+            className={
+              activeTab === id ? 'stage-tab stage-tab--active' : 'stage-tab'
+            }
+            onClick={() => onChangeTab(id)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
 
-        {selectedProject && (
-          <AntigravityPanel
+      <div className="stage-content">
+        {activeTab === 'graph' && (
+          <div className="graph-workspace">
+            <SessionGraphCanvas
+              graph={graph}
+              loading={graphLoading}
+              layout={graphLayout}
+              selection={selection}
+              onSelect={setSelection}
+              onChangeLayout={onChangeGraphLayout}
+              onRefresh={onRefreshEvents}
+              onClearSession={graph?.session ? onClearSession : undefined}
+            />
+            {graph && graph.state !== 'empty' && selection && (
+              <GraphInspectorPanel
+                key={selection.id}
+                graph={graph}
+                selection={selection}
+                onClose={() => setSelection(null)}
+                onOpenFileDiff={onOpenFileDiff}
+              />
+            )}
+          </div>
+        )}
+
+        {activeTab === 'files' && (
+          <ProjectFilesPanel
             project={selectedProject}
-            onSynced={onRefreshEvents}
+            fileChanges={fileChanges}
+            initialSelectedPath={focusedDiffPath}
           />
         )}
 
-        {selectedProject && (
-          <section className="events-panel" aria-labelledby="events-heading">
-            <div className="diagnostics-header">
-              <h2 id="events-heading" className="panel-heading">
-                Eventos persistidos · {selectedProject.name} ({events.length})
-              </h2>
-              <button
-                type="button"
-                className="rail-action-btn"
-                onClick={onRefreshEvents}
-              >
-                Atualizar
-              </button>
-            </div>
+        {activeTab === 'integration' && (
+          <div className="stage-surface stage-surface--scroll">
+            {selectedProject ? (
+              <>
+                <AntigravityPanel
+                  project={selectedProject}
+                  onSynced={onRefreshEvents}
+                />
 
-            {events.length === 0 ? (
-              <p className="diagnostics-message">
-                Nenhum evento persistido para este projeto ainda. Crie ou edite
-                um arquivo no diretório monitorado para registrar eventos reais.
-              </p>
-            ) : (
-              <ul className="events-list">
-                {events.map((record) => (
-                  <li key={record.event.id} className="event-row">
-                    <span className="event-time tabular">
-                      {formatTime(record.event.occurredAt)}
-                    </span>
-                    <span className="event-type tabular">
-                      {record.event.type}
-                    </span>
-                    <span className="event-source tabular">
-                      {record.event.source.harness}
-                    </span>
-                    <span
-                      className={
-                        record.event.fidelity === 'inferred'
-                          ? 'fidelity-badge fidelity-badge--inferred tabular'
-                          : 'fidelity-badge tabular'
-                      }
-                    >
-                      {record.event.fidelity}
-                    </span>
-                    <span className="event-summary tabular">
-                      {summarizeEventPayload(record)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-        )}
-
-        <section
-          className="diagnostics-panel"
-          aria-labelledby="diagnostics-heading"
-        >
-          <div className="diagnostics-header">
-            <h2 id="diagnostics-heading" className="panel-heading">
-              Diagnóstico da fundação local
-            </h2>
-            <span className="phase-tag tabular">Fase 2</span>
-          </div>
-
-          {statusState.kind === 'loading' && (
-            <p className="diagnostics-message" role="status">
-              Consultando runtime local via IPC...
-            </p>
-          )}
-
-          {statusState.kind === 'error' && (
-            <p
-              className="diagnostics-message diagnostics-message--error"
-              role="alert"
-            >
-              {statusState.message}
-            </p>
-          )}
-
-          {statusState.kind === 'ready' && (
-            <dl className="diagnostics-grid">
-              <div className="diagnostic-cell">
-                <dt>Persistência</dt>
-                <dd className="tabular">
-                  {statusState.status.persistence.engine} (
-                  {statusState.status.persistence.journalMode})
-                </dd>
-              </div>
-              <div className="diagnostic-cell">
-                <dt>Schema</dt>
-                <dd className="tabular">
-                  v{statusState.status.persistence.schemaVersion} ·{' '}
-                  {statusState.status.persistence.appliedMigrations}{' '}
-                  {statusState.status.persistence.appliedMigrations === 1
-                    ? 'migração'
-                    : 'migrações'}
-                </dd>
-              </div>
-              <div className="diagnostic-cell">
-                <dt>IPC</dt>
-                <dd>
-                  {statusState.status.ipc.contextIsolated &&
-                  statusState.status.ipc.sandboxed
-                    ? 'Isolado + Sandbox'
-                    : 'Não isolado'}
-                </dd>
-              </div>
-              <div className="diagnostic-cell">
-                <dt>Runtime</dt>
-                <dd className="tabular">
-                  Electron {statusState.status.runtime.electron} · Node{' '}
-                  {statusState.status.runtime.node}
-                </dd>
-              </div>
-              <div className="diagnostic-cell">
-                <dt>Plataforma</dt>
-                <dd className="tabular">{statusState.status.platform}</dd>
-              </div>
-              <div className="diagnostic-cell">
-                <dt>Estado do banco</dt>
-                <dd>
-                  {statusState.status.persistence.healthy
-                    ? 'Saudável'
-                    : 'Degradado'}
-                </dd>
-              </div>
-            </dl>
-          )}
-        </section>
-
-        <section className="modules-strip" aria-labelledby="modules-heading">
-          <h2 id="modules-heading" className="panel-heading">
-            Módulos do monólito ({ARCHITECTURE_MODULES.length})
-          </h2>
-          <ul className="modules-list">
-            {ARCHITECTURE_MODULES.map((mod) => (
-              <li key={mod.id} className="module-item">
-                <span className="module-name">{mod.name}</span>
-                <span
-                  className={
-                    mod.status === 'planned'
-                      ? 'module-badge tabular'
-                      : 'module-badge module-badge--active tabular'
-                  }
+                <section
+                  className="events-panel"
+                  aria-labelledby="events-heading"
                 >
-                  {mod.status === 'active-foundation'
-                    ? 'Ativo · F0'
-                    : mod.status === 'active'
-                      ? `Ativo · F${mod.roadmapPhase}`
-                      : `Fase ${mod.roadmapPhase}`}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </section>
+                  <div className="diagnostics-header">
+                    <h2 id="events-heading" className="panel-heading">
+                      Eventos persistidos · {selectedProject.name} (
+                      {events.length})
+                    </h2>
+                    <button
+                      type="button"
+                      className="rail-action-btn"
+                      onClick={onRefreshEvents}
+                    >
+                      Atualizar
+                    </button>
+                  </div>
+
+                  {events.length === 0 ? (
+                    <p className="diagnostics-message">
+                      Nenhum evento persistido para este projeto ainda. Crie ou
+                      edite um arquivo no diretório monitorado para registrar
+                      eventos reais.
+                    </p>
+                  ) : (
+                    <ul className="events-list">
+                      {events.map((record) => (
+                        <li key={record.event.id} className="event-row">
+                          <span className="event-time tabular">
+                            {formatTime(record.event.occurredAt)}
+                          </span>
+                          <span className="event-type tabular">
+                            {record.event.type}
+                          </span>
+                          <span className="event-source tabular">
+                            {record.event.source.harness}
+                          </span>
+                          <span
+                            className={
+                              record.event.fidelity === 'inferred'
+                                ? 'fidelity-badge fidelity-badge--inferred tabular'
+                                : 'fidelity-badge tabular'
+                            }
+                          >
+                            {record.event.fidelity}
+                          </span>
+                          <span className="event-summary tabular">
+                            {summarizeEventPayload(record)}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+              </>
+            ) : (
+              <p className="diagnostics-message">
+                Registre ou selecione um projeto na barra lateral para
+                configurar o Antigravity e consultar eventos persistidos.
+              </p>
+            )}
+          </div>
+        )}
       </div>
+
+      <footer className="status-bar">
+        {statusState.kind === 'loading' && (
+          <span className="status-bar-item" role="status">
+            Consultando runtime local via IPC...
+          </span>
+        )}
+        {statusState.kind === 'error' && (
+          <span className="status-bar-item status-bar-item--error" role="alert">
+            {statusState.message}
+          </span>
+        )}
+        {statusState.kind === 'ready' && (
+          <>
+            <span className="status-bar-item tabular">
+              {statusState.status.persistence.engine} (
+              {statusState.status.persistence.journalMode})
+            </span>
+            <span className="status-bar-sep" aria-hidden="true">
+              ·
+            </span>
+            <span className="status-bar-item tabular">
+              v{statusState.status.persistence.schemaVersion} ·{' '}
+              {statusState.status.persistence.appliedMigrations}{' '}
+              {statusState.status.persistence.appliedMigrations === 1
+                ? 'migração'
+                : 'migrações'}
+            </span>
+            <span className="status-bar-sep" aria-hidden="true">
+              ·
+            </span>
+            <span className="status-bar-item">
+              {statusState.status.ipc.contextIsolated &&
+              statusState.status.ipc.sandboxed
+                ? 'Isolado + Sandbox'
+                : 'Não isolado'}
+            </span>
+            <span className="status-bar-sep" aria-hidden="true">
+              ·
+            </span>
+            <span
+              className={
+                statusState.status.persistence.healthy
+                  ? 'status-bar-item'
+                  : 'status-bar-item status-bar-item--error'
+              }
+            >
+              {statusState.status.persistence.healthy
+                ? 'Saudável'
+                : 'Degradado'}
+            </span>
+            <span className="status-bar-spacer" />
+            <span className="status-bar-item tabular">
+              Electron {statusState.status.runtime.electron} · Node{' '}
+              {statusState.status.runtime.node}
+            </span>
+            <span className="phase-tag phase-tag--compact tabular">Fase 3</span>
+          </>
+        )}
+      </footer>
     </main>
   );
 }

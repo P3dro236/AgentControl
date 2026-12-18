@@ -6,8 +6,10 @@ interface ProjectsRailProps {
   readonly projects: readonly ProjectRecord[];
   readonly selectedProjectId: string | null;
   readonly sessions: readonly SessionRecord[];
+  readonly selectedSessionId: string | null;
   readonly errorMessage: string | null;
   readonly onSelectProject: (projectId: string) => void;
+  readonly onSelectSession: (sessionId: string | null) => void;
   readonly onPickProject: () => void;
   readonly onRegisterProjectPath: (rootPath: string) => Promise<boolean>;
 }
@@ -16,8 +18,10 @@ export function ProjectsRail({
   projects,
   selectedProjectId,
   sessions,
+  selectedSessionId,
   errorMessage,
   onSelectProject,
+  onSelectSession,
   onPickProject,
   onRegisterProjectPath,
 }: ProjectsRailProps) {
@@ -131,25 +135,49 @@ export function ProjectsRail({
           </p>
         ) : (
           <ul className="rail-list">
-            {sessions.map((session) => (
-              <li key={session.id} className="session-item">
-                <div className="session-item-top">
-                  <span className="rail-item-title">
-                    {session.title ?? session.id}
-                  </span>
-                  <span className="module-badge tabular">{session.status}</span>
-                </div>
-                <div className="session-item-meta">
-                  <span className="rail-item-sub tabular">
-                    {session.harness} · {session.eventCount}{' '}
-                    {session.eventCount === 1 ? 'evento' : 'eventos'}
-                  </span>
-                  {session.observedLate && (
-                    <span className="late-badge">Observada tardiamente</span>
-                  )}
-                </div>
-              </li>
-            ))}
+            {sessions.map((session) => {
+              const selected = session.id === selectedSessionId;
+              return (
+                <li key={session.id}>
+                  <button
+                    type="button"
+                    aria-current={selected ? 'true' : undefined}
+                    className={
+                      selected
+                        ? 'session-item-btn session-item-btn--active'
+                        : 'session-item-btn'
+                    }
+                    onClick={() => onSelectSession(session.id)}
+                  >
+                    <div className="session-item-top">
+                      <span className="rail-item-title">
+                        {session.title ?? session.id}
+                      </span>
+                      <span
+                        className={
+                          session.status === 'running'
+                            ? 'module-badge module-badge--active tabular'
+                            : 'module-badge tabular'
+                        }
+                      >
+                        {session.status}
+                      </span>
+                    </div>
+                    <div className="session-item-meta">
+                      <span className="rail-item-sub tabular">
+                        {session.harness} · {session.eventCount}{' '}
+                        {session.eventCount === 1 ? 'evento' : 'eventos'}
+                      </span>
+                      {session.observedLate && (
+                        <span className="late-badge">
+                          Observada tardiamente
+                        </span>
+                      )}
+                    </div>
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         )}
       </section>
