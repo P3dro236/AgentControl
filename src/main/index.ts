@@ -70,7 +70,11 @@ function startApplication(): void {
   const activeRuntime = bootstrapMainRuntime({
     enableWatchers: !isSmokeTest,
     onSkillsTerminalEvent: (event) => {
-      if (mainWindow && !mainWindow.isDestroyed()) {
+      if (
+        mainWindow &&
+        !mainWindow.isDestroyed() &&
+        !mainWindow.webContents.isDestroyed()
+      ) {
         mainWindow.webContents.send(IPC_CHANNELS.SKILLS_TERMINAL_EVENT, event);
       }
     },

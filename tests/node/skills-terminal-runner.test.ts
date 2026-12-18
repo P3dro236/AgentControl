@@ -17,6 +17,33 @@ function makeTempDir(): string {
   return dir;
 }
 
+function waitForText(
+  runner: SkillsTerminalRunner,
+  needle: string,
+  timeoutMs = 5_000,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const start = Date.now();
+    const timer = setInterval(() => {
+      const state = runner.getState();
+      if (state.chunks.some((c) => c.text.includes(needle))) {
+        clearInterval(timer);
+        resolve();
+        return;
+      }
+      if (state.status !== 'running' && state.status !== 'idle') {
+        clearInterval(timer);
+        reject(new Error(`Processo encerrou antes de emitir "${needle}".`));
+        return;
+      }
+      if (Date.now() - start > timeoutMs) {
+        clearInterval(timer);
+        reject(new Error(`Timeout aguardando "${needle}" no terminal.`));
+      }
+    }, 20);
+  });
+}
+
 function waitForDone(
   runner: SkillsTerminalRunner,
   timeoutMs = 10_000,
@@ -103,10 +130,12 @@ describe('SkillsTerminalRunner', () => {
     const started = runner.run({
       scope: 'global',
       cwd,
-      command: 'node -e "setTimeout(() => {}, 15000)"',
+      command: 'node -e "console.log(\'READY\'); setTimeout(() => {}, 15000)"',
     });
     expect(started.status).toBe('running');
     expect(started.sessionId).toBeTruthy();
+
+    await waitForText(runner, 'READY');
 
     expect(() =>
       runner.run({ scope: 'global', cwd, command: 'node -v' }),
@@ -115,5 +144,36 @@ describe('SkillsTerminalRunner', () => {
     runner.cancel(started.sessionId as string);
     const done = await waitForDone(runner);
     expect(done.status).toBe('canceled');
+  }, 15_000);
+
+  it('suporta writeStdin e encerra com mensagem clara ao atingir timeout', async () => {
+    const cwd = makeTempDir();
+    const runner = new SkillsTerminalRunner({ timeoutMs: 10_000 });
+    runners.push(runner);
+
+    const started = runner.run({
+      scope: 'global',
+      cwd,
+      command:
+        "node -e \"process.stdin.once('data', (d) => { console.log('GOT:' + d.toString().trim()); process.exit(0); });\"",
+    });
+    runner.writeStdin(started.sessionId as string, 'ping-stdin');
+    const done = await waitForDone(runner);
+    expect(done.status).toBe('completed');
+    expect(done.chunks.map((c) => c.text).join('')).toContain('GOT:ping-stdin');
+
+    // Timeout curto.
+    const slowRunner = new SkillsTerminalRunner({ timeoutMs: 350 });
+    runners.push(slowRunner);
+    slowRunner.run({
+      scope: 'global',
+      cwd,
+      command: 'node -e "setTimeout(() => {}, 10000)"',
+    });
+    const timedOut = await waitForDone(slowRunner);
+    expect(timedOut.status).toBe('failed');
+    expect(timedOut.chunks.map((c) => c.text).join('')).toContain(
+      '[Processo encerrado por tempo limite]',
+    );
   }, 15_000);
 });

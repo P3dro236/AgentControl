@@ -2,42 +2,28 @@ import { type ChildProcess, execFile, spawn } from 'node:child_process';
 import { lstatSync, realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
-import type { SkillScope } from '../../core/domain/skills';
+import type {
+  SkillScope,
+  SkillsTerminalChunk,
+  SkillsTerminalSessionSnapshot,
+  SkillsTerminalStatus,
+  SkillsTerminalStreamEvent,
+} from '../../core/domain/skills';
 import { stripAnsiSequences } from '../../shared/utils/ansi';
+
+export type {
+  SkillsTerminalChunk,
+  SkillsTerminalSessionSnapshot,
+  SkillsTerminalStatus,
+  SkillsTerminalStreamEvent,
+};
 
 const MAX_COMMAND_LENGTH = 2_048;
 const MAX_STDIN_BYTES = 512;
 const MAX_TERMINAL_CHUNKS = 400;
 const MAX_TERMINAL_BYTES = 256 * 1024;
 const DEFAULT_TIMEOUT_MS = 300_000;
-
-export type SkillsTerminalStatus =
-  'idle' | 'running' | 'completed' | 'failed' | 'canceled';
-
-export interface SkillsTerminalChunk {
-  readonly seq: number;
-  readonly stream: 'stdout' | 'stderr' | 'system';
-  readonly text: string;
-  readonly timestamp: string;
-}
-
-export interface SkillsTerminalSessionSnapshot {
-  readonly sessionId: string | null;
-  readonly status: SkillsTerminalStatus;
-  readonly scope?: SkillScope;
-  readonly projectId?: string;
-  readonly command: string;
-  readonly cwd: string;
-  readonly startedAt?: string;
-  readonly finishedAt?: string;
-  readonly exitCode?: number | null;
-  readonly chunks: readonly SkillsTerminalChunk[];
-  readonly truncated: boolean;
-}
-
-export interface SkillsTerminalStreamEvent {
-  readonly snapshot: SkillsTerminalSessionSnapshot;
-}
+const EMIT_THROTTLE_MS = 40;
 
 export class SkillsTerminalError extends Error {
   readonly code: string;
@@ -63,26 +49,48 @@ function buildSanitizedEnv(): NodeJS.ProcessEnv {
   return env;
 }
 
-function terminateProcessTree(child: ChildProcess): void {
+function terminateProcessTree(
+  child: ChildProcess,
+): ReturnType<typeof setTimeout> | null {
   const pid = child.pid;
   if (!pid) {
-    return;
+    return null;
   }
   if (process.platform === 'win32') {
     try {
-      child.kill();
+      child.stdin?.end();
     } catch {
-      // Ignora caso já encerrado.
+      // Ignora erro ao fechar stdin.
     }
     execFile(
-      'taskkill',
+      'taskkill.exe',
       ['/PID', String(pid), '/T', '/F'],
-      { windowsHide: true },
+      { windowsHide: true, timeout: 3_000 },
       () => {
-        // Ignora erro caso o processo já tenha encerrado.
+        if (child.exitCode === null) {
+          try {
+            child.kill();
+          } catch {
+            // Ignora erro caso o processo já tenha encerrado.
+          }
+        }
+        child.stdout?.destroy();
+        child.stderr?.destroy();
       },
     );
-    return;
+    const fallbackTimer = setTimeout(() => {
+      if (child.exitCode === null) {
+        try {
+          child.kill();
+        } catch {
+          // Ignora erro caso o processo já tenha encerrado.
+        }
+      }
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+    }, 2_000);
+    fallbackTimer.unref();
+    return fallbackTimer;
   }
   try {
     process.kill(-pid, 'SIGTERM');
@@ -90,9 +98,22 @@ function terminateProcessTree(child: ChildProcess): void {
     try {
       child.kill('SIGTERM');
     } catch {
-      // Ignora erro caso o processo já tenha encerrado.
+      return null;
     }
   }
+  const killTimer = setTimeout(() => {
+    try {
+      process.kill(-pid, 'SIGKILL');
+    } catch {
+      try {
+        child.kill('SIGKILL');
+      } catch {
+        // Ignora erro caso já tenha encerrado.
+      }
+    }
+  }, 2_000);
+  killTimer.unref();
+  return killTimer;
 }
 
 function makeIdleSnapshot(): SkillsTerminalSessionSnapshot {
@@ -113,7 +134,11 @@ export class SkillsTerminalRunner {
   #chunkSeq = 0;
   #activeChild: ChildProcess | null = null;
   #activeTimer: ReturnType<typeof setTimeout> | null = null;
-  #canceledSessionId: string | null = null;
+  #killTimer: ReturnType<typeof setTimeout> | null = null;
+  #emitTimer: ReturnType<typeof setTimeout> | null = null;
+  #pendingListener?: (event: SkillsTerminalStreamEvent) => void;
+  #stopSessionId: string | null = null;
+  #stopReason: 'user' | 'timeout' | 'shutdown' | null = null;
   #chunks: SkillsTerminalChunk[] = [];
   #totalBytes = 0;
   #snapshot: SkillsTerminalSessionSnapshot = makeIdleSnapshot();
@@ -127,16 +152,37 @@ export class SkillsTerminalRunner {
     return this.#snapshot;
   }
 
-  #emit(extraListener?: (event: SkillsTerminalStreamEvent) => void): void {
+  #flushEmit(): void {
+    if (this.#emitTimer) {
+      clearTimeout(this.#emitTimer);
+      this.#emitTimer = null;
+    }
     const event: SkillsTerminalStreamEvent = { snapshot: this.#snapshot };
-    extraListener?.(event);
+    this.#pendingListener?.(event);
     this.#onEvent?.(event);
+  }
+
+  #scheduleEmit(
+    extraListener?: (event: SkillsTerminalStreamEvent) => void,
+    immediate = false,
+  ): void {
+    this.#pendingListener = extraListener;
+    if (immediate) {
+      this.#flushEmit();
+      return;
+    }
+    if (!this.#emitTimer) {
+      this.#emitTimer = setTimeout(() => {
+        this.#flushEmit();
+      }, EMIT_THROTTLE_MS);
+    }
   }
 
   #appendChunk(
     stream: 'stdout' | 'stderr' | 'system',
     rawText: string,
     extraListener?: (event: SkillsTerminalStreamEvent) => void,
+    immediate = false,
   ): void {
     const clean = stripAnsiSequences(rawText);
     if (clean.length === 0) {
@@ -170,13 +216,21 @@ export class SkillsTerminalRunner {
       chunks: [...this.#chunks],
       truncated,
     };
-    this.#emit(extraListener);
+    this.#scheduleEmit(extraListener, immediate);
   }
 
-  #clearTimer(): void {
+  #clearTimers(): void {
     if (this.#activeTimer) {
       clearTimeout(this.#activeTimer);
       this.#activeTimer = null;
+    }
+    if (this.#killTimer) {
+      clearTimeout(this.#killTimer);
+      this.#killTimer = null;
+    }
+    if (this.#emitTimer) {
+      clearTimeout(this.#emitTimer);
+      this.#emitTimer = null;
     }
   }
 
@@ -236,27 +290,19 @@ export class SkillsTerminalRunner {
     this.#chunkSeq = 0;
     this.#chunks = [];
     this.#totalBytes = 0;
-    this.#canceledSessionId = null;
+    this.#stopSessionId = null;
+    this.#stopReason = null;
     const sessionId = `term-${this.#sessionSeq}`;
 
     const isWin = process.platform === 'win32';
-    const child = isWin
-      ? spawn(
-          'powershell.exe',
-          ['-NoLogo', '-NoProfile', '-Command', command],
-          {
-            cwd: realCwd,
-            env: buildSanitizedEnv(),
-            stdio: ['pipe', 'pipe', 'pipe'],
-            windowsHide: true,
-          },
-        )
-      : spawn('/bin/sh', ['-c', command], {
-          cwd: realCwd,
-          env: buildSanitizedEnv(),
-          stdio: ['pipe', 'pipe', 'pipe'],
-          detached: true,
-        });
+    const child = spawn(command, [], {
+      cwd: realCwd,
+      env: buildSanitizedEnv(),
+      stdio: ['pipe', 'pipe', 'pipe'],
+      shell: true,
+      windowsHide: true,
+      detached: !isWin,
+    });
 
     this.#activeChild = child;
     this.#snapshot = {
@@ -271,10 +317,15 @@ export class SkillsTerminalRunner {
       chunks: [],
       truncated: false,
     };
-    this.#appendChunk('system', `$ ${command}\n`, params.onEvent);
+    this.#appendChunk('system', `$ ${command}\n`, params.onEvent, true);
 
     const stdoutDecoder = new StringDecoder('utf8');
     const stderrDecoder = new StringDecoder('utf8');
+    let finalized = false;
+
+    child.stdin?.on('error', () => {
+      // Ignora EPIPE/ERR_STREAM_DESTROYED se o processo filho fechar stdin antes de gravar.
+    });
 
     child.stdout?.on('data', (buf: Buffer) => {
       if (this.#snapshot.sessionId !== sessionId) {
@@ -291,10 +342,11 @@ export class SkillsTerminalRunner {
     });
 
     const finalize = (code: number | null, signal: NodeJS.Signals | null) => {
-      if (this.#snapshot.sessionId !== sessionId) {
+      if (finalized || this.#snapshot.sessionId !== sessionId) {
         return;
       }
-      this.#clearTimer();
+      finalized = true;
+      this.#clearTimers();
       this.#activeChild = null;
       const tailOut = stdoutDecoder.end();
       const tailErr = stderrDecoder.end();
@@ -304,25 +356,31 @@ export class SkillsTerminalRunner {
       if (tailErr) {
         this.#appendChunk('stderr', tailErr, params.onEvent);
       }
-      const wasCanceled = this.#canceledSessionId === sessionId;
-      const status: SkillsTerminalStatus = wasCanceled
-        ? 'canceled'
-        : code === 0
-          ? 'completed'
-          : 'failed';
+      const stopReason =
+        this.#stopSessionId === sessionId ? this.#stopReason : null;
+      const status: SkillsTerminalStatus =
+        stopReason === 'user' || stopReason === 'shutdown'
+          ? 'canceled'
+          : stopReason === 'timeout'
+            ? 'failed'
+            : code === 0
+              ? 'completed'
+              : 'failed';
       this.#snapshot = {
         ...this.#snapshot,
         status,
         exitCode: code,
         finishedAt: new Date().toISOString(),
       };
-      this.#appendChunk(
-        'system',
-        wasCanceled
+      const footer =
+        stopReason === 'user'
           ? '\n[Processo cancelado pelo usuário]\n'
-          : `\n[Processo encerrado com código ${code ?? signal ?? 'desconhecido'}]\n`,
-        params.onEvent,
-      );
+          : stopReason === 'timeout'
+            ? '\n[Processo encerrado por tempo limite]\n'
+            : stopReason === 'shutdown'
+              ? '\n[Processo encerrado no desligamento]\n'
+              : `\n[Processo encerrado com código ${code ?? signal ?? 'desconhecido'}]\n`;
+      this.#appendChunk('system', footer, params.onEvent, true);
     };
 
     child.on('error', (error: Error) => {
@@ -339,13 +397,15 @@ export class SkillsTerminalRunner {
 
     this.#activeTimer = setTimeout(() => {
       if (this.#activeChild === child && this.#snapshot.status === 'running') {
-        this.#canceledSessionId = sessionId;
+        this.#stopSessionId = sessionId;
+        this.#stopReason = 'timeout';
         this.#appendChunk(
           'stderr',
           '\n[Tempo limite excedido; encerrando processo]\n',
           params.onEvent,
+          true,
         );
-        terminateProcessTree(child);
+        this.#killTimer = terminateProcessTree(child);
       }
     }, this.#timeoutMs);
 
@@ -372,8 +432,17 @@ export class SkillsTerminalRunner {
         'Entrada de terminal inválida ou excede 512 bytes.',
       );
     }
+    const stdin = this.#activeChild.stdin;
+    if (!stdin?.writable || stdin.destroyed) {
+      throw new SkillsTerminalError(
+        'SESSION_NOT_RUNNING',
+        'A entrada padrão do processo já foi encerrada.',
+      );
+    }
     const line = data.endsWith('\n') ? data : `${data}\n`;
-    this.#activeChild.stdin?.write(line, 'utf8');
+    stdin.write(line, 'utf8', () => {
+      // Ignora erro assíncrono caso o processo encerre durante a escrita.
+    });
   }
 
   cancel(sessionId: string): SkillsTerminalSessionSnapshot {
@@ -382,16 +451,18 @@ export class SkillsTerminalRunner {
       this.#snapshot.status === 'running' &&
       this.#snapshot.sessionId === sessionId
     ) {
-      this.#canceledSessionId = sessionId;
-      terminateProcessTree(this.#activeChild);
+      this.#stopSessionId = sessionId;
+      this.#stopReason = 'user';
+      this.#killTimer = terminateProcessTree(this.#activeChild);
     }
     return this.#snapshot;
   }
 
   stopAll(): void {
-    this.#clearTimer();
+    this.#clearTimers();
     if (this.#activeChild) {
-      this.#canceledSessionId = this.#snapshot.sessionId;
+      this.#stopSessionId = this.#snapshot.sessionId;
+      this.#stopReason = 'shutdown';
       terminateProcessTree(this.#activeChild);
       this.#activeChild = null;
     }

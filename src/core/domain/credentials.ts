@@ -15,6 +15,12 @@ export interface CredentialStoreStatus {
   readonly reason?: string;
 }
 
+const RESERVED_CREDENTIAL_KEYS = new Set([
+  '__proto__',
+  'constructor',
+  'prototype',
+]);
+
 export function isValidCredentialKey(key: string): boolean {
-  return CREDENTIAL_KEY_REGEX.test(key);
+  return CREDENTIAL_KEY_REGEX.test(key) && !RESERVED_CREDENTIAL_KEYS.has(key);
 }

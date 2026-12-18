@@ -1656,4 +1656,92 @@ describe('App shell da Fase 1', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Remover' }));
     expect(deleteCredMock).toHaveBeenCalledWith({ key: 'openai-api-key' });
   });
+
+  it('preserva edicoes nao salvas na aba B enquanto exclusao da aba A esta em voo', async () => {
+    const project = {
+      id: 'proj-1',
+      name: 'Demo',
+      rootPath: '/workspace/demo',
+      memoryLocation: 'project' as const,
+      createdAt: '2026-12-18T00:00:00.000Z',
+      updatedAt: '2026-12-18T00:00:00.000Z',
+    };
+    const pendingDelete: { resolve: ((v: unknown) => void) | null } = {
+      resolve: null,
+    };
+    const makeDoc = (slug: string, content: string) => ({
+      scope: 'project' as const,
+      projectId: 'proj-1',
+      relativePath: `frontend/${slug}/SKILL.md`,
+      absolutePath: `/workspace/demo/.agents/skills/frontend/${slug}/SKILL.md`,
+      slug,
+      displayName: slug.toUpperCase(),
+      description: '',
+      categoryLabel: 'Frontend',
+      categoryFolder: 'frontend',
+      sizeBytes: content.length,
+      updatedAt: '2026-12-18T00:00:00.000Z',
+      hasExtraFiles: false,
+      content,
+    });
+
+    setBridge(
+      createBridge({
+        listProjects: vi.fn().mockResolvedValue({ ok: true, data: [project] }),
+        listSkills: vi.fn().mockResolvedValue({
+          ok: true,
+          data: {
+            scope: 'project',
+            projectId: 'proj-1',
+            rootPath: '/workspace/demo/.agents/skills',
+            skills: [makeDoc('alpha', 'a'), makeDoc('beta', 'b')],
+            conflicts: [],
+          },
+        }),
+        readSkill: vi.fn().mockImplementation(async ({ relativePath }) => ({
+          ok: true,
+          data: relativePath.includes('alpha')
+            ? makeDoc('alpha', 'alpha-initial')
+            : makeDoc('beta', 'beta-initial'),
+        })),
+        deleteSkill: vi.fn().mockImplementation(
+          () =>
+            new Promise((resolve) => {
+              pendingDelete.resolve = resolve;
+            }),
+        ),
+      }),
+    );
+
+    render(<App />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Skills' }));
+    fireEvent.click(await screen.findByRole('button', { name: /ALPHA/ }));
+    expect(await screen.findByText('alpha-initial')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /BETA/ }));
+    expect(await screen.findByText('beta-initial')).toBeTruthy();
+
+    // Volta para alpha e dispara exclusão (pendente).
+    fireEvent.click(screen.getByRole('tab', { name: 'alpha/SKILL.md' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Excluir' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar exclusão' }));
+
+    // Enquanto deleteSkill de alpha está em voo, edita beta em modo Raw.
+    fireEvent.click(screen.getByRole('tab', { name: 'beta/SKILL.md' }));
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Mais opções do editor' }),
+    );
+    fireEvent.click(
+      screen.getByRole('menuitem', { name: 'Alternar para modo Raw' }),
+    );
+    const betaTextarea = screen.getByLabelText(
+      'Editor Markdown Raw de frontend/beta/SKILL.md',
+    ) as HTMLTextAreaElement;
+    fireEvent.change(betaTextarea, { target: { value: 'beta-rascunho-novo' } });
+
+    // Resolve exclusão de alpha -> rascunho de beta deve permanecer intacto!
+    pendingDelete.resolve?.({ ok: true, data: { removed: true } });
+    expect(await screen.findByText('Skill excluída.')).toBeTruthy();
+    expect(betaTextarea.value).toBe('beta-rascunho-novo');
+  });
 });

@@ -689,7 +689,7 @@ describe('IPC handlers (seguranca e validacao)', () => {
     ).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENTS' } });
   });
 
-  it('registra e valida os canais IPC da Fase 5 (skills, terminal e credentials) sem vazar segredos', () => {
+  it('registra e valida os canais IPC da Fase 5 (skills, terminal e credentials) sem vazar segredos', async () => {
     const project = {
       id: 'p1',
       name: 'Demo',
@@ -841,5 +841,33 @@ describe('IPC handlers (seguranca e validacao)', () => {
         key: 'openai-key',
       }),
     ).toMatchObject({ ok: true, data: { removed: true } });
+
+    // Nenhum canal de leitura de segredo existe (IPC write-only).
+    expect(byChannel.has('credentials:get')).toBe(false);
+
+    // SKILLS_WRITE > 512 KB -> FILE_TOO_LARGE.
+    expect(
+      byChannel.get(IPC_CHANNELS.SKILLS_WRITE)?.(frame, {
+        scope: 'project',
+        projectId: 'p1',
+        relativePath: 'frontend/a/SKILL.md',
+        content: 'x'.repeat(512 * 1024 + 1),
+      }),
+    ).toMatchObject({ ok: false, error: { code: 'FILE_TOO_LARGE' } });
+
+    // SKILLS_EXPORT valida caminho/existência antes de abrir diálogo.
+    skillsStore.readSkill.mockImplementationOnce(() => {
+      throw Object.assign(new Error('invalid'), { code: 'INVALID_PATH' });
+    });
+    await expect(
+      byChannel.get(IPC_CHANNELS.SKILLS_EXPORT)?.(frame, {
+        scope: 'project',
+        projectId: 'p1',
+        relativePath: '../bad/SKILL.md',
+      }),
+    ).resolves.toMatchObject({
+      ok: false,
+      error: { code: 'INVALID_ARGUMENTS' },
+    });
   });
 });

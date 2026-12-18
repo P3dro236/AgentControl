@@ -1,10 +1,11 @@
 import {
   closeSync,
   constants as fsConstants,
+  fstatSync,
   lstatSync,
   mkdirSync,
   openSync,
-  readFileSync,
+  readSync,
   renameSync,
   unlinkSync,
   writeFileSync,
@@ -25,6 +26,7 @@ import type { PreferencesRepositoryPort } from '../../core/ports/persistence-por
 
 const REFERENCES_PREF_KEY = 'credentials.references';
 const NOFOLLOW_FLAG = fsConstants.O_NOFOLLOW ?? 0;
+const MAX_VAULT_BYTES = 1_024 * 1_024;
 
 export interface SafeStorageBackend {
   isEncryptionAvailable(): boolean;
@@ -92,22 +94,28 @@ export class SafeStorageCredentialStore implements CredentialStorePort {
     readonly reason?: string;
   } {
     let available = false;
-    let backendName = 'unavailable';
     try {
       available = this.#backend.isEncryptionAvailable();
-      backendName = this.#backend.getSelectedStorageBackend
-        ? this.#backend.getSelectedStorageBackend()
-        : available
-          ? process.platform === 'win32'
-            ? 'dpapi'
-            : 'os-keyring'
-          : 'unavailable';
     } catch {
       return {
         available: false,
         backend: 'unavailable',
         reason: 'Falha ao consultar o cofre seguro do sistema operacional.',
       };
+    }
+
+    const fallbackName = available
+      ? process.platform === 'win32'
+        ? 'dpapi'
+        : 'os-keyring'
+      : 'unavailable';
+    let backendName = fallbackName;
+    if (this.#backend.getSelectedStorageBackend) {
+      try {
+        backendName = this.#backend.getSelectedStorageBackend();
+      } catch {
+        backendName = fallbackName;
+      }
     }
 
     if (!available) {
@@ -118,12 +126,12 @@ export class SafeStorageCredentialStore implements CredentialStorePort {
           'Cofre de criptografia do sistema operacional indisponível. Nenhum segredo será salvo em texto puro.',
       };
     }
-    if (backendName === 'basic_text') {
+    if (backendName === 'basic_text' || backendName === 'unknown') {
       return {
         available: false,
-        backend: 'basic_text',
+        backend: backendName,
         reason:
-          'Keyring nativo do Linux não detectado (backend basic_text recusado para evitar armazenamento fraco).',
+          'Keyring nativo do sistema operacional não detectado (backend basic_text/unknown recusado).',
       };
     }
     return { available: true, backend: backendName };
@@ -164,31 +172,70 @@ export class SafeStorageCredentialStore implements CredentialStorePort {
   #readVault(): Record<string, string> {
     assertNoSymlinkIfExists(dirname(this.#vaultPath));
     assertNoSymlinkIfExists(this.#vaultPath);
+    let fd: number;
     try {
-      const raw = readFileSync(this.#vaultPath, 'utf8');
-      const parsed: unknown = JSON.parse(raw);
-      if (
-        typeof parsed !== 'object' ||
-        parsed === null ||
-        Array.isArray(parsed)
-      ) {
-        return {};
-      }
-      const out: Record<string, string> = {};
-      for (const [k, v] of Object.entries(parsed)) {
-        if (typeof v === 'string') {
-          out[k] = v;
-        }
-      }
-      return out;
+      fd = openSync(this.#vaultPath, fsConstants.O_RDONLY | NOFOLLOW_FLAG);
     } catch (error) {
       if (isNodeError(error) && error.code === 'ENOENT') {
-        return {};
+        return Object.create(null) as Record<string, string>;
+      }
+      if (
+        isNodeError(error) &&
+        (error.code === 'ELOOP' || error.code === 'EMLINK')
+      ) {
+        throw new CredentialStoreError(
+          'SYMLINK_BLOCKED',
+          'Links simbólicos não são permitidos no cofre de credenciais.',
+        );
       }
       throw new CredentialStoreError(
         'VAULT_CORRUPTED',
         'Não foi possível ler o arquivo do cofre de credenciais.',
       );
+    }
+    try {
+      const stats = fstatSync(fd);
+      if (!stats.isFile() || stats.size > MAX_VAULT_BYTES) {
+        throw new CredentialStoreError(
+          'VAULT_CORRUPTED',
+          'Arquivo do cofre de credenciais inválido ou excede 1 MB.',
+        );
+      }
+      const buffer = Buffer.alloc(stats.size);
+      let offset = 0;
+      while (offset < stats.size) {
+        const read = readSync(fd, buffer, offset, stats.size - offset, offset);
+        if (read === 0) {
+          break;
+        }
+        offset += read;
+      }
+      const raw = buffer.subarray(0, offset).toString('utf8');
+      const parsed: unknown = JSON.parse(raw);
+      const out = Object.create(null) as Record<string, string>;
+      if (
+        typeof parsed !== 'object' ||
+        parsed === null ||
+        Array.isArray(parsed)
+      ) {
+        return out;
+      }
+      for (const [k, v] of Object.entries(parsed)) {
+        if (typeof v === 'string' && isValidCredentialKey(k)) {
+          out[k] = v;
+        }
+      }
+      return out;
+    } catch (error) {
+      if (error instanceof CredentialStoreError) {
+        throw error;
+      }
+      throw new CredentialStoreError(
+        'VAULT_CORRUPTED',
+        'Não foi possível ler o arquivo do cofre de credenciais.',
+      );
+    } finally {
+      closeSync(fd);
     }
   }
 
@@ -316,6 +363,9 @@ export class SafeStorageCredentialStore implements CredentialStorePort {
       return null;
     }
     const vault = this.#readVault();
+    if (!Object.hasOwn(vault, trimmed)) {
+      return null;
+    }
     const encoded = vault[trimmed];
     if (!encoded) {
       return null;

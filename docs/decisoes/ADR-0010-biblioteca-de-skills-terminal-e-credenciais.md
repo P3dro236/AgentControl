@@ -29,9 +29,9 @@ Também mantém o compromisso de **zero novas dependências npm** (`node-pty` ex
 - `skills:import` e `skills:export` executam `dialog.showOpenDialog` e `dialog.showSaveDialog` diretamente no processo principal (`main`), impedindo que o renderer forneça caminhos arbitrários do sistema de arquivos do host.
 
 ### 5. Terminal real de skills (`node:child_process.spawn`)
-- Executa comandos locais reais com os privilégios do usuário, **sem alegar sandbox própria**:
-  - Windows: `powershell.exe -NoLogo -NoProfile -Command <command>` (`windowsHide: true`).
-  - Linux/POSIX: `/bin/sh -c <command>` (`detached: true` para encerramento do grupo de processos).
+- Executa comandos locais reais com os privilégios do usuário, **sem alegar sandbox própria**, via `spawn(command, [], { shell: true })` (garantindo compatibilidade com `@scope/pkg` em `npx skills add` e inicialização rápida):
+  - Windows: `cmd.exe` (via `ComSpec`, `windowsHide: true`).
+  - Linux/POSIX: `/bin/sh` (`detached: true` para encerramento do grupo de processos).
 - `cwd` é resolvido exclusivamente no processo principal (`<realProjectRoot>` ou `<realGlobalSkillsRoot>`).
 - Comando limitado a linha única (`1..2048` caracteres, sem `\0`, `\r` ou `\n`), exige confirmação explícita (`confirmed: true`), concorrência máxima `1` (`TERMINAL_BUSY`), timeout padrão de `5 minutos`, buffer circular de `400` chunks / `256 KB` com remoção de sequências ANSI, envio de stdin, cancelamento com encerramento de árvore (`taskkill /T /F` no Windows; `SIGTERM` no grupo POSIX) e `stopAll()` no desligamento do app.
 - Nunca executa comandos automaticamente a partir de logs ou conteúdo de Markdown.

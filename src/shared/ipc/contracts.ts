@@ -64,6 +64,10 @@ import type {
   SkillScope,
   SkillSummary,
   SkillsLibraryReport,
+  SkillsTerminalChunk,
+  SkillsTerminalSessionSnapshot,
+  SkillsTerminalStatus,
+  SkillsTerminalStreamEvent,
   SkillTransferMode,
   SkillTransferResult,
 } from '../../core/domain/skills';
@@ -130,6 +134,10 @@ export type {
   SkillScope,
   SkillSummary,
   SkillsLibraryReport,
+  SkillsTerminalChunk,
+  SkillsTerminalSessionSnapshot,
+  SkillsTerminalStatus,
+  SkillsTerminalStreamEvent,
   SkillTransferMode,
   SkillTransferResult,
   SystemStatus,
@@ -294,34 +302,6 @@ export interface ExportSkillPayload {
 export type SkillExportResponse =
   | { readonly canceled: true }
   | { readonly canceled: false; readonly exportedPath: string };
-
-export type SkillsTerminalStatus =
-  'idle' | 'running' | 'completed' | 'failed' | 'canceled';
-
-export interface SkillsTerminalChunk {
-  readonly seq: number;
-  readonly stream: 'stdout' | 'stderr' | 'system';
-  readonly text: string;
-  readonly timestamp: string;
-}
-
-export interface SkillsTerminalSessionSnapshot {
-  readonly sessionId: string | null;
-  readonly status: SkillsTerminalStatus;
-  readonly scope?: SkillScope;
-  readonly projectId?: string;
-  readonly command: string;
-  readonly cwd: string;
-  readonly startedAt?: string;
-  readonly finishedAt?: string;
-  readonly exitCode?: number | null;
-  readonly chunks: readonly SkillsTerminalChunk[];
-  readonly truncated: boolean;
-}
-
-export interface SkillsTerminalStreamEvent {
-  readonly snapshot: SkillsTerminalSessionSnapshot;
-}
 
 export interface RunSkillsTerminalPayload {
   readonly scope: SkillScope;

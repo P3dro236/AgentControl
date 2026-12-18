@@ -1,5 +1,12 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -160,5 +167,43 @@ describe('SafeStorageCredentialStore', () => {
     expect(() =>
       store.setSecret({ key: 'bad key!', label: 'Spaces', secret: 'abc' }),
     ).toThrow(CredentialStoreError);
+    for (const protoKey of ['__proto__', 'constructor', 'prototype']) {
+      expect(
+        () => store.setSecret({ key: protoKey, label: 'Proto', secret: 'abc' }),
+        protoKey,
+      ).toThrow(CredentialStoreError);
+    }
+    expect(store.readSecretInternal('toString')).toBe(null);
+
+    expect(() =>
+      store.setSecret({
+        key: 'too-big',
+        label: 'Big',
+        secret: 'x'.repeat(8_193),
+      }),
+    ).toThrow(CredentialStoreError);
+
+    // Vault corrompido -> VAULT_CORRUPTED.
+    mkdirSync(join(dataDir, 'credentials'), { recursive: true });
+    writeFileSync(
+      join(dataDir, 'credentials', 'credentials.vault.json'),
+      '{not-json',
+    );
+    expect(() => store.readSecretInternal('openai.api_key')).toThrow(
+      CredentialStoreError,
+    );
+
+    // Backend Linux 'unknown' recusado.
+    const unknownStore = new SafeStorageCredentialStore({
+      dataDir: makeTempDir(),
+      backend: {
+        isEncryptionAvailable: () => true,
+        getSelectedStorageBackend: () => 'unknown',
+        encryptString: (s) => Buffer.from(s, 'utf8'),
+        decryptString: (b) => b.toString('utf8'),
+      },
+      preferences: makeMemoryPrefs().port,
+    });
+    expect(unknownStore.getStatus().available).toBe(false);
   });
 });

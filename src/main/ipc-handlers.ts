@@ -37,6 +37,7 @@ import {
   type SkillsLibraryReport,
   type SkillTransferMode,
   type SkillTransferResult,
+  slugifySkillSegment,
 } from '../core/domain/skills';
 import {
   EVENT_FIDELITIES,
@@ -269,6 +270,49 @@ export interface IpcHandlersDependencies {
     harness: IntegrationHarnessId,
   ) => ProjectIntegrationRecord | null;
   readonly getWindow?: () => BrowserWindow | null;
+}
+
+function readErrorCode(error: unknown): string | undefined {
+  if (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    typeof (error as { code?: unknown }).code === 'string'
+  ) {
+    return (error as { code: string }).code;
+  }
+  return undefined;
+}
+
+function resolveScopedProject<S extends 'project' | 'global'>(
+  payload: Record<string, unknown>,
+  scopeSet: ReadonlySet<string>,
+  label: string,
+  findProjectById: (projectId: string) => ProjectRecord | null,
+): { readonly scope: S; readonly project?: ProjectRecord } | IpcResult<never> {
+  if (typeof payload.scope !== 'string' || !scopeSet.has(payload.scope)) {
+    return invalidArgsResult(`Escopo de ${label} inválido.`);
+  }
+  const scope = payload.scope as S;
+  if (scope === 'global') {
+    if (payload.projectId !== undefined) {
+      return invalidArgsResult('Escopo global não deve informar projectId.');
+    }
+    return { scope };
+  }
+  if (!isBoundedNonEmptyString(payload.projectId)) {
+    return invalidArgsResult(
+      `Informe projectId válido para operar em ${label} do projeto.`,
+    );
+  }
+  const project = findProjectById(payload.projectId);
+  if (!project) {
+    return errorResult(
+      'PROJECT_NOT_FOUND',
+      'Projeto informado não foi encontrado.',
+    );
+  }
+  return { scope, project };
 }
 
 function defaultErrorLogger(channel: string, error: unknown): void {
@@ -952,52 +996,13 @@ export function registerIpcHandlers(
     const memoryStore = deps.memoryStore;
     const findProjectById = deps.findProjectById;
 
-    const resolveScopeAndProject = (
-      payload: Record<string, unknown>,
-    ):
-      | { readonly scope: MemoryScope; readonly project?: ProjectRecord }
-      | IpcResult<never> => {
-      if (
-        typeof payload.scope !== 'string' ||
-        !MEMORY_SCOPE_SET.has(payload.scope)
-      ) {
-        return invalidArgsResult('Escopo de memória inválido.');
-      }
-      const scope = payload.scope as MemoryScope;
-      if (scope === 'global') {
-        if (payload.projectId !== undefined) {
-          return invalidArgsResult(
-            'Escopo global não deve informar projectId.',
-          );
-        }
-        return { scope };
-      }
-      if (!isBoundedNonEmptyString(payload.projectId)) {
-        return invalidArgsResult(
-          'Informe projectId válido para operar na memória do projeto.',
-        );
-      }
-      const project = findProjectById(payload.projectId);
-      if (!project) {
-        return errorResult(
-          'PROJECT_NOT_FOUND',
-          'Projeto informado não foi encontrado.',
-        );
-      }
-      return { scope, project };
-    };
-
-    const readErrorCode = (error: unknown): string | undefined => {
-      if (
-        typeof error === 'object' &&
-        error !== null &&
-        'code' in error &&
-        typeof (error as { code?: unknown }).code === 'string'
-      ) {
-        return (error as { code: string }).code;
-      }
-      return undefined;
-    };
+    const resolveScopeAndProject = (payload: Record<string, unknown>) =>
+      resolveScopedProject<MemoryScope>(
+        payload,
+        MEMORY_SCOPE_SET,
+        'memória',
+        findProjectById,
+      );
 
     registerAuthorizedHandler(
       IPC_CHANNELS.CONTEXT_GET_STATUS,
@@ -1243,58 +1248,23 @@ export function registerIpcHandlers(
     );
   }
 
-  const readCodedError = (error: unknown): string | undefined => {
-    if (
-      typeof error === 'object' &&
-      error !== null &&
-      'code' in error &&
-      typeof (error as { code?: unknown }).code === 'string'
-    ) {
-      return (error as { code: string }).code;
-    }
-    return undefined;
-  };
-
   const resolveSkillScope = (
     payload: Record<string, unknown>,
     findProjectById: (projectId: string) => ProjectRecord | null,
-  ):
-    | { readonly scope: SkillScope; readonly project?: ProjectRecord }
-    | IpcResult<never> => {
-    if (
-      typeof payload.scope !== 'string' ||
-      !SKILL_SCOPE_SET.has(payload.scope)
-    ) {
-      return invalidArgsResult('Escopo de skills inválido.');
-    }
-    const scope = payload.scope as SkillScope;
-    if (scope === 'global') {
-      if (payload.projectId !== undefined) {
-        return invalidArgsResult('Escopo global não deve informar projectId.');
-      }
-      return { scope };
-    }
-    if (!isBoundedNonEmptyString(payload.projectId)) {
-      return invalidArgsResult(
-        'Informe projectId válido para operar nas skills do projeto.',
-      );
-    }
-    const project = findProjectById(payload.projectId);
-    if (!project) {
-      return errorResult(
-        'PROJECT_NOT_FOUND',
-        'Projeto informado não foi encontrado.',
-      );
-    }
-    return { scope, project };
-  };
+  ) =>
+    resolveScopedProject<SkillScope>(
+      payload,
+      SKILL_SCOPE_SET,
+      'skills',
+      findProjectById,
+    );
 
   if (deps.skillsStore && deps.findProjectById) {
     const skillsStore = deps.skillsStore;
     const findProjectById = deps.findProjectById;
 
     const mapSkillError = <T>(error: unknown): IpcResult<T> | null => {
-      const code = readCodedError(error);
+      const code = readErrorCode(error);
       const message =
         error instanceof Error ? error.message : 'Operação de skill inválida.';
       if (
@@ -1691,8 +1661,23 @@ export function registerIpcHandlers(
         if ('ok' in resolved) {
           return resolved;
         }
+        try {
+          // Valida caminho e existência da skill antes de abrir o diálogo nativo do SO.
+          skillsStore.readSkill(
+            resolved.scope,
+            resolved.project,
+            payload.relativePath,
+          );
+        } catch (error) {
+          const mapped = mapSkillError<SkillExportResponse>(error);
+          if (mapped) {
+            return mapped;
+          }
+          throw error;
+        }
         const segments = payload.relativePath.replace(/\\/g, '/').split('/');
-        const slugHint = segments[segments.length - 2] ?? 'skill';
+        const slugHint =
+          slugifySkillSegment(segments[segments.length - 2] ?? '') ?? 'skill';
         const parent = deps.getWindow?.() ?? null;
         const saveOpts = {
           title: 'Exportar skill Markdown',
@@ -1769,7 +1754,7 @@ export function registerIpcHandlers(
             }),
           };
         } catch (error) {
-          const code = readCodedError(error);
+          const code = readErrorCode(error);
           if (code === 'TERMINAL_BUSY') {
             return errorResult(
               'TERMINAL_BUSY',
@@ -1806,7 +1791,7 @@ export function registerIpcHandlers(
           terminal.writeStdin(payload.sessionId, payload.data);
           return { ok: true, data: { written: true as const } };
         } catch (error) {
-          const code = readCodedError(error);
+          const code = readErrorCode(error);
           if (code === 'SESSION_NOT_RUNNING' || code === 'INVALID_STDIN') {
             return errorResult(
               code,
@@ -1855,7 +1840,7 @@ export function registerIpcHandlers(
   if (deps.credentialStore) {
     const credentialStore = deps.credentialStore;
     const safeCredLogger = (channel: string, error: unknown): void => {
-      const code = readCodedError(error) ?? 'UNKNOWN';
+      const code = readErrorCode(error) ?? 'UNKNOWN';
       logError(channel, new Error(`Credential operation failed (${code})`));
     };
 
@@ -1923,7 +1908,7 @@ export function registerIpcHandlers(
             }),
           };
         } catch (error) {
-          const code = readCodedError(error);
+          const code = readErrorCode(error);
           if (code === 'CREDENTIAL_STORE_UNAVAILABLE') {
             return errorResult(
               code,

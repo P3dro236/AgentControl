@@ -33,6 +33,33 @@ const STATUS_LABELS: Readonly<
   canceled: 'Cancelado',
 };
 
+function isTerminalState(status: SkillsTerminalSessionSnapshot['status']) {
+  return status === 'completed' || status === 'failed' || status === 'canceled';
+}
+
+function getLastSeq(snapshot: SkillsTerminalSessionSnapshot): number {
+  return snapshot.chunks[snapshot.chunks.length - 1]?.seq ?? 0;
+}
+
+function mergeMonotonicSnapshot(
+  prev: SkillsTerminalSessionSnapshot,
+  next: SkillsTerminalSessionSnapshot,
+): SkillsTerminalSessionSnapshot {
+  if (next.sessionId === null) {
+    return prev.sessionId === null ? next : prev;
+  }
+  if (prev.sessionId !== next.sessionId) {
+    return next;
+  }
+  if (isTerminalState(prev.status) && !isTerminalState(next.status)) {
+    return prev;
+  }
+  if (getLastSeq(next) < getLastSeq(prev) && !isTerminalState(next.status)) {
+    return prev;
+  }
+  return next;
+}
+
 export function SkillsTerminalPanel({
   scope,
   project,
@@ -62,7 +89,7 @@ export function SkillsTerminalPanel({
       .getSkillsTerminalState()
       .then((res) => {
         if (active && res.ok) {
-          setSnapshot(res.data);
+          setSnapshot((prev) => mergeMonotonicSnapshot(prev, res.data));
           if (
             res.data.sessionId &&
             res.data.status !== 'running' &&
@@ -81,7 +108,7 @@ export function SkillsTerminalPanel({
         return;
       }
       const next = event.snapshot;
-      setSnapshot(next);
+      setSnapshot((prev) => mergeMonotonicSnapshot(prev, next));
       if (
         next.sessionId &&
         next.status !== 'running' &&
@@ -99,13 +126,13 @@ export function SkillsTerminalPanel({
     };
   }, []);
 
-  const chunkCount = snapshot.chunks.length;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: scrolla para o fim quando chegam novos chunks.
+  const lastSeq = getLastSeq(snapshot);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: scrolla para o fim quando chegam novos chunks (mesmo após 400).
   useEffect(() => {
     if (outputRef.current) {
       outputRef.current.scrollTop = outputRef.current.scrollHeight;
     }
-  }, [chunkCount]);
+  }, [lastSeq]);
 
   const generatedNpxCommand = buildNpxSkillsAddCommand(sourceInput);
   const isRunning = snapshot.status === 'running';
@@ -137,7 +164,7 @@ export function SkillsTerminalPanel({
         setErrorMessage(res.error.message);
         return;
       }
-      setSnapshot(res.data);
+      setSnapshot((prev) => mergeMonotonicSnapshot(prev, res.data));
     } catch {
       setErrorMessage('Erro inesperado ao iniciar comando no terminal.');
     } finally {
@@ -176,7 +203,7 @@ export function SkillsTerminalPanel({
         sessionId: snapshot.sessionId,
       });
       if (res.ok) {
-        setSnapshot(res.data);
+        setSnapshot((prev) => mergeMonotonicSnapshot(prev, res.data));
       }
     } catch {
       setErrorMessage('Erro ao cancelar comando.');

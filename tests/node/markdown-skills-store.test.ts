@@ -69,6 +69,8 @@ describe('validateSkillRelativePath', () => {
       'a:b/c/SKILL.md',
       'a/b/c/d/SKILL.md',
       'bad\u0007/a/SKILL.md',
+      'frontend/.git/SKILL.md',
+      '.git/a/SKILL.md',
     ]) {
       expect(validateSkillRelativePath(bad), bad).toBe(null);
     }
@@ -148,6 +150,19 @@ describe('MarkdownSkillsStore', () => {
     expect(existsSync(join(repoDir, '.agents', 'skills', 'frontend'))).toBe(
       true,
     );
+    // Exclusão com arquivo auxiliar preserva a pasta.
+    const keepDir = join(repoDir, '.agents', 'skills', 'workflow', 'keep-me');
+    mkdirSync(keepDir, { recursive: true });
+    writeFileSync(join(keepDir, 'SKILL.md'), '# Keep\n');
+    writeFileSync(join(keepDir, 'asset.txt'), 'keep');
+    store.deleteSkill('project', project, 'workflow/keep-me/SKILL.md');
+    expect(existsSync(join(keepDir, 'SKILL.md'))).toBe(false);
+    expect(existsSync(join(keepDir, 'asset.txt'))).toBe(true);
+
+    // writeSkill em arquivo inexistente -> FILE_NOT_FOUND.
+    expect(() =>
+      store.writeSkill('project', project, 'frontend/nope/SKILL.md', '# X'),
+    ).toThrow(SkillStoreError);
   });
 
   it('suporta copy e move entre escopos, recusando move quando ha arquivos auxiliares', () => {
@@ -249,6 +264,18 @@ describe('MarkdownSkillsStore', () => {
     );
     const imported = store.importSkillFromPath(srcFile, 'project', project);
     expect(imported.relativePath).toBe('security/imported-guide/SKILL.md');
+
+    // Importação de SKILL.MD (extensão maiúscula) deriva slug da pasta pai.
+    const upperDir = join(externalDir, 'UpperCase-Folder');
+    mkdirSync(upperDir, { recursive: true });
+    const upperFile = join(upperDir, 'SKILL.MD');
+    writeFileSync(upperFile, 'Sem titulo.\n');
+    const upperImported = store.importSkillFromPath(
+      upperFile,
+      'project',
+      project,
+    );
+    expect(upperImported.slug).toBe('uppercase-folder');
 
     const destFile = join(externalDir, 'exported.md');
     store.exportSkillToPath(

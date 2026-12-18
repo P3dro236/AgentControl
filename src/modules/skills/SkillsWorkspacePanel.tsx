@@ -102,11 +102,15 @@ export function SkillsWorkspacePanel({ project }: SkillsWorkspacePanelProps) {
     [],
   );
 
+  const effectiveActivePath = tabs.some((t) => t.relativePath === activePath)
+    ? activePath
+    : (tabs[tabs.length - 1]?.relativePath ?? null);
+
   useEffect(() => {
     if (activeContextKeyRef.current === contextKey) {
-      syncCache(contextKey, tabs, activePath);
+      syncCache(contextKey, tabs, effectiveActivePath);
     }
-  }, [contextKey, tabs, activePath, syncCache]);
+  }, [contextKey, tabs, effectiveActivePath, syncCache]);
 
   const loadLibrary = useCallback(
     async (targetScope: SkillScope, targetProject: ProjectRecord | null) => {
@@ -169,6 +173,7 @@ export function SkillsWorkspacePanel({ project }: SkillsWorkspacePanelProps) {
     };
     setTabs(restored.tabs);
     setActivePath(restored.activePath);
+    setReport(null);
     setPendingOps(0);
     setSaving(false);
     setErrorMessage(null);
@@ -202,8 +207,10 @@ export function SkillsWorkspacePanel({ project }: SkillsWorkspacePanelProps) {
   );
 
   const activeSkill = useMemo(
-    () => report?.skills.find((s) => s.relativePath === activePath) ?? null,
-    [report, activePath],
+    () =>
+      report?.skills.find((s) => s.relativePath === effectiveActivePath) ??
+      null,
+    [report, effectiveActivePath],
   );
 
   const handleOpenSkill = async (relativePath: string) => {
@@ -460,7 +467,7 @@ export function SkillsWorkspacePanel({ project }: SkillsWorkspacePanelProps) {
       setActiveAction(null);
       setDupSlug('');
       setTabs((prev) => [
-        ...prev,
+        ...prev.filter((t) => t.relativePath !== doc.relativePath),
         {
           relativePath: doc.relativePath,
           absolutePath: doc.absolutePath,
@@ -747,13 +754,8 @@ export function SkillsWorkspacePanel({ project }: SkillsWorkspacePanelProps) {
   };
 
   const handleCloseTab = (relativePath: string) => {
-    const remaining = tabs.filter((t) => t.relativePath !== relativePath);
-    setTabs(remaining);
-    setActivePath((current) =>
-      current === relativePath
-        ? (remaining[remaining.length - 1]?.relativePath ?? null)
-        : current,
-    );
+    setTabs((prev) => prev.filter((t) => t.relativePath !== relativePath));
+    setActivePath((current) => (current === relativePath ? null : current));
   };
 
   const handleCopyRaw = async (relativePath: string) => {
@@ -961,7 +963,7 @@ export function SkillsWorkspacePanel({ project }: SkillsWorkspacePanelProps) {
                         <button
                           type="button"
                           className={
-                            activePath === skill.relativePath
+                            effectiveActivePath === skill.relativePath
                               ? 'tree-file-btn tree-file-btn--active'
                               : 'tree-file-btn'
                           }
@@ -1175,7 +1177,7 @@ export function SkillsWorkspacePanel({ project }: SkillsWorkspacePanelProps) {
         <div className="skills-editor-slot">
           <MarkdownEditorPane
             tabs={tabs}
-            activePath={activePath}
+            activePath={effectiveActivePath}
             saving={saving}
             feedback={feedback}
             editorAriaLabel="Editor de skill Markdown"

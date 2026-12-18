@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { KeyIcon } from '../../shared/components/Icons';
 import type {
   CredentialReference,
@@ -18,31 +18,46 @@ export function CredentialsSection({ open }: CredentialsSectionProps) {
   const [saving, setSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const reqIdRef = useRef(0);
 
   const loadCredentials = useCallback(async () => {
     const bridge = window.agentControl;
     if (!bridge) {
       return;
     }
+    const reqId = reqIdRef.current + 1;
+    reqIdRef.current = reqId;
     try {
       const [statusRes, listRes] = await Promise.all([
         bridge.getCredentialsStatus(),
         bridge.listCredentials(),
       ]);
+      if (reqIdRef.current !== reqId) {
+        return;
+      }
       if (statusRes.ok) {
         setStatus(statusRes.data);
+      } else {
+        setErrorMessage(statusRes.error.message);
       }
       if (listRes.ok) {
         setRefs(listRes.data);
+      } else {
+        setErrorMessage(listRes.error.message);
       }
     } catch {
-      setErrorMessage('Falha ao consultar cofre de credenciais.');
+      if (reqIdRef.current === reqId) {
+        setErrorMessage('Falha ao consultar cofre de credenciais.');
+      }
     }
   }, []);
 
   useEffect(() => {
     if (open) {
       void loadCredentials();
+    } else {
+      reqIdRef.current += 1;
+      setSecretInput('');
     }
   }, [open, loadCredentials]);
 

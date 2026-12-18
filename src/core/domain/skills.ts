@@ -334,3 +334,31 @@ export function buildNpxSkillsAddCommand(source: string): string | null {
   }
   return `npx skills add ${trimmed}`;
 }
+
+export type SkillsTerminalStatus =
+  'idle' | 'running' | 'completed' | 'failed' | 'canceled';
+
+export interface SkillsTerminalChunk {
+  readonly seq: number;
+  readonly stream: 'stdout' | 'stderr' | 'system';
+  readonly text: string;
+  readonly timestamp: string;
+}
+
+export interface SkillsTerminalSessionSnapshot {
+  readonly sessionId: string | null;
+  readonly status: SkillsTerminalStatus;
+  readonly scope?: SkillScope;
+  readonly projectId?: string;
+  readonly command: string;
+  readonly cwd: string;
+  readonly startedAt?: string;
+  readonly finishedAt?: string;
+  readonly exitCode?: number | null;
+  readonly chunks: readonly SkillsTerminalChunk[];
+  readonly truncated: boolean;
+}
+
+export interface SkillsTerminalStreamEvent {
+  readonly snapshot: SkillsTerminalSessionSnapshot;
+}

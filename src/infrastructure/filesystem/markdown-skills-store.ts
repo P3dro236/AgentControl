@@ -235,6 +235,7 @@ export function validateSkillRelativePath(raw: string): string | null {
       segment.length === 0 ||
       segment === '.' ||
       segment === '..' ||
+      segment.toLowerCase() === '.git' ||
       segment.startsWith('-') ||
       segment.endsWith(' ') ||
       segment.endsWith('.') ||
@@ -443,7 +444,7 @@ export class MarkdownSkillsStore {
       entries.sort((a, b) => a.name.localeCompare(b.name));
 
       for (const entry of entries) {
-        if (entry.isSymbolicLink()) {
+        if (entry.isSymbolicLink() || entry.name.toLowerCase() === '.git') {
           continue;
         }
         const entryAbs = join(dirAbs, entry.name);
@@ -805,10 +806,23 @@ export class MarkdownSkillsStore {
       );
     }
 
-    const fd = openNoFollow(
-      realFile,
-      fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_TRUNC,
-    );
+    // No Windows, libuv retorna EINVAL para O_WRONLY | O_TRUNC sem O_CREAT; existência foi validada acima.
+    const writeFlags =
+      process.platform === 'win32'
+        ? fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_TRUNC
+        : fsConstants.O_WRONLY | fsConstants.O_TRUNC;
+    let fd: number;
+    try {
+      fd = openNoFollow(realFile, writeFlags);
+    } catch (error) {
+      if (isNodeError(error) && error.code === 'ENOENT') {
+        throw new SkillStoreError(
+          'FILE_NOT_FOUND',
+          `Skill "${cleanRel}" não encontrada para atualização.`,
+        );
+      }
+      throw error;
+    }
     let stats: Stats;
     try {
       writeFileSync(fd, content, 'utf8');
@@ -996,7 +1010,7 @@ export class MarkdownSkillsStore {
       MAX_SKILL_MARKDOWN_BYTES,
     );
 
-    const fileBase = basename(resolvedSource, '.md');
+    const fileBase = basename(resolvedSource).replace(/\.md$/i, '');
     const fallbackSlugSource =
       fileBase.toLowerCase() === 'skill'
         ? basename(dirname(resolvedSource))
@@ -1043,7 +1057,23 @@ export class MarkdownSkillsStore {
         'O arquivo de destino deve ter extensão .md.',
       );
     }
-    const existing = assertNoSymlinkIfExists(resolvedDest);
+    const parentDir = dirname(resolvedDest);
+    const parentStats = assertNoSymlinkIfExists(parentDir);
+    if (!parentStats?.isDirectory()) {
+      throw new SkillStoreError(
+        'PATH_NOT_DIRECTORY',
+        'Diretório de destino para exportação inválido.',
+      );
+    }
+    const realParent = realpathSync.native(parentDir);
+    if (containsGitSegment(realParent)) {
+      throw new SkillStoreError(
+        'INVALID_PATH',
+        'Não é permitido exportar diretamente para dentro de .git.',
+      );
+    }
+    const targetFile = join(realParent, basename(resolvedDest));
+    const existing = assertNoSymlinkIfExists(targetFile);
     if (existing && !existing.isFile()) {
       throw new SkillStoreError(
         'NOT_A_FILE',
@@ -1051,7 +1081,7 @@ export class MarkdownSkillsStore {
       );
     }
     const fd = openNoFollow(
-      resolvedDest,
+      targetFile,
       fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_TRUNC,
     );
     try {
@@ -1059,6 +1089,6 @@ export class MarkdownSkillsStore {
     } finally {
       closeSync(fd);
     }
-    return realpathSync.native(resolvedDest);
+    return realpathSync.native(targetFile);
   }
 }
