@@ -115,14 +115,16 @@ export function MonitoringStage({ statusState }: MonitoringStageProps) {
                 <span className="module-name">{mod.name}</span>
                 <span
                   className={
-                    mod.status === 'active-foundation'
-                      ? 'module-badge module-badge--active tabular'
-                      : 'module-badge tabular'
+                    mod.status === 'planned'
+                      ? 'module-badge tabular'
+                      : 'module-badge module-badge--active tabular'
                   }
                 >
                   {mod.status === 'active-foundation'
                     ? 'Ativo · F0'
-                    : `Fase ${mod.roadmapPhase}`}
+                    : mod.status === 'active'
+                      ? `Ativo · F${mod.roadmapPhase}`
+                      : `Fase ${mod.roadmapPhase}`}
                 </span>
               </li>
             ))}

@@ -1,4 +1,4 @@
-export type ModuleStatus = 'active-foundation' | 'planned';
+export type ModuleStatus = 'active-foundation' | 'active' | 'planned';
 
 export type ArchitectureModuleId =
   | 'projects'
@@ -35,28 +35,28 @@ export const ARCHITECTURE_MODULES: readonly ArchitectureModuleDescriptor[] = [
     name: 'Projects',
     responsibility: 'Registro, descoberta e configuracao por projeto.',
     roadmapPhase: 1,
-    status: 'planned',
+    status: 'active',
   },
   {
     id: 'ingestion',
     name: 'Ingestion',
     responsibility: 'Leitura incremental de fontes locais com cursor.',
     roadmapPhase: 1,
-    status: 'planned',
+    status: 'active',
   },
   {
     id: 'event-core',
     name: 'Event Core',
     responsibility: 'Validacao runtime, correlacao, deduplicacao e roteamento.',
     roadmapPhase: 1,
-    status: 'planned',
+    status: 'active',
   },
   {
     id: 'file-observer',
     name: 'File Observer',
     responsibility: 'Observacao de mudancas no sistema de arquivos.',
     roadmapPhase: 1,
-    status: 'planned',
+    status: 'active',
   },
   {
     id: 'integration-manager',

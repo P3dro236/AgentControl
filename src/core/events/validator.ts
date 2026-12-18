@@ -1,0 +1,523 @@
+import {
+  ACTOR_KINDS,
+  type ActorKind,
+  CANONICAL_EVENT_TYPES,
+  type CanonicalEvent,
+  EVENT_FIDELITIES,
+  type EventActor,
+  type EventFidelity,
+  type EventSource,
+  HARNESS_SOURCES,
+  type HarnessSourceId,
+} from './canonical-event';
+
+export interface ValidationIssue {
+  readonly path: string;
+  readonly code: string;
+  readonly message: string;
+}
+
+export type ValidationResult<T> =
+  | { readonly ok: true; readonly value: T }
+  | { readonly ok: false; readonly issues: readonly ValidationIssue[] };
+
+export interface ValidatedEventDraft {
+  readonly explicitId?: string;
+  readonly nativeId?: string;
+  readonly schemaVersion: 1;
+  readonly source: EventSource;
+  readonly projectId: string;
+  readonly sessionId?: string;
+  readonly occurredAt: string;
+  readonly receivedAt: string;
+  readonly sequence?: number;
+  readonly correlationId?: string;
+  readonly causationId?: string;
+  readonly actor?: EventActor;
+  readonly type: string;
+  readonly data: Record<string, unknown>;
+  readonly fidelity: EventFidelity;
+}
+
+const HARNESS_SET = new Set<string>(HARNESS_SOURCES);
+const FIDELITY_SET = new Set<string>(EVENT_FIDELITIES);
+const ACTOR_KIND_SET = new Set<string>(ACTOR_KINDS);
+const FILE_CHANGE_KINDS = new Set([
+  'created',
+  'modified',
+  'deleted',
+  'renamed',
+]);
+const FILE_CHANGE_SOURCES = new Set(['harness', 'filesystem']);
+const TOOL_STATUSES = new Set(['running', 'succeeded', 'failed', 'unknown']);
+const MESSAGE_DIRECTIONS = new Set(['outbound', 'inbound']);
+const MESSAGE_VISIBILITIES = new Set([
+  'full',
+  'summary',
+  'metadata-only',
+  'redacted',
+]);
+const MESSAGE_FORMATS = new Set(['text', 'markdown', 'structured', 'unknown']);
+
+const ISO_TIMESTAMP_REGEX =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+function readOptionalString(
+  obj: Record<string, unknown>,
+  key: string,
+  path: string,
+  issues: ValidationIssue[],
+): string | undefined {
+  const raw = obj[key];
+  if (raw === undefined) {
+    return undefined;
+  }
+  if (!isNonEmptyString(raw)) {
+    issues.push({
+      path,
+      code: 'INVALID_STRING',
+      message: `Campo ${path} deve ser string não vazia quando informado.`,
+    });
+    return undefined;
+  }
+  return raw;
+}
+
+function isValidIsoTimestamp(value: unknown): value is string {
+  if (typeof value !== 'string' || !ISO_TIMESTAMP_REGEX.test(value)) {
+    return false;
+  }
+  return !Number.isNaN(Date.parse(value));
+}
+
+function validateSource(
+  raw: unknown,
+  issues: ValidationIssue[],
+): EventSource | undefined {
+  if (!isPlainObject(raw)) {
+    issues.push({
+      path: 'source',
+      code: 'INVALID_OBJECT',
+      message: 'Campo source deve ser um objeto.',
+    });
+    return undefined;
+  }
+
+  const harness = raw.harness;
+  if (typeof harness !== 'string' || !HARNESS_SET.has(harness)) {
+    issues.push({
+      path: 'source.harness',
+      code: 'INVALID_ENUM',
+      message: 'Campo source.harness possui valor não suportado.',
+    });
+  }
+
+  const adapterVersion = raw.adapterVersion;
+  if (!isNonEmptyString(adapterVersion)) {
+    issues.push({
+      path: 'source.adapterVersion',
+      code: 'REQUIRED_STRING',
+      message: 'Campo source.adapterVersion é obrigatório.',
+    });
+  }
+
+  const originalEventType = readOptionalString(
+    raw,
+    'originalEventType',
+    'source.originalEventType',
+    issues,
+  );
+  const sourcePath = readOptionalString(
+    raw,
+    'sourcePath',
+    'source.sourcePath',
+    issues,
+  );
+
+  if (
+    typeof harness === 'string' &&
+    HARNESS_SET.has(harness) &&
+    isNonEmptyString(adapterVersion)
+  ) {
+    return {
+      harness: harness as HarnessSourceId,
+      adapterVersion,
+      ...(originalEventType !== undefined ? { originalEventType } : {}),
+      ...(sourcePath !== undefined ? { sourcePath } : {}),
+    };
+  }
+
+  return undefined;
+}
+
+function validateActor(
+  raw: unknown,
+  issues: ValidationIssue[],
+): EventActor | undefined {
+  if (raw === undefined) {
+    return undefined;
+  }
+  if (!isPlainObject(raw)) {
+    issues.push({
+      path: 'actor',
+      code: 'INVALID_OBJECT',
+      message: 'Campo actor deve ser um objeto quando informado.',
+    });
+    return undefined;
+  }
+
+  const kind = raw.kind;
+  if (typeof kind !== 'string' || !ACTOR_KIND_SET.has(kind)) {
+    issues.push({
+      path: 'actor.kind',
+      code: 'INVALID_ENUM',
+      message: 'Campo actor.kind possui valor inválido.',
+    });
+    return undefined;
+  }
+
+  const id = readOptionalString(raw, 'id', 'actor.id', issues);
+  const label = readOptionalString(raw, 'label', 'actor.label', issues);
+
+  return {
+    kind: kind as ActorKind,
+    ...(id !== undefined ? { id } : {}),
+    ...(label !== undefined ? { label } : {}),
+  };
+}
+
+function validateFilePayload(
+  data: Record<string, unknown>,
+  issues: ValidationIssue[],
+): void {
+  if (!isNonEmptyString(data.path)) {
+    issues.push({
+      path: 'data.path',
+      code: 'REQUIRED_STRING',
+      message: 'Eventos de arquivo exigem data.path não vazio.',
+    });
+  }
+  if (typeof data.change !== 'string' || !FILE_CHANGE_KINDS.has(data.change)) {
+    issues.push({
+      path: 'data.change',
+      code: 'INVALID_ENUM',
+      message: 'Campo data.change inválido para evento de arquivo.',
+    });
+  }
+  if (
+    typeof data.source !== 'string' ||
+    !FILE_CHANGE_SOURCES.has(data.source)
+  ) {
+    issues.push({
+      path: 'data.source',
+      code: 'INVALID_ENUM',
+      message: 'Campo data.source deve ser harness ou filesystem.',
+    });
+  }
+  readOptionalString(data, 'previousPath', 'data.previousPath', issues);
+  readOptionalString(data, 'beforeHash', 'data.beforeHash', issues);
+  readOptionalString(data, 'afterHash', 'data.afterHash', issues);
+}
+
+function validateToolPayload(
+  data: Record<string, unknown>,
+  issues: ValidationIssue[],
+): void {
+  if (!isNonEmptyString(data.toolName)) {
+    issues.push({
+      path: 'data.toolName',
+      code: 'REQUIRED_STRING',
+      message: 'Eventos de ferramenta exigem data.toolName não vazio.',
+    });
+  }
+  if (typeof data.status !== 'string' || !TOOL_STATUSES.has(data.status)) {
+    issues.push({
+      path: 'data.status',
+      code: 'INVALID_ENUM',
+      message: 'Campo data.status inválido para evento de ferramenta.',
+    });
+  }
+  readOptionalString(data, 'invocationId', 'data.invocationId', issues);
+  if (data.startedAt !== undefined && !isValidIsoTimestamp(data.startedAt)) {
+    issues.push({
+      path: 'data.startedAt',
+      code: 'INVALID_TIMESTAMP',
+      message: 'Campo data.startedAt deve ser ISO-8601 válido.',
+    });
+  }
+  if (
+    data.completedAt !== undefined &&
+    !isValidIsoTimestamp(data.completedAt)
+  ) {
+    issues.push({
+      path: 'data.completedAt',
+      code: 'INVALID_TIMESTAMP',
+      message: 'Campo data.completedAt deve ser ISO-8601 válido.',
+    });
+  }
+}
+
+function validateMessagePayload(
+  data: Record<string, unknown>,
+  issues: ValidationIssue[],
+): void {
+  if (
+    typeof data.direction !== 'string' ||
+    !MESSAGE_DIRECTIONS.has(data.direction)
+  ) {
+    issues.push({
+      path: 'data.direction',
+      code: 'INVALID_ENUM',
+      message: 'Campo data.direction deve ser outbound ou inbound.',
+    });
+  }
+  if (
+    typeof data.visibility !== 'string' ||
+    !MESSAGE_VISIBILITIES.has(data.visibility)
+  ) {
+    issues.push({
+      path: 'data.visibility',
+      code: 'INVALID_ENUM',
+      message: 'Campo data.visibility inválido para mensagem.',
+    });
+  }
+  if (
+    data.contentFormat !== undefined &&
+    (typeof data.contentFormat !== 'string' ||
+      !MESSAGE_FORMATS.has(data.contentFormat))
+  ) {
+    issues.push({
+      path: 'data.contentFormat',
+      code: 'INVALID_ENUM',
+      message: 'Campo data.contentFormat inválido.',
+    });
+  }
+  if (data.content !== undefined && typeof data.content !== 'string') {
+    issues.push({
+      path: 'data.content',
+      code: 'INVALID_STRING',
+      message: 'Campo data.content deve ser string.',
+    });
+  }
+  if (data.summary !== undefined && typeof data.summary !== 'string') {
+    issues.push({
+      path: 'data.summary',
+      code: 'INVALID_STRING',
+      message: 'Campo data.summary deve ser string.',
+    });
+  }
+  readOptionalString(data, 'messageId', 'data.messageId', issues);
+  readOptionalString(data, 'fromAgentId', 'data.fromAgentId', issues);
+  readOptionalString(data, 'toAgentId', 'data.toAgentId', issues);
+}
+
+const KNOWN_PAYLOAD_VALIDATORS = new Map<
+  string,
+  (data: Record<string, unknown>, issues: ValidationIssue[]) => void
+>([
+  [CANONICAL_EVENT_TYPES.FILE_CREATED, validateFilePayload],
+  [CANONICAL_EVENT_TYPES.FILE_MODIFIED, validateFilePayload],
+  [CANONICAL_EVENT_TYPES.FILE_DELETED, validateFilePayload],
+  [CANONICAL_EVENT_TYPES.FILE_RENAMED, validateFilePayload],
+  [CANONICAL_EVENT_TYPES.TOOL_STARTED, validateToolPayload],
+  [CANONICAL_EVENT_TYPES.TOOL_COMPLETED, validateToolPayload],
+  [CANONICAL_EVENT_TYPES.TOOL_FAILED, validateToolPayload],
+  [CANONICAL_EVENT_TYPES.AGENT_MESSAGE_SENT, validateMessagePayload],
+  [CANONICAL_EVENT_TYPES.AGENT_MESSAGE_RECEIVED, validateMessagePayload],
+]);
+
+export function validateIngestEventInput(
+  raw: unknown,
+  defaultReceivedAt?: string,
+): ValidationResult<ValidatedEventDraft> {
+  if (!isPlainObject(raw)) {
+    return {
+      ok: false,
+      issues: [
+        {
+          path: '$',
+          code: 'INVALID_OBJECT',
+          message: 'Evento deve ser um objeto JSON.',
+        },
+      ],
+    };
+  }
+
+  const issues: ValidationIssue[] = [];
+
+  if (raw.schemaVersion !== undefined && raw.schemaVersion !== 1) {
+    issues.push({
+      path: 'schemaVersion',
+      code: 'UNSUPPORTED_SCHEMA_VERSION',
+      message: `Versão de schema não suportada: ${String(raw.schemaVersion)}.`,
+    });
+  }
+
+  const explicitId = readOptionalString(raw, 'id', 'id', issues);
+  const nativeId = readOptionalString(raw, 'nativeId', 'nativeId', issues);
+  const source = validateSource(raw.source, issues);
+
+  const projectId = raw.projectId;
+  if (!isNonEmptyString(projectId)) {
+    issues.push({
+      path: 'projectId',
+      code: 'REQUIRED_STRING',
+      message: 'Campo projectId é obrigatório.',
+    });
+  }
+
+  const sessionId = readOptionalString(raw, 'sessionId', 'sessionId', issues);
+
+  const occurredAt = raw.occurredAt;
+  if (!isValidIsoTimestamp(occurredAt)) {
+    issues.push({
+      path: 'occurredAt',
+      code: 'INVALID_TIMESTAMP',
+      message: 'Campo occurredAt deve ser um timestamp ISO-8601 válido.',
+    });
+  }
+
+  const receivedAtRaw = raw.receivedAt ?? defaultReceivedAt;
+  if (!isValidIsoTimestamp(receivedAtRaw)) {
+    issues.push({
+      path: 'receivedAt',
+      code: 'INVALID_TIMESTAMP',
+      message: 'Campo receivedAt deve ser um timestamp ISO-8601 válido.',
+    });
+  }
+
+  let sequence: number | undefined;
+  if (raw.sequence !== undefined) {
+    if (
+      typeof raw.sequence !== 'number' ||
+      !Number.isInteger(raw.sequence) ||
+      raw.sequence < 0
+    ) {
+      issues.push({
+        path: 'sequence',
+        code: 'INVALID_INTEGER',
+        message: 'Campo sequence deve ser um inteiro maior ou igual a zero.',
+      });
+    } else {
+      sequence = raw.sequence;
+    }
+  }
+
+  const correlationId = readOptionalString(
+    raw,
+    'correlationId',
+    'correlationId',
+    issues,
+  );
+  const causationId = readOptionalString(
+    raw,
+    'causationId',
+    'causationId',
+    issues,
+  );
+  const actor = validateActor(raw.actor, issues);
+
+  const type = raw.type;
+  if (!isNonEmptyString(type)) {
+    issues.push({
+      path: 'type',
+      code: 'REQUIRED_STRING',
+      message: 'Campo type é obrigatório.',
+    });
+  }
+
+  const data = raw.data;
+  if (!isPlainObject(data)) {
+    issues.push({
+      path: 'data',
+      code: 'INVALID_OBJECT',
+      message: 'Campo data deve ser um objeto.',
+    });
+  } else if (isNonEmptyString(type)) {
+    const payloadValidator = KNOWN_PAYLOAD_VALIDATORS.get(type);
+    payloadValidator?.(data, issues);
+  }
+
+  const fidelity = raw.fidelity;
+  if (typeof fidelity !== 'string' || !FIDELITY_SET.has(fidelity)) {
+    issues.push({
+      path: 'fidelity',
+      code: 'INVALID_ENUM',
+      message: 'Campo fidelity deve ser native, derived ou inferred.',
+    });
+  }
+
+  if (
+    issues.length > 0 ||
+    !source ||
+    !isNonEmptyString(projectId) ||
+    !isValidIsoTimestamp(occurredAt) ||
+    !isValidIsoTimestamp(receivedAtRaw) ||
+    !isNonEmptyString(type) ||
+    !isPlainObject(data) ||
+    typeof fidelity !== 'string' ||
+    !FIDELITY_SET.has(fidelity)
+  ) {
+    return { ok: false, issues };
+  }
+
+  return {
+    ok: true,
+    value: {
+      ...(explicitId !== undefined ? { explicitId } : {}),
+      ...(nativeId !== undefined ? { nativeId } : {}),
+      schemaVersion: 1,
+      source,
+      projectId,
+      ...(sessionId !== undefined ? { sessionId } : {}),
+      occurredAt,
+      receivedAt: receivedAtRaw,
+      ...(sequence !== undefined ? { sequence } : {}),
+      ...(correlationId !== undefined ? { correlationId } : {}),
+      ...(causationId !== undefined ? { causationId } : {}),
+      ...(actor !== undefined ? { actor } : {}),
+      type,
+      data: { ...data },
+      fidelity: fidelity as EventFidelity,
+    },
+  };
+}
+
+export function validateCanonicalEvent(
+  raw: unknown,
+): ValidationResult<CanonicalEvent> {
+  const result = validateIngestEventInput(raw);
+  if (!result.ok) {
+    return result;
+  }
+
+  const { explicitId, nativeId: _nativeId, ...rest } = result.value;
+  if (!explicitId) {
+    return {
+      ok: false,
+      issues: [
+        {
+          path: 'id',
+          code: 'REQUIRED_STRING',
+          message: 'Campo id é obrigatório em CanonicalEvent.',
+        },
+      ],
+    };
+  }
+
+  return {
+    ok: true,
+    value: {
+      id: explicitId,
+      ...rest,
+    },
+  };
+}
