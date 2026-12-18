@@ -2,6 +2,13 @@
 
 Registro cronológico conciso de acontecimentos e marcos técnicos relevantes do projeto. **Não** transforme este arquivo em transcrição integral de conversas.
 
+## 2026-12-18 — Conclusão da Fase 0 (Fundação)
+- Commitada `.agent-control/` em `main` (`2b24d64`) e criada branch `feat/phase-0-foundation`.
+- Prova técnica local confirmou Node `v24.22.3` com `node:sqlite` nativo e ausência de Rust/`cl`; registrados `ADR-0004` (Electron + `electron-vite` + IPC seguro) e `ADR-0005` (SQLite `node:sqlite`).
+- Implementados scaffold, persistência SQLite com migrações versionadas (`0001_initial_foundation`), processo Electron isolado (`sandbox: true`, CSP em produção e dev) e shell React de monitoramento (`unslop`).
+- Code Review independente executado em 2 rodadas: Rodada 1 identificou 2 `ALTO`, 7 `MÉDIO` e 4 `BAIXO` (todos corrigidos em `141ad39`); Rodada 2 emitiu veredito `APROVADO` (`0` crítico, `0` alto, `0` médio, `1` baixo não bloqueante).
+- Validações verdes: `lint` (51 arquivos), `typecheck`, `test` (7 arquivos, 27/27), `build` e smoke test real Electron (`AGENT_CONTROL_SMOKE_OK schemaVersion=1`).
+
 ## 2026-12-18 — Inicialização da Memória Operacional
 - Lidos integralmente os 19 arquivos Markdown do repositório (`README.md` + 18 documentos em `docs/`).
 - Inspecionado estado do repositório Git: branch `main` em `6841d61` (sincronizada com `origin/main`, 20 commits iniciais apenas de documentação), sem código-fonte, dependências, scripts ou testes (`Pré-Fase 0`).

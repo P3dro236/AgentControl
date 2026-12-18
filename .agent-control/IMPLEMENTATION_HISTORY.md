@@ -17,6 +17,23 @@ Registro cronológico das entregas realizadas no projeto. Mantenha novas entrada
 
 ---
 
+## 2026-12-18 — Fase 0: Fundação (Runtime Desktop, Persistência SQLite e Scaffold Modular)
+- **Data:** 2026-12-18
+- **Alterações realizadas:** Conclusão integral da Fase 0 na branch `feat/phase-0-foundation` (após commit de `.agent-control/` em `main` @ `2b24d64`): criação de `ADR-0004` e `ADR-0005`; configuração de `.gitignore`, `package.json`, `tsconfig*.json` com isolamento entre Node e Web, `electron.vite.config.ts` (preload `.cjs` para `sandbox: true` + plugin Vite `html-csp-production`), `vitest.config.ts` e `biome.json`; implementação do núcleo `src/core` (`modules`, `project`, `system-status`, portas e `GetSystemHealthUseCase`); persistência SQLite via `node:sqlite` (`WAL`, `foreign_keys = ON`, `MigrationRunner` transacional com checksum SHA-256 normalizado `CRLF` → `LF`, `0001_initial_foundation` e `SqliteProjectRepository` parametrizado); processo principal Electron (`bootstrap`, `window`, `ipc-handlers` com validação estrita de origem `file://`, frame principal, `requestSingleInstanceLock`, CSP dev e smoke test); preload isolado; shell React inicial de monitoramento seguindo a paleta mineral e a skill `unslop`; e correção integral dos 13 achados (2 `ALTO`, 7 `MÉDIO`, 4 `BAIXO`) do Code Review independente.
+- **Arquivos afetados:** `docs/decisoes/ADR-0004..0005`, `docs/{README,arquitetura/visao-geral,dados/persistencia-local,operacao/desenvolvimento-build,produto/roadmap}.md`, `README.md`, `.gitignore`, `package.json`, `package-lock.json`, `tsconfig*.json`, `electron.vite.config.ts`, `vitest.config.ts`, `biome.json`, `src/**/*`, `tests/node/*`, `tests/ui/app-shell.test.tsx`, `.agent-control/*`.
+- **Justificativa:** Entregar a fundação compilável, testável e executável do monólito modular local exigida pela Fase 0 do roadmap, sem addons C++ ou toolchain Rust.
+- **Testes / verificações executados:** `npm run lint` (51 arquivos, 0 erros, 0 warnings), `npm run typecheck` (0 erros), `npm run test` (7 arquivos, 27/27 passando), `npm run build` (sucesso em `out/`), smoke test real do Electron (`AGENT_CONTROL_SMOKE_OK schemaVersion=1`, `SMOKE_DB_CREATED=True`, exit code `0`) e Code Review independente em 2 rodadas (`APROVADO`: `0` crítico, `0` alto, `0` médio, `1` baixo não bloqueante).
+- **Resultado:** Aprovado e concluído localmente (sem `push`; validação Linux pendente em CI/ambiente alvo).
+- **Commits:**
+  - `main`: `2b24d64` — `docs: add operational memory structure`
+  - `feat/phase-0-foundation`: `6871d81` — `docs(adr): record desktop runtime and local sqlite decisions`
+  - `feat/phase-0-foundation`: `c4f17a7` — `chore: configure electron-vite, typescript, biome, and vitest`
+  - `feat/phase-0-foundation`: `93bf026` — `feat(persistence): implement sqlite storage, transactional migrations, and core ports`
+  - `feat/phase-0-foundation`: `d5ea4b9` — `feat(app): add electron runtime shell, secure ipc bridge, and phase 0 monitoring ui`
+  - `feat/phase-0-foundation`: `141ad39` — `fix(security): harden electron ipc, csp, migrations, and layer boundaries`
+
+---
+
 ## 2026-12-18 — Inicialização da Memória Operacional (`.agent-control/`)
 - **Data:** 2026-12-18
 - **Alterações realizadas:** Auditoria integral dos 19 arquivos Markdown existentes no repositório (`README.md` + 18 arquivos em `docs/`), inspeção do estado Git (`main` @ `6841d61`, zero código-fonte) e criação da estrutura inicial de memória operacional em `.agent-control/` com 11 arquivos. Nenhuma funcionalidade de aplicativo, código-fonte, dependência ou arquivo de configuração foi criado ou alterado.

@@ -1,72 +1,51 @@
 # Estado Atual do Projeto — Agent Control
 
 **Última atualização:** 2026-12-18  
-**Fase atual do roadmap:** **Pré-Fase 0** (Especificação inicial e memória operacional concluídas; pronto para iniciar a **Fase 0 — Fundação**).
+**Fase atual do roadmap:** **Fase 0 — Fundação concluída** (pronto para iniciar a **Fase 1 — Core de eventos**).
 
-> **Separação rigorosa:** a documentação em `docs/` descreve o produto **planejado**. Atualmente **nenhuma funcionalidade de software está implementada**.
+> **Separação rigorosa:** a fundação desktop (runtime Electron, IPC isolado, persistência SQLite com migrações versionadas e shell visual de monitoramento) está implementada e validada. Funcionalidades de captura real, file watcher, fluxograma, memória automatizada, skills e IA pertencem às Fases 1–8 e **ainda não estão implementadas**.
 
 ## Inspeção Real do Repositório
 
-- **Branch atual:** `main` (sincronizada com `origin/main` em `https://github.com/P3dro236/AgentControl.git`).
-- **Último commit (HEAD):** `6841d61` — `docs: add docs/decisoes/ADR-0003-observabilidade-harness.md`.
-- **Histórico Git existente:** 20 commits iniciais (`ed320e1` até `6841d61`), todos exclusivamente de criação do repositório e documentação Markdown.
-- **Tags:** nenhuma.
-- **Estrutura de arquivos antes desta sessão (19 arquivos):**
-  - `README.md` (raiz)
-  - `docs/README.md`
-  - `docs/produto/`: `visao-e-requisitos.md`, `roadmap.md`, `pending.md`
-  - `docs/arquitetura/`: `visao-geral.md`, `modelo-de-eventos.md`, `contexto-operacional.md`
-  - `docs/integracoes/`: `adaptadores.md`, `antigravity.md`
-  - `docs/dados/`: `persistencia-local.md`
-  - `docs/seguranca/`: `privacidade.md`
-  - `docs/interface/`: `experiencia-e-visualizacao.md`, `skills-e-editor.md`
-  - `docs/operacao/`: `desenvolvimento-build.md`
-  - `docs/testes/`: `estrategia.md`
-  - `docs/decisoes/`: `ADR-0001-arquitetura-inicial.md`, `ADR-0002-memoria-markdown.md`, `ADR-0003-observabilidade-harness.md`
-- **Código-fonte (`src/`):** inexistente (`0` arquivos).
-- **Dependências e configurações (`package.json`, `tsconfig.json`, `.gitignore`, `LICENSE`, etc.):** inexistentes (`0` arquivos).
-- **Scripts disponíveis:** nenhum (`package.json` ainda não existe).
-- **Testes automatizados:** nenhum (`0` arquivos).
+- **Branch atual de trabalho:** `feat/phase-0-foundation` (derivada de `main` @ `2b24d64`; nenhum `push` automático realizado).
+- **Stack confirmada e instalada:** Electron `^45.8.2`, `electron-vite` `^6.0.0`, Vite `^8.4.4`, React `^19.3.1`, TypeScript `^5.9.3`, Biome `^2.6.11`, Vitest `^5.1.2`, SQLite nativo via `node:sqlite`.
+- **Estrutura implementada (`src/`):**
+  - `src/main/`: bootstrap do runtime, janela Electron com isolamento (`contextIsolation`, `sandbox`, `nodeIntegration: false`, `webSecurity`, bloqueio de popups e `will-navigate`), CSP dev via `onHeadersReceived`, `requestSingleInstanceLock()` e handlers IPC com validação estrita de origem `file://` e frame principal (`senderFrame.parent === null`).
+  - `src/preload/`: ponte mínima CommonJS (`out/preload/index.cjs`) expondo apenas `window.agentControl.getSystemStatus()`.
+  - `src/app/`: entrada React (`index.html`, `main.tsx`, `App.tsx`) e estilos base da paleta mineral (`tokens.css`, `app.css`) com CSP de produção injetada via plugin Vite `html-csp-production` (`<meta http-equiv="Content-Security-Policy">`).
+  - `src/modules/`: `monitoring/MonitoringStage.tsx`, `projects/ProjectsRail.tsx`, `settings/RightDrawer.tsx` e descritores honestos (`planned`) para `history`, `skills`, `context`, `graph`, `files`.
+  - `src/core/`: domínio (`modules.ts`, `project.ts`, `system-status.ts`), portas (`persistence-port.ts`, `adapter-port.ts`) e caso de uso `GetSystemHealthUseCase` isolados de runtime e IPC.
+  - `src/infrastructure/persistence/`: `SqliteDatabase` (`node:sqlite`, `WAL`, `foreign_keys = ON`, `BEGIN IMMEDIATE`), `MigrationRunner` transacional com checksum SHA-256 normalizado (`CRLF` → `LF`), `0001_initial_foundation` (`projects`, `app_preferences`) e `SqliteProjectRepository` parametrizado.
+  - `src/infrastructure/{filesystem,process,credentials}/` e `src/adapters/`: descritores tipados com capacidades marcadas como `unavailable` até suas fases.
+  - `src/shared/`: `ipc/{channels,contracts}.ts`, `components/Icons.tsx` (SVGs monocromáticos `1.5px`) e `types/window.d.ts`.
+- **Scripts reais disponíveis (`package.json`):** `dev`, `build`, `preview`, `typecheck`, `lint`, `format`, `test`.
+- **Testes automatizados (`tests/`):** 7 arquivos, **27 testes** passando (persistência/migrações, saúde do sistema, fronteiras arquiteturais, segurança IPC, segurança `BrowserWindow`, preload e UI shell React).
+- **Smoke test Electron:** `AGENT_CONTROL_SMOKE_OK schemaVersion=1`, `SMOKE_DB_CREATED=True`, exit code `0` (validado em Windows; Linux pendente de validação em CI/ambiente alvo).
 
 ## O que Já Está Concluído
 
-- Especificação inicial completa de produto, roadmap (Fases 0 a 8), pendências, arquitetura conceitual, modelo de eventos conceitual, estratégia de adaptadores/Antigravity, persistência, privacidade, diretrizes base de UI/skills, estratégia de testes e ADRs 0001–0003.
-- Estrutura de memória operacional inicializada em `.agent-control/` (11 arquivos), mantida intencionalmente sem commit nesta sessão inicial (ver [DECISIONS.md](DECISIONS.md) — `DEC-008`).
+- Especificação inicial e ADRs 0001–0005 (`ADR-0004` runtime desktop/IPC e `ADR-0005` SQLite `node:sqlite`).
+- Memória operacional em `.agent-control/` (11 arquivos).
+- **Fase 0 — Fundação** completa e aprovada em Code Review independente (`APROVADO`: `0` crítico, `0` alto, `0` médio, `1` baixo não bloqueante).
 
 ## O que Ainda NÃO Foi Implementado
 
-100% das entregas de software previstas em [docs/produto/roadmap.md](../docs/produto/roadmap.md):
+- **Fase 1 — Core de eventos** *(próxima)*: contrato canônico runtime, ingestão incremental, deduplicação, registro de projetos/sessões e file watcher.
+- **Fase 2 — Antigravity**, **Fase 3 — Fluxograma**, **Fase 4 — Memória**, **Fase 5 — Skills**, **Fase 6 — IA**, **Fase 7 — Histórico e métricas**, **Fase 8 — Expansão**.
 
-- Fase 0 — Fundação (scaffold, runtime desktop, IPC, persistência/migrações, lint/typecheck/test/build).
-- Fase 1 — Core de eventos (contrato, validação runtime, ingestão incremental, deduplicação, file watcher).
-- Fase 2 — Integração Antigravity (investigação real, configuração assistida, perfis, fixtures anonimizadas, E2E).
-- Fase 3 — Fluxograma (grafo, mensagens direcionais, ferramentas, painel lateral, layouts, diffs).
-- Fase 4 — Memória (estrutura local/central, onboarding, editor visual/Raw, validação de consistência).
-- Fase 5 — Skills (biblioteca, editor estilo VS Code, CRUD, terminal real, conflitos, credential store).
-- Fase 6 — IA (provedores/modelos, questionário adaptativo 3–10 perguntas, geração/edição com transparência).
-- Fase 7 — Histórico e métricas (duração, falhas, comparação, relatórios, pesquisa/filtros, volume).
-- Fase 8 — Expansão (Claude Code, Codex, polimento visual, acessibilidade, releases/instaladores).
+## Pendências e Lacunas Documentais Abertas
 
-## Contradições, Tensões e Lacunas Identificadas
-
-Registradas diretamente da leitura dos documentos existentes, sem escolha arbitrária:
-
-1. **Diffs de arquivos vs. ausência de cópias de conteúdo:** [README.md](../README.md) e [docs/produto/visao-e-requisitos.md](../docs/produto/visao-e-requisitos.md) preveem inspeção de diffs, enquanto [docs/dados/persistencia-local.md](../docs/dados/persistencia-local.md) orienta armazenar apenas metadados/hashes (*"evitar cópias indiscriminadas"*) e exige versões anterior e atual confiáveis. Falta definir a fonte das versões para diff (Git local, payload do harness ou cache seletivo).
-2. **Captura com UI fechada vs. monólito sem serviço independente:** [docs/produto/visao-e-requisitos.md](../docs/produto/visao-e-requisitos.md) prevê captura contínua com a UI fechada conforme mecanismo local instalado, enquanto [docs/arquitetura/visao-geral.md](../docs/arquitetura/visao-geral.md) e [docs/integracoes/antigravity.md](../docs/integracoes/antigravity.md) condicionam isso a um mecanismo local confiável. Falta definir se haverá execução em segundo plano/bandeja ou se a continuidade virá do próprio harness escrevendo logs em disco com leitura incremental por cursor ao reabrir o app.
-3. **Alocação do Credential Store no Roadmap (Fase 5 vs. Fase 6):** [docs/produto/roadmap.md](../docs/produto/roadmap.md) posiciona `Credential store` na **Fase 5 (Skills)**, enquanto [docs/dados/persistencia-local.md](../docs/dados/persistencia-local.md), [docs/seguranca/privacidade.md](../docs/seguranca/privacidade.md) e [docs/produto/visao-e-requisitos.md](../docs/produto/visao-e-requisitos.md) associam o Credential Store do SO ao armazenamento de chaves de API de provedores externos de IA (**Fase 6**).
-4. **Aviso de consumo de tokens vs. não coleta de tokens:** [docs/integracoes/adaptadores.md](../docs/integracoes/adaptadores.md), [docs/integracoes/antigravity.md](../docs/integracoes/antigravity.md) e [ADR-0003](../docs/decisoes/ADR-0003-observabilidade-harness.md) exigem avisar que níveis mais verbosos podem aumentar o consumo de tokens no harness, enquanto [docs/arquitetura/modelo-de-eventos.md](../docs/arquitetura/modelo-de-eventos.md) define que tokens e custo estimado **não** são coletados. A fronteira é consistente, mas exige cuidado para não adicionar métricas de tokens indevidas.
-5. **Template `.agent-control/` (9 vs. 11 arquivos):** [docs/arquitetura/contexto-operacional.md](../docs/arquitetura/contexto-operacional.md) lista 9 arquivos na estrutura inicial; a memória operacional deste repositório inclui também `AGENT_INSTRUCTIONS.md` e `IMPLEMENTATION_HISTORY.md` (11 arquivos). Definir na Fase 4 qual template o `Context Manager` gerará por padrão.
-6. **Arquivos básicos ausentes na raiz:** ainda não existem `.gitignore` nem `LICENSE` (apesar de o projeto ser definido como open source e gratuito).
-
-## Últimas Alterações Identificadas
-
-- `2026-12-18`: criação dos 20 commits iniciais de documentação em `main` (`ed320e1..6841d61`).
-- `2026-12-18`: inicialização da pasta `.agent-control/` (11 arquivos locais, ainda sem commit por regra da etapa inicial).
+Mantidas da auditoria inicial para resolução nas fases correspondentes (ver [TODO.md](TODO.md)):
+1. Origem das versões anterior/atual para diffs sem cópias indiscriminadas de arquivos.
+2. Modelo exato de captura com UI fechada (bandeja/background vs. retomada incremental por cursor).
+3. Alocação do `Credential store` entre Fase 5 (Skills) e Fase 6 (IA).
+4. Alinhamento do template `.agent-control/` (9 arquivos em `docs/arquitetura/contexto-operacional.md` vs. 11 adotados aqui).
+5. Definição e adição do arquivo `LICENSE` open source.
+6. Validação do build/smoke test do Electron em **Linux** (até o momento validado em Windows).
+7. Achado `BAIXO` não bloqueante do Code Review: comparar também `parsed.hostname` (case-insensitive) em `isTrustedSenderUrl` para URLs `file://`.
 
 ## Próxima Tarefa Recomendada
 
-Iniciar a **Fase 0 — Fundação** ([docs/produto/roadmap.md](../docs/produto/roadmap.md)):
-
-1. Ao abrir a primeira sessão de execução do projeto, registrar o commit inicial dedicado de `.agent-control/` (`docs: add operational memory structure`), ativando a regra obrigatória de commits incrementais.
-2. Conduzir provas técnicas enxutas para escolher o **runtime desktop** multiplataforma (Windows/Linux + IPC seguro) e a **persistência local**, registrando novos ADRs em `docs/decisoes/`.
-3. Criar `.gitignore` (e `LICENSE` após confirmação da licença), inicializar o scaffold **React + TypeScript** com estrutura modular e configurar `lint`, `typecheck`, `test` e `npm run build`.
+Iniciar a **Fase 1 — Core de eventos** ([docs/produto/roadmap.md](../docs/produto/roadmap.md)):
+1. Integrar a branch `feat/phase-0-foundation` em `main` (quando o mantenedor aprovar) e abrir branch `feat/phase-1-event-core`.
+2. Implementar contrato canônico `CanonicalEvent` com validação runtime, migração `0002` (`sessions`, `events`, cursores), ingestão incremental/deduplicação determinística e file watcher multiplataforma.

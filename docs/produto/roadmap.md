@@ -3,10 +3,10 @@
 Prioridade: validar funcionamento real antes de investir no acabamento visual.
 
 ## Fase 0 — Fundação
-- [ ] Scaffold React + TypeScript.
-- [ ] Escolher runtime desktop e comunicação segura UI/processo local.
-- [ ] Definir módulos, persistência e migrações.
-- [ ] Configurar lint, typecheck, testes e `npm run build`.
+- [x] Scaffold React + TypeScript.
+- [x] Escolher runtime desktop e comunicação segura UI/processo local.
+- [x] Definir módulos, persistência e migrações.
+- [x] Configurar lint, typecheck, testes e `npm run build`.
 **Saída:** aplicativo inicia e compila localmente.
 
 ## Fase 1 — Core de eventos

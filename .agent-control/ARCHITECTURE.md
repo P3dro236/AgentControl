@@ -6,16 +6,21 @@ Resumo consolidado de [docs/arquitetura/visao-geral.md](../docs/arquitetura/visa
 
 **Monólito modular local.** UI, core de domínio/eventos, adaptadores e infraestrutura local pertencem a um único aplicativo desktop, sem microsserviços nem backend hospedado.
 
-### Estrutura de Diretórios Sugerida (Planejada — ainda não criada)
+### Estrutura de Diretórios Implementada (Fase 0)
 
 ```text
 src/
+  main/
+  preload/
   app/
   modules/{projects,monitoring,graph,history,files,context,skills,settings}/
   core/{domain,events,ports,use-cases}/
   adapters/{harness/{antigravity,claude-code,codex},ai}/
   infrastructure/{filesystem,persistence,process,credentials}/
-  shared/{components,types,utils}/
+  shared/{components,ipc,types,utils}/
+tests/
+  node/
+  ui/
 docs/
 ```
 
@@ -27,10 +32,10 @@ docs/
 | Gerenciamento de pacotes / scripts | **Confirmada** | `npm` (`dev`, `typecheck`, `lint`, `test`, `build` planejados) |
 | Memória operacional e skills | **Confirmada** | Arquivos Markdown locais (ADR-0002) |
 | Armazenamento de segredos | **Confirmada** | Credential Store nativo do sistema operacional |
-| Runtime desktop multiplataforma | **Pendente** | A definir após prova técnica (Windows e Linux) |
-| Bundler, linter, formatador e test runner | **Pendente** | A definir na Fase 0 |
-| Banco local (eventos e índices) | **Pendente** | A definir após prova técnica |
-| Biblioteca de grafo e layouts | **Pendente** | A definir após prova técnica |
+| Runtime desktop multiplataforma | **Confirmada** | Electron `^45` + `electron-vite` `^6` (Vite `^8`), IPC tipado via `contextBridge` ([ADR-0004](../docs/decisoes/ADR-0004-runtime-desktop-e-ipc.md)) |
+| Bundler, linter, formatador e test runner | **Confirmada** | Vite / `electron-vite`, Biome `^2.6`, Vitest `^5.1` + Testing Library |
+| Banco local (eventos e índices) | **Confirmada** | SQLite nativo via `node:sqlite` (`DatabaseSync`, `WAL`, migrações SHA-256 — [ADR-0005](../docs/decisoes/ADR-0005-persistencia-sqlite-local.md)) |
+| Biblioteca de grafo e layouts | **Pendente** | A definir após prova técnica (Fase 3) |
 
 ## Módulos Previstos e Responsabilidades
 

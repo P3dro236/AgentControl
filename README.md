@@ -2,7 +2,7 @@
 
 Aplicativo desktop, local e open source para observar agentes de programação, visualizar fluxos entre agentes e ferramentas, manter memória operacional em Markdown e gerenciar skills.
 
-> **Estado:** especificação inicial. Os documentos descrevem o produto planejado, não funcionalidades já implementadas.
+> **Estado:** Fase 0 (Fundação) concluída. O aplicativo desktop Electron + React + TypeScript compila e inicia localmente com persistência SQLite (`node:sqlite`), migrações versionadas e IPC isolado. Captura real de eventos, file watcher e fluxograma começam na Fase 1 ([docs/produto/roadmap.md](docs/produto/roadmap.md)).
 
 ## Objetivos
 - Monitorar harnesses locais, começando pelo Antigravity.
@@ -17,7 +17,22 @@ Aplicativo desktop, local e open source para observar agentes de programação, 
 React + TypeScript; monólito modular; Windows e Linux; local-first; adaptadores específicos por harness; sem eventos inventados. Monitoramento offline. Geração assistida por IA usa chave do usuário e envia o conteúdo selecionado ao provedor externo.
 
 ## Começar
-O fluxo de desenvolvimento será documentado quando o scaffold estiver criado. O objetivo inicial é clonar o repositório e executar `npm run build`.
+Requer Node.js `>= 22.12.0` (sem necessidade de Rust ou compilador C++).
+
+```bash
+git clone https://github.com/P3dro236/AgentControl.git
+cd AgentControl
+npm install
+npm run dev
+```
+
+Scripts disponíveis:
+- `npm run dev` — inicia o aplicativo em modo de desenvolvimento (`electron-vite dev`).
+- `npm run typecheck` — verifica tipagem com isolamento entre `tsconfig.node.json` e `tsconfig.web.json`.
+- `npm run lint` — executa lint e checagem de formatação com Biome.
+- `npm run format` — formata o código com Biome.
+- `npm run test` — executa os testes automatizados com Vitest.
+- `npm run build` — gera o build de produção em `out/` (`main`, `preload` e `renderer`).
 
 ## Documentação
 Consulte [docs/README.md](docs/README.md) para visão, requisitos, arquitetura, integrações, dados, segurança, interface, testes, roadmap e ADRs.

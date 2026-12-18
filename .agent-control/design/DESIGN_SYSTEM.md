@@ -25,6 +25,14 @@ Este documento registra **somente** decisões visuais já confirmadas na documen
 - Atualização incremental.
 - Respeito obrigatório a `prefers-reduced-motion`.
 
+## Base Inicial Implementada na Fase 0 (`src/app/styles/tokens.css`)
+
+*Sujeita a evolução após validação funcional nas próximas fases:*
+- **Superfície recessiva e hairline:** `--color-surface-recessed: #121412`, `--color-hairline: #252825` (`1px solid`).
+- **Tipografia base:** pilha UI sans (`'Inter', 'Segoe UI', system-ui, sans-serif`) + monospace tabular (`'JetBrains Mono', 'Cascadia Mono', ui-monospace, monospace` com `font-variant-numeric: tabular-nums`).
+- **Escala de espaçamento:** ritmo `4px` / `8px` (`--space-1: 4px`, `--space-2: 8px`, `--space-3: 12px`, `--space-4: 16px`, `--space-6: 24px`, `--space-8: 32px`), raio `--radius-sm: 4px`.
+- **Transição base:** `--transition-fast: 140ms ease-out` (desativada sob `prefers-reduced-motion: reduce`).
+
 ## Pendente (Não Definido Ainda)
 
 - **Tipografia:** famílias de fontes (UI e monospace), escala tipográfica, pesos e alturas de linha.

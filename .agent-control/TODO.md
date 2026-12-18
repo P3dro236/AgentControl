@@ -4,9 +4,9 @@ Lista viva de investigações, pendências, implementações planejadas, problem
 
 ## 1. Investigações e Provas Técnicas Necessárias
 
-- [ ] Escolher **runtime desktop** multiplataforma (Windows e Linux), estratégia de IPC seguro UI/processo local e empacotamento.
-- [ ] Escolher **bundler**, linter, formatador e framework de testes para o projeto React + TypeScript.
-- [ ] Escolher **banco de dados local** para eventos, sessões e índices (suporte a transações, migrações e volume).
+- [x] Escolher **runtime desktop** multiplataforma (Windows e Linux), estratégia de IPC seguro UI/processo local e empacotamento *(Electron + `electron-vite` — ADR-0004)*.
+- [x] Escolher **bundler**, linter, formatador e framework de testes para o projeto React + TypeScript *(Vite, Biome, Vitest)*.
+- [x] Escolher **banco de dados local** para eventos, sessões e índices *(SQLite via `node:sqlite` — ADR-0005)*.
 - [ ] Avaliar **biblioteca de grafo** e algoritmos de layout para múltiplos modos selecionáveis.
 - [ ] Investigar o **formato e mecanismo real de log/configuração do Antigravity** (validação prática antes de congelar o adaptador).
 - [ ] Definir estratégia para **detecção de sessões em andamento** e sinalização de observação tardia.
@@ -18,25 +18,27 @@ Lista viva de investigações, pendências, implementações planejadas, problem
 
 ## 2. Pendências Técnicas e de Repositório
 
-- [ ] Commitar `.agent-control/` em commit dedicado (`docs: add operational memory structure`) ao iniciar a primeira sessão de execução do projeto.
-- [ ] Criar `.gitignore` adequado ao ecossistema Node/TypeScript e ao runtime desktop escolhido.
+- [x] Commitar `.agent-control/` em commit dedicado (`docs: add operational memory structure`) em `main` (`2b24d64`).
+- [x] Criar `.gitignore` adequado ao ecossistema Node/TypeScript e Electron (`c4f17a7`).
 - [ ] Definir e adicionar arquivo `LICENSE` na raiz após confirmação da licença pelo mantenedor.
+- [ ] Validar build e smoke test do Electron em **Linux** (além do Windows já validado).
+- [ ] Comparar `parsed.hostname` (case-insensitive) em `isTrustedSenderUrl` para URLs `file://` (achado `BAIXO` não bloqueante do Code Review da Fase 0).
 - [ ] Decidir o modelo de **captura com UI fechada** (processo em segundo plano/bandeja vs. gravação contínua pelo harness com retomada por cursor).
 - [ ] Alinhar se o `Credential store` deve ser entregue na Fase 5 (Skills) ou Fase 6 (IA) em [docs/produto/roadmap.md](../docs/produto/roadmap.md).
 - [ ] Alinhar o template `.agent-control/` (9 arquivos em [docs/arquitetura/contexto-operacional.md](../docs/arquitetura/contexto-operacional.md) vs. 11 arquivos usados neste repositório) antes da Fase 4.
 
 ## 3. Próximas Implementações (Roadmap)
 
-### Fase 0 — Fundação *(próxima)*
-- [ ] Registrar ADRs das escolhas de runtime desktop e persistência local.
-- [ ] Criar scaffold React + TypeScript com estrutura modular inicial (`src/`).
-- [ ] Configurar comunicação segura (IPC) entre UI e processo local.
-- [ ] Definir camada inicial de persistência e migrações versionadas.
-- [ ] Configurar `npm run dev`, `typecheck`, `lint`, `test` e `build`.
-- [ ] Validar inicialização e build local em Windows e Linux.
+### Fase 0 — Fundação *(concluída)*
+- [x] Registrar ADRs das escolhas de runtime desktop e persistência local (`ADR-0004`, `ADR-0005`).
+- [x] Criar scaffold React + TypeScript com estrutura modular inicial (`src/`).
+- [x] Configurar comunicação segura (IPC) entre UI e processo local.
+- [x] Definir camada inicial de persistência e migrações versionadas (`0001_initial_foundation`).
+- [x] Configurar `npm run dev`, `typecheck`, `lint`, `test` e `build`.
+- [x] Validar inicialização e build local em Windows *(Linux registrado em Pendências Técnicas)*.
 
 ### Fases Seguintes (Visão Macro)
-- [ ] **Fase 1 — Core de eventos:** contrato canônico, validação runtime, ingestão incremental, deduplicação, registro de projetos/sessões e file watcher.
+- [ ] **Fase 1 — Core de eventos *(próxima)*:** contrato canônico, validação runtime, ingestão incremental, deduplicação, registro de projetos/sessões e file watcher.
 - [ ] **Fase 2 — Antigravity:** mecanismo real de log, configuração assistida/autorizada, perfis de detalhe, sessões em andamento, fixtures anonimizadas e teste E2E.
 - [ ] **Fase 3 — Fluxograma:** grafo de agentes/subagentes, mensagens direcionais, nós de ferramentas, persistência pós-conclusão, painel lateral, layouts selecionáveis, estado vazio e árvore/diffs.
 - [ ] **Fase 4 — Memória:** estrutura local/central, contexto global/projeto, prompt de onboarding, detecção de arquivos mínimos, editor visual/Raw e validação de consistência.

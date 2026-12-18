@@ -51,3 +51,15 @@ Este documento registra **apenas** decisões de arquitetura, produto e processo 
 - **Decisão:** Na primeira sessão (exclusiva de inicialização da memória operacional), não realizar commits ou pushes. A partir do início da execução/desenvolvimento do projeto (Fase 0 em diante), o **versionamento incremental com commits locais** em Conventional Commits a cada unidade lógica concluída (sem `push` automático) é obrigatório em todas as sessões.
 - **Justificativa:** Resolver a instrução da etapa de bootstrap sem mutar o histórico antes do início da execução, garantindo histórico granular, limpo e rastreável durante todo o desenvolvimento.
 - **Referências:** [AGENT_INSTRUCTIONS.md](AGENT_INSTRUCTIONS.md).
+
+## DEC-009 — Runtime Desktop Electron + `electron-vite` e IPC Seguro
+- **Status:** Aceita (confirmada pelo mantenedor em 2026-12-18 após prova técnica)
+- **Decisão:** Adotar Electron (`^45.8.2`) + `electron-vite` (`^6.0.0` / Vite `^8`) com IPC tipado via `contextBridge` (`contextIsolation: true`, `sandbox: true`, `nodeIntegration: false`, `webSecurity: true`), preload empacotado em CommonJS (`.cjs`), validação estrita do `file://` exato do renderer + frame principal, bloqueio de navegação externa e CSP restritiva (meta tag em produção e header `onHeadersReceived` em dev).
+- **Justificativa:** Atende Windows e Linux mantendo o monólito modular 100% em TypeScript e cumprindo `git clone -> npm install -> npm run build` sem exigir toolchain Rust (`rustc`/`cargo`) ou compilador C++ local.
+- **Referências:** [ADR-0004](../docs/decisoes/ADR-0004-runtime-desktop-e-ipc.md).
+
+## DEC-010 — Persistência Local em SQLite Nativo (`node:sqlite`)
+- **Status:** Aceita (confirmada pelo mantenedor em 2026-12-18 após prova técnica)
+- **Decisão:** Adotar SQLite local via módulo nativo `node:sqlite` (`DatabaseSync`, sempre importado com prefixo `node:`), com `PRAGMA journal_mode = WAL`, `PRAGMA foreign_keys = ON`, transações `BEGIN IMMEDIATE` e migrações SQL versionadas validadas por checksum SHA-256 (normalizando `CRLF` → `LF`), encapsuladas por `PersistencePort` em `src/core/ports/`.
+- **Justificativa:** Evita compilação de addons C++ (`node-gyp`) e incompatibilidades de ABI do Electron em máquinas sem compilador C++, mantendo desacoplamento total do domínio (`src/core`).
+- **Referências:** [ADR-0005](../docs/decisoes/ADR-0005-persistencia-sqlite-local.md), [docs/dados/persistencia-local.md](../docs/dados/persistencia-local.md).
