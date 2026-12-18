@@ -1,0 +1,32 @@
+:root {
+  /* Paleta mineral confirmada (docs/interface/experiencia-e-visualizacao.md) */
+  --color-obsidian: #0e0f0e;
+  --color-surface: #161816;
+  --color-surface-recessed: #121412;
+  --color-hairline: #252825;
+  --color-paper: #ecece7;
+  --color-mineral-gray: #868a83;
+  --color-terracotta: #d96b43;
+
+  /* Tipografia base da Fase 0 */
+  --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono:
+    "JetBrains Mono", "Cascadia Mono", ui-monospace, SFMono-Regular, monospace;
+
+  /* Escala de espaçamento 4px / 8px */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* Dimensões estruturais */
+  --topbar-height: 44px;
+  --rail-width: 248px;
+  --drawer-width: 272px;
+  --radius-sm: 4px;
+
+  /* Movimento estritamente funcional */
+  --transition-fast: 140ms ease-out;
+}
