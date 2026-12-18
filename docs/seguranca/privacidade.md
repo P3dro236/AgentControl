@@ -15,7 +15,7 @@ Requisitos:
 - nunca registrar chave em logs.
 
 ## Credenciais
-Usar armazenamento seguro nativo do sistema operacional. Preferências guardam somente referência, nunca segredo em texto puro.
+Usar armazenamento seguro nativo do sistema operacional. Preferências guardam somente referência, nunca segredo em texto puro. Implementação via `electron.safeStorage` (IPC write-only) detalhada em [ADR-0010](../decisoes/ADR-0010-biblioteca-de-skills-terminal-e-credenciais.md).
 
 ## Conteúdo sensível
 Usuário pode ocultar argumentos/resultados. Aplicar filtro antes da persistência quando configurado. Não há requisito de redação automática universal nesta versão.

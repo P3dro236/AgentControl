@@ -22,3 +22,5 @@ Criar, editar, duplicar, excluir, importar, exportar, mover entre escopos e inst
 
 ## Conflitos
 Detectar colisão de nome/caminho e sinalizar duplicidade provável. Não prometer resolução semântica perfeita. Nunca sobrescrever silenciosamente.
+
+> Decisões técnicas de caminhos (`<dataDir>/skills/global/` e `<project.rootPath>/.agents/skills/`), compatibilidade com `npx skills add`, terminal real e Credential Store estão registradas em [ADR-0010](../decisoes/ADR-0010-biblioteca-de-skills-terminal-e-credenciais.md).
