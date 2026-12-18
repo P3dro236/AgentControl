@@ -1,0 +1,14 @@
+node_modules/
+out/
+dist/
+coverage/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.tsbuildinfo
+.DS_Store
+Thumbs.db
+*.log
+npm-debug.log*
+.env
+.env.*
