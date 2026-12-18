@@ -270,11 +270,7 @@ function computeHierarchyLayout(
     if (!from || !to) {
       continue;
     }
-    const offset = edge.hasOppositePair
-      ? edge.isReturnFlow
-        ? -BIDIRECTIONAL_OFFSET
-        : BIDIRECTIONAL_OFFSET
-      : 0;
+    const offset = edge.hasOppositePair ? BIDIRECTIONAL_OFFSET : 0;
     const geom = buildCurvedEdge(from, to, offset);
     edges.push({
       id: edge.id,
@@ -550,11 +546,7 @@ function computeRadialLayout(graph: SessionGraphModel): PositionedGraphScene {
     if (!from || !to) {
       continue;
     }
-    const offset = edge.hasOppositePair
-      ? edge.isReturnFlow
-        ? -BIDIRECTIONAL_OFFSET
-        : BIDIRECTIONAL_OFFSET
-      : 0;
+    const offset = edge.hasOppositePair ? BIDIRECTIONAL_OFFSET : 0;
     const geom = buildCurvedEdge(from, to, offset);
     edges.push({
       id: edge.id,

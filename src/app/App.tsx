@@ -39,6 +39,7 @@ export function App() {
   const detailsRequestIdRef = useRef(0);
   const graphRequestIdRef = useRef(0);
   const manualEmptySessionRef = useRef(false);
+  const layoutModifiedByUserRef = useRef(false);
 
   const loadSessionGraph = useCallback(
     async (projectId: string, sessionId: string) => {
@@ -165,7 +166,7 @@ export function App() {
     bridge
       .getGraphLayout()
       .then((result) => {
-        if (active && result.ok) {
+        if (active && result.ok && !layoutModifiedByUserRef.current) {
           setGraphLayout(result.data.layout);
         }
       })
@@ -234,13 +235,17 @@ export function App() {
   }, []);
 
   const handleChangeGraphLayout = useCallback(async (layout: GraphLayoutId) => {
+    layoutModifiedByUserRef.current = true;
     setGraphLayout(layout);
     const bridge = window.agentControl;
     if (!bridge) {
       return;
     }
     try {
-      await bridge.setGraphLayout({ layout });
+      const result = await bridge.setGraphLayout({ layout });
+      if (!result.ok) {
+        setProjectError(result.error.message);
+      }
     } catch {
       setProjectError('Não foi possível persistir o layout do fluxograma.');
     }

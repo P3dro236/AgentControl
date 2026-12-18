@@ -167,7 +167,10 @@ export function GraphInspectorPanel({
         {(
           [
             ['messages', `Mensagens (${actorMessages.length})`],
-            ['tools', `Ferramentas (${actor.toolInvocationCount})`],
+            [
+              'tools',
+              `Ferramentas (${focusedTool ? focusedTool.invocationCount : actor.toolInvocationCount})`,
+            ],
             ['files', `Arquivos (${actorFiles.length})`],
             ['history', `Histórico (${actorTimeline.length})`],
           ] as const
@@ -275,10 +278,13 @@ export function GraphInspectorPanel({
                           </button>
                         </div>
                       )}
-                      {expanded && inv.inputSummary && !inv.commandLine && (
-                        <pre className="ag-code tabular">
-                          {inv.inputSummary}
-                        </pre>
+                      {inv.inputSummary && !inv.commandLine && (
+                        <details className="preview-details">
+                          <summary>Ver entrada</summary>
+                          <pre className="ag-code tabular">
+                            {inv.inputSummary}
+                          </pre>
+                        </details>
                       )}
                       {inv.outputSummary && (
                         <details className="preview-details">

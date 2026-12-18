@@ -241,9 +241,9 @@ export function SessionGraphCanvas({
             width={Math.round(scene.width * zoom)}
             height={Math.round(scene.height * zoom)}
             viewBox={`0 0 ${scene.width} ${scene.height}`}
-            role="img"
             aria-label={`Fluxograma da sessão no layout ${layout}`}
           >
+            <title>{`Fluxograma da sessão no layout ${layout}`}</title>
             <defs>
               <marker
                 id="arrow-forward"

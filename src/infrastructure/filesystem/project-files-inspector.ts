@@ -5,6 +5,7 @@ import type { ProjectRecord } from '../../core/domain/project';
 import {
   computeUnifiedTextDiff,
   type ProjectFileDiff,
+  type ProjectFileDiffReason,
   type ProjectFileTree,
   type ProjectTreeEntry,
 } from '../../core/domain/project-files';
@@ -52,11 +53,28 @@ function isContainedInside(parentAbs: string, childAbs: string): boolean {
   );
 }
 
+function unavailableDiff(
+  relativePath: string,
+  reason: ProjectFileDiffReason,
+  message: string,
+): ProjectFileDiff {
+  return {
+    relativePath,
+    status: 'unavailable',
+    reason,
+    message,
+    addedLines: 0,
+    removedLines: 0,
+    hunks: [],
+  };
+}
+
 function validateRelativePath(raw: string): string | null {
   if (
     raw.length === 0 ||
     raw.length > MAX_REL_PATH_LENGTH ||
     raw.includes('\0') ||
+    raw.includes(':') ||
     raw.startsWith('-') ||
     raw.startsWith('/') ||
     raw.startsWith('\\') ||
@@ -158,8 +176,18 @@ export function inspectProjectFileTree(
         break;
       }
       totalDirectories += 1;
-      const children =
-        depth < maxDepth ? walk(dir.abs, dir.rel, depth + 1) : [];
+      let children: ProjectTreeEntry[] = [];
+      if (depth < maxDepth) {
+        children = walk(dir.abs, dir.rel, depth + 1);
+      } else {
+        try {
+          if (readdirSync(dir.abs).some((child) => !isIgnoredName(child))) {
+            truncated = true;
+          }
+        } catch {
+          // Ignora erro ao inspecionar diretório além de maxDepth.
+        }
+      }
       result.push({
         name: dir.name,
         relativePath: dir.rel,
@@ -404,16 +432,26 @@ export function inspectProjectFileDiff(
 
   const gitObjectPath =
     relFromTop.length > 0 ? `${relFromTop}/${relPosix}` : relPosix;
-  if (gitObjectPath.includes('..') || gitObjectPath.startsWith('/')) {
-    return {
-      relativePath: relPosix,
-      status: 'unavailable',
-      reason: 'INVALID_PATH',
-      message: 'Caminho Git inválido.',
-      addedLines: 0,
-      removedLines: 0,
-      hunks: [],
-    };
+  if (
+    gitObjectPath.startsWith('/') ||
+    gitObjectPath
+      .split('/')
+      .some((seg) => seg.length === 0 || seg === '.' || seg === '..')
+  ) {
+    return unavailableDiff(relPosix, 'INVALID_PATH', 'Caminho Git inválido.');
+  }
+
+  const headType = runGitText(realRoot, [
+    'cat-file',
+    '-t',
+    `HEAD:${gitObjectPath}`,
+  ]);
+  if (headType !== 'blob') {
+    return unavailableDiff(
+      relPosix,
+      'NO_PREVIOUS_VERSION',
+      'Diff indisponível: arquivo não possui versão anterior registrada no HEAD.',
+    );
   }
 
   const headSizeRaw = runGitText(realRoot, [
@@ -422,16 +460,11 @@ export function inspectProjectFileDiff(
     `HEAD:${gitObjectPath}`,
   ]);
   if (headSizeRaw === null || !/^\d+$/.test(headSizeRaw)) {
-    return {
-      relativePath: relPosix,
-      status: 'unavailable',
-      reason: 'NO_PREVIOUS_VERSION',
-      message:
-        'Diff indisponível: arquivo não possui versão anterior registrada no HEAD.',
-      addedLines: 0,
-      removedLines: 0,
-      hunks: [],
-    };
+    return unavailableDiff(
+      relPosix,
+      'NO_PREVIOUS_VERSION',
+      'Diff indisponível: arquivo não possui versão anterior registrada no HEAD.',
+    );
   }
 
   const headSize = Number.parseInt(headSizeRaw, 10);

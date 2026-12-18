@@ -72,6 +72,9 @@ describe('project-files-inspector (arvore e diffs honestos)', () => {
     const capped = inspectProjectFileTree(project, { maxEntries: 2 });
     expect(capped.truncated).toBe(true);
     expect(capped.totalDirectories + capped.totalFiles).toBe(2);
+
+    const depthCapped = inspectProjectFileTree(project, { maxDepth: 0 });
+    expect(depthCapped.truncated).toBe(true);
   });
 
   it('retorna unavailable para pasta sem Git e bloqueia caminhos invalidos/traversal', () => {
@@ -83,7 +86,14 @@ describe('project-files-inspector (arvore e diffs honestos)', () => {
     expect(noGit.status).toBe('unavailable');
     expect(noGit.reason).toBe('NOT_GIT_REPOSITORY');
 
-    for (const bad of ['../secret.txt', '-option', '/etc/passwd', 'a\0b', '']) {
+    for (const bad of [
+      '../secret.txt',
+      '-option',
+      '/etc/passwd',
+      'a\0b',
+      'file.txt:stream',
+      '',
+    ]) {
       const res = inspectProjectFileDiff(project, bad);
       expect(res.status).toBe('unavailable');
       expect(res.reason).toBe('INVALID_PATH');
@@ -172,5 +182,48 @@ describe('project-files-inspector (arvore e diffs honestos)', () => {
 
     const tooLarge = inspectProjectFileDiff(subProject, 'src/big.txt');
     expect(tooLarge.status).toBe('too-large');
+
+    // Diretorio (tree em HEAD) removido do disco nao pode ser tratado como blob.
+    mkdirSync(join(repo, 'packages', 'app', 'old-dir'), { recursive: true });
+    writeFileSync(
+      join(repo, 'packages', 'app', 'old-dir', 'x.ts'),
+      '1\n',
+      'utf8',
+    );
+    writeFileSync(
+      join(repo, 'packages', 'app', 'src', '[...slug].ts'),
+      'export const slug = 1;\n',
+      'utf8',
+    );
+    git(repo, ['add', '.']);
+    git(repo, [
+      '-c',
+      'user.name=Test',
+      '-c',
+      'user.email=test@example.com',
+      '-c',
+      'commit.gpgsign=false',
+      'commit',
+      '-m',
+      'add slug and old-dir',
+    ]);
+    rmSync(join(repo, 'packages', 'app', 'old-dir'), {
+      recursive: true,
+      force: true,
+    });
+    writeFileSync(
+      join(repo, 'packages', 'app', 'src', '[...slug].ts'),
+      'export const slug = 2;\n',
+      'utf8',
+    );
+
+    const removedTree = inspectProjectFileDiff(subProject, 'old-dir');
+    expect(removedTree.status).toBe('unavailable');
+    expect(removedTree.reason).toBe('NO_PREVIOUS_VERSION');
+
+    const slugDiff = inspectProjectFileDiff(subProject, 'src/[...slug].ts');
+    expect(slugDiff.status).toBe('available');
+    expect(slugDiff.addedLines).toBe(1);
+    expect(slugDiff.removedLines).toBe(1);
   });
 });

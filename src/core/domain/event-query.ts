@@ -12,5 +12,6 @@ export interface EventQueryFilter {
   readonly type?: string;
   readonly fidelity?: EventFidelity;
   readonly afterRowSeq?: number;
+  readonly order?: 'asc' | 'desc';
   readonly limit?: number;
 }

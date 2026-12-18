@@ -83,6 +83,7 @@ export class GetSessionGraphUseCase {
       const rows = this.#persistence.events.query({
         projectId: project.id,
         type,
+        order: 'desc',
         limit: FILE_EVENT_LIMIT_PER_TYPE,
       });
       projectFileEvents.push(...rows);

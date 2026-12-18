@@ -162,11 +162,34 @@ describe('computePositionedGraph (3 layouts)', () => {
       const paths = new Set(scene.edges.map((e) => e.d));
       expect(paths.size).toBe(2);
 
+      // Pares bidirecionais devem ter rotulos/curvas geometricamente separados.
+      const [e0, e1] = scene.edges;
+      if (e0 && e1 && (layout === 'hierarchy' || layout === 'radial')) {
+        expect(
+          Math.hypot(e0.labelX - e1.labelX, e0.labelY - e1.labelY),
+        ).toBeGreaterThan(10);
+      }
+
       if (layout === 'swimlanes') {
         expect(scene.lifelines).toHaveLength(3);
       } else {
         expect(scene.lifelines).toHaveLength(0);
       }
     }
+  });
+
+  it('retorna cena vazia valida quando nao ha atores', () => {
+    const empty: SessionGraphModel = {
+      ...SAMPLE_GRAPH,
+      state: 'empty',
+      actors: [],
+      tools: [],
+      edges: [],
+      messages: [],
+    };
+    const scene = computePositionedGraph(empty, 'hierarchy');
+    expect(scene.actors).toEqual([]);
+    expect(scene.width).toBeGreaterThan(0);
+    expect(scene.height).toBeGreaterThan(0);
   });
 });

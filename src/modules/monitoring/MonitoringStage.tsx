@@ -1,6 +1,6 @@
 import { useState } from 'react';
+import { collectProjectFileChanges } from '../../core/domain/session-graph';
 import type {
-  GraphFileChangeItem,
   GraphLayoutId,
   PersistedEvent,
   ProjectRecord,
@@ -67,50 +67,6 @@ function formatTime(iso: string): string {
   return date.toISOString().slice(11, 23);
 }
 
-function deriveFallbackFileChanges(
-  events: readonly PersistedEvent[],
-): GraphFileChangeItem[] {
-  const items: GraphFileChangeItem[] = [];
-  for (const record of events) {
-    const { event } = record;
-    if (
-      !event.type.startsWith('file.') ||
-      typeof event.data.path !== 'string'
-    ) {
-      continue;
-    }
-    const change =
-      event.data.change === 'created' ||
-      event.data.change === 'modified' ||
-      event.data.change === 'deleted' ||
-      event.data.change === 'renamed'
-        ? event.data.change
-        : 'modified';
-    const source =
-      event.data.source === 'filesystem' ||
-      event.source.harness === 'filesystem'
-        ? 'filesystem'
-        : 'harness';
-    const rawPath = event.data.path.replace(/\\/g, '/');
-    items.push({
-      id: `file:${event.id}`,
-      eventId: event.id,
-      path: event.data.path,
-      relativePath: rawPath,
-      isExternalPath: rawPath.startsWith('/') || /^[a-zA-Z]:\//.test(rawPath),
-      change,
-      ...(typeof event.data.previousPath === 'string'
-        ? { previousPath: event.data.previousPath.replace(/\\/g, '/') }
-        : {}),
-      source,
-      ...(event.sessionId ? { sessionId: event.sessionId } : {}),
-      occurredAt: event.occurredAt,
-      fidelity: event.fidelity,
-    });
-  }
-  return items;
-}
-
 export function MonitoringStage({
   statusState,
   selectedProject,
@@ -140,7 +96,7 @@ export function MonitoringStage({
   const fileChanges =
     graph && graph.fileChanges.length > 0
       ? graph.fileChanges
-      : deriveFallbackFileChanges(events);
+      : collectProjectFileChanges(events, selectedProject?.rootPath);
 
   return (
     <main className="monitoring-stage" aria-label="Monitoramento de execução">

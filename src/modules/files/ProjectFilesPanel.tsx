@@ -175,23 +175,34 @@ export function ProjectFilesPanel({
     [],
   );
 
+  const projectId = project?.id ?? null;
+
   useEffect(() => {
     setTree(null);
+    setTreeError(null);
     setDiff(null);
     setDiffError(null);
-    setSelectedPath(initialSelectedPath ?? null);
-    if (!project) {
+    setSelectedPath(null);
+    diffReqRef.current += 1;
+    if (!projectId) {
       return undefined;
     }
-    void loadTree(project.id);
-    if (initialSelectedPath) {
-      void loadDiff(project.id, initialSelectedPath);
-    }
+    void loadTree(projectId);
     return () => {
       treeReqRef.current += 1;
+    };
+  }, [projectId, loadTree]);
+
+  useEffect(() => {
+    if (!projectId || !initialSelectedPath) {
+      return undefined;
+    }
+    setSelectedPath(initialSelectedPath);
+    void loadDiff(projectId, initialSelectedPath);
+    return () => {
       diffReqRef.current += 1;
     };
-  }, [project, initialSelectedPath, loadTree, loadDiff]);
+  }, [projectId, initialSelectedPath, loadDiff]);
 
   const handleSelectFile = (relativePath: string) => {
     setSelectedPath(relativePath);

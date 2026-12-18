@@ -201,7 +201,9 @@ export class SqliteEventRepository implements EventRepositoryPort {
     const orderBy =
       filter.afterRowSeq !== undefined
         ? 'rowid_seq ASC'
-        : 'occurred_at ASC, rowid_seq ASC';
+        : filter.order === 'desc'
+          ? 'occurred_at DESC, rowid_seq DESC'
+          : 'occurred_at ASC, rowid_seq ASC';
 
     const rows = this.#db.connection
       .prepare(

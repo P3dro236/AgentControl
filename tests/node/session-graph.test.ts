@@ -243,4 +243,85 @@ describe('SessionGraph projection (Fase 3)', () => {
       normalizeProjectRelativePath('../outside.ts', '/workspace/repo'),
     ).toEqual({ relativePath: '../outside.ts', isExternalPath: true });
   });
+
+  it('retorna os eventos file.modified mais recentes acima de 200 e evita self-loop em mensagem outbound sem toAgentId', () => {
+    const persistence = new SqlitePersistence(':memory:');
+    persistence.migrate(ALL_MIGRATIONS);
+    try {
+      const { project } = new RegisterProjectUseCase(
+        persistence.projects,
+        sha256Hex,
+      ).execute({ name: 'many-files', rootPath: '/workspace/many' });
+      const ingest = new IngestEventsUseCase(persistence, sha256Hex);
+
+      ingest.execute([
+        {
+          nativeId: 'sess-start-1',
+          source: { harness: 'antigravity', adapterVersion: '0.2.0' },
+          projectId: project.id,
+          sessionId: 'sess-1',
+          occurredAt: '2026-12-18T10:00:00.000Z',
+          receivedAt: '2026-12-18T10:00:00.000Z',
+          actor: { id: 'sess-1', kind: 'agent' },
+          type: CANONICAL_EVENT_TYPES.SESSION_STARTED,
+          data: {},
+          fidelity: 'native',
+        },
+        {
+          nativeId: 'msg-out-no-to',
+          source: { harness: 'antigravity', adapterVersion: '0.2.0' },
+          projectId: project.id,
+          sessionId: 'sess-1',
+          occurredAt: '2026-12-18T10:00:01.000Z',
+          receivedAt: '2026-12-18T10:00:01.000Z',
+          actor: { id: 'sess-1', kind: 'agent' },
+          type: CANONICAL_EVENT_TYPES.AGENT_MESSAGE_SENT,
+          data: {
+            direction: 'outbound',
+            visibility: 'summary',
+            summary: 'Pronto.',
+          },
+          fidelity: 'native',
+        },
+      ]);
+
+      const batch = Array.from({ length: 210 }, (_, idx) => ({
+        nativeId: `f-mod-${idx}`,
+        source: { harness: 'filesystem' as const, adapterVersion: '0.1.0' },
+        projectId: project.id,
+        occurredAt: new Date(
+          Date.parse('2026-12-18T10:01:00.000Z') + idx * 1000,
+        ).toISOString(),
+        receivedAt: '2026-12-18T10:10:00.000Z',
+        type: CANONICAL_EVENT_TYPES.FILE_MODIFIED,
+        data: {
+          path: `src/file-${idx}.ts`,
+          change: 'modified',
+          source: 'filesystem',
+        },
+        fidelity: 'native' as const,
+      }));
+      ingest.execute(batch);
+
+      const model = new GetSessionGraphUseCase(persistence).execute({
+        projectId: project.id,
+        sessionId: 'sess-1',
+      });
+      expect(model).not.toBeNull();
+      expect(
+        model?.fileChanges.some((f) => f.relativePath === 'src/file-209.ts'),
+      ).toBe(true);
+      expect(
+        model?.fileChanges.some((f) => f.relativePath === 'src/file-0.ts'),
+      ).toBe(false);
+      // Outbound sem toAgentId do agente principal vai para 'user' (sem self-loop).
+      expect(
+        model?.edges.some(
+          (e) => e.fromNodeId === 'sess-1' && e.toNodeId === 'user',
+        ),
+      ).toBe(true);
+    } finally {
+      persistence.close();
+    }
+  });
 });

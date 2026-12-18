@@ -406,7 +406,7 @@ interface MutableInvocation {
   fidelity: EventFidelity;
 }
 
-function collectProjectFileChanges(
+export function collectProjectFileChanges(
   records: readonly PersistedEvent[],
   projectRootPath?: string,
 ): GraphFileChangeItem[] {
@@ -701,7 +701,11 @@ export function projectSessionGraph(
             : USER_NODE_ID);
       const toId =
         rawTo ??
-        (direction === 'inbound' ? session.id : (actorId ?? session.id));
+        (direction === 'inbound'
+          ? session.id
+          : fromId === session.id
+            ? USER_NODE_ID
+            : session.id);
 
       const fromKind: GraphActorKind =
         fromId === USER_NODE_ID
