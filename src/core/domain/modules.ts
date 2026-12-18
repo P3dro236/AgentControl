@@ -63,7 +63,7 @@ export const ARCHITECTURE_MODULES: readonly ArchitectureModuleDescriptor[] = [
     name: 'Integration Manager',
     responsibility: 'Instalacao autorizada de adaptadores e diagnostico.',
     roadmapPhase: 2,
-    status: 'planned',
+    status: 'active',
   },
   {
     id: 'adapters',
@@ -71,7 +71,7 @@ export const ARCHITECTURE_MODULES: readonly ArchitectureModuleDescriptor[] = [
     responsibility:
       'Traducao de eventos especificos de harnesses para canonicos.',
     roadmapPhase: 2,
-    status: 'planned',
+    status: 'active',
   },
   {
     id: 'session-graph',

@@ -32,7 +32,9 @@ describe('EventCore persistence, sessions e cursors (Migration 0002)', () => {
       expect(created).toBe(true);
 
       const applied = persistence.migrate(ALL_MIGRATIONS);
-      expect(applied.map((m) => m.version)).toEqual([2]);
+      expect(applied.map((m) => m.version)).toEqual(
+        ALL_MIGRATIONS.slice(1).map((m) => m.version),
+      );
 
       const listed = new ListProjectsUseCase(persistence.projects).execute();
       expect(listed.map((p) => p.id)).toEqual([project.id]);

@@ -1,19 +1,48 @@
-export type CapabilityAvailability = 'available' | 'unavailable';
+import type {
+  AdapterCapabilities,
+  AdapterSyncSummary,
+  CapabilityAvailability,
+  ConfigurationPreview,
+  DetailProfile,
+  HarnessDetectionResult,
+  IntegrationHarnessId,
+  ProjectIntegrationRecord,
+} from '../domain/integration';
+import type { ProjectRecord } from '../domain/project';
+
+export type {
+  AdapterCapabilities,
+  CapabilityAvailability,
+  IntegrationHarnessId,
+};
 
 export interface HarnessAdapterDescriptor {
-  readonly id: 'antigravity' | 'claude-code' | 'codex';
+  readonly id: IntegrationHarnessId;
   readonly displayName: string;
   readonly plannedPhase: number;
-  readonly capabilities: {
-    readonly sessions: CapabilityAvailability;
-    readonly agents: CapabilityAvailability;
-    readonly delegation: CapabilityAvailability;
-    readonly messages: CapabilityAvailability;
-    readonly tools: CapabilityAvailability;
-    readonly phases: CapabilityAvailability;
-    readonly commands: CapabilityAvailability;
-    readonly files: CapabilityAvailability;
-    readonly runningSessions: CapabilityAvailability;
-    readonly cursorResume: CapabilityAvailability;
-  };
+  readonly capabilities: AdapterCapabilities;
+}
+
+export interface ConfigureAdapterOptions {
+  readonly project: ProjectRecord;
+  readonly detailProfile: DetailProfile;
+  readonly enableDiagnosticRule: boolean;
+}
+
+export interface ApplyAdapterConfigurationOptions
+  extends ConfigureAdapterOptions {
+  readonly authorized: boolean;
+}
+
+export interface HarnessAdapterPort {
+  readonly id: IntegrationHarnessId;
+  readonly displayName: string;
+  detect(): HarnessDetectionResult;
+  inspectCapabilities(): AdapterCapabilities;
+  previewConfiguration(options: ConfigureAdapterOptions): ConfigurationPreview;
+  applyConfiguration(
+    options: ApplyAdapterConfigurationOptions,
+  ): ProjectIntegrationRecord;
+  syncProject(project: ProjectRecord): AdapterSyncSummary;
+  uninstall(project: ProjectRecord): void;
 }

@@ -41,9 +41,8 @@ describe('SqlitePersistence e MigrationRunner', () => {
       expect(persistence.getAppliedMigrations()).toEqual([]);
 
       const firstRun = persistence.migrate(ALL_MIGRATIONS);
-      expect(firstRun).toHaveLength(2);
-      expect(firstRun[0]?.version).toBe(1);
-      expect(firstRun[1]?.version).toBe(2);
+      expect(firstRun).toHaveLength(3);
+      expect(firstRun.map((m) => m.version)).toEqual([1, 2, 3]);
 
       const secondRun = persistence.migrate(ALL_MIGRATIONS);
       expect(secondRun).toHaveLength(0);
@@ -52,8 +51,8 @@ describe('SqlitePersistence e MigrationRunner', () => {
       expect(health).toEqual({
         engine: 'node:sqlite',
         journalMode: 'WAL',
-        schemaVersion: 2,
-        appliedMigrations: 2,
+        schemaVersion: 3,
+        appliedMigrations: 3,
         healthy: true,
       });
     } finally {
@@ -125,8 +124,8 @@ describe('SqlitePersistence e MigrationRunner', () => {
     const migrations: readonly MigrationDefinition[] = [
       ...ALL_MIGRATIONS,
       {
-        version: 3,
-        name: '0003_broken',
+        version: 4,
+        name: '0004_broken',
         sql: `
           CREATE TABLE partial_table (id TEXT PRIMARY KEY);
           INVALID SQL STATEMENT;
@@ -141,12 +140,12 @@ describe('SqlitePersistence e MigrationRunner', () => {
       persistence.migrate([
         ...ALL_MIGRATIONS,
         {
-          version: 3,
-          name: '0003_fixed',
+          version: 4,
+          name: '0004_fixed',
           sql: 'CREATE TABLE partial_table (id TEXT PRIMARY KEY);',
         },
       ]);
-      expect(persistence.getHealth().schemaVersion).toBe(3);
+      expect(persistence.getHealth().schemaVersion).toBe(4);
     } finally {
       persistence.close();
     }
@@ -243,6 +242,53 @@ describe('SqlitePersistence e MigrationRunner', () => {
           updatedAt: '2026-12-18T00:00:00.000Z',
         }),
       ).toThrow();
+    } finally {
+      persistence.close();
+    }
+  });
+
+  it('persiste e remove configuracoes de integracao em project_integrations', () => {
+    const persistence = new SqlitePersistence(':memory:');
+    persistence.migrate(ALL_MIGRATIONS);
+    try {
+      persistence.projects.save({
+        id: 'proj-int',
+        name: 'Int',
+        rootPath: '/int',
+        memoryLocation: 'project',
+        createdAt: '2026-12-18T00:00:00.000Z',
+        updatedAt: '2026-12-18T00:00:00.000Z',
+      });
+
+      persistence.integrations.save({
+        projectId: 'proj-int',
+        harness: 'antigravity',
+        enabled: true,
+        detailProfile: 'detailed',
+        enableDiagnosticRule: false,
+        authorizedAt: '2026-12-18T02:00:00.000Z',
+        updatedAt: '2026-12-18T02:00:00.000Z',
+      });
+
+      const found = persistence.integrations.findByProjectAndHarness(
+        'proj-int',
+        'antigravity',
+      );
+      expect(found?.detailProfile).toBe('detailed');
+      expect(persistence.integrations.listByProject('proj-int')).toHaveLength(
+        1,
+      );
+
+      persistence.integrations.deleteByProjectAndHarness(
+        'proj-int',
+        'antigravity',
+      );
+      expect(
+        persistence.integrations.findByProjectAndHarness(
+          'proj-int',
+          'antigravity',
+        ),
+      ).toBeNull();
     } finally {
       persistence.close();
     }

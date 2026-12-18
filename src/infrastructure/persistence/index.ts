@@ -3,6 +3,7 @@ import type {
   CursorRepositoryPort,
   DatabaseHealth,
   EventRepositoryPort,
+  IntegrationRepositoryPort,
   MigrationDefinition,
   PersistencePort,
   ProjectRepositoryPort,
@@ -13,6 +14,7 @@ import { ALL_MIGRATIONS } from './migrations';
 import { SqliteCursorRepository } from './sqlite-cursor-repository';
 import { SqliteDatabase } from './sqlite-database';
 import { SqliteEventRepository } from './sqlite-event-repository';
+import { SqliteIntegrationRepository } from './sqlite-integration-repository';
 import { SqliteProjectRepository } from './sqlite-project-repository';
 import { SqliteSessionRepository } from './sqlite-session-repository';
 
@@ -23,6 +25,7 @@ export class SqlitePersistence implements PersistencePort {
   readonly sessions: SessionRepositoryPort;
   readonly events: EventRepositoryPort;
   readonly cursors: CursorRepositoryPort;
+  readonly integrations: IntegrationRepositoryPort;
 
   constructor(filePath: string) {
     this.#db = new SqliteDatabase(filePath);
@@ -31,6 +34,7 @@ export class SqlitePersistence implements PersistencePort {
     this.sessions = new SqliteSessionRepository(this.#db);
     this.events = new SqliteEventRepository(this.#db);
     this.cursors = new SqliteCursorRepository(this.#db);
+    this.integrations = new SqliteIntegrationRepository(this.#db);
   }
 
   migrate(

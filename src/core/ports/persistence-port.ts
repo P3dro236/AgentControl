@@ -1,4 +1,8 @@
 import type { EventQueryFilter, PersistedEvent } from '../domain/event-query';
+import type {
+  IntegrationHarnessId,
+  ProjectIntegrationRecord,
+} from '../domain/integration';
 import type { ProjectRecord } from '../domain/project';
 import type { SessionRecord } from '../domain/session';
 import type { DatabaseHealth } from '../domain/system-status';
@@ -58,11 +62,25 @@ export interface CursorRepositoryPort {
   save(cursor: IngestionCursor): void;
 }
 
+export interface IntegrationRepositoryPort {
+  findByProjectAndHarness(
+    projectId: string,
+    harness: IntegrationHarnessId,
+  ): ProjectIntegrationRecord | null;
+  listByProject(projectId: string): readonly ProjectIntegrationRecord[];
+  save(record: ProjectIntegrationRecord): void;
+  deleteByProjectAndHarness(
+    projectId: string,
+    harness: IntegrationHarnessId,
+  ): void;
+}
+
 export interface PersistencePort extends HealthReadablePort {
   readonly projects: ProjectRepositoryPort;
   readonly sessions: SessionRepositoryPort;
   readonly events: EventRepositoryPort;
   readonly cursors: CursorRepositoryPort;
+  readonly integrations: IntegrationRepositoryPort;
   runInTransaction<T>(work: () => T): T;
   getAppliedMigrations(): readonly AppliedMigration[];
   close(): void;
