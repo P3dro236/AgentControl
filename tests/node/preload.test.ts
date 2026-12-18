@@ -33,13 +33,18 @@ describe('preload bridge isolado', () => {
     expect(Object.keys(api).sort()).toEqual([
       'configureAntigravity',
       'getAntigravityStatus',
+      'getGraphLayout',
+      'getProjectFileDiff',
+      'getSessionGraph',
       'getSystemStatus',
+      'listProjectFiles',
       'listProjects',
       'listSessions',
       'pickDirectory',
       'previewAntigravityConfiguration',
       'queryEvents',
       'registerProject',
+      'setGraphLayout',
       'syncAntigravity',
       'uninstallAntigravity',
     ]);

@@ -9,3 +9,9 @@ export {
   type IncrementalIngestTarget,
   IncrementalJsonlIngestor,
 } from './incremental-jsonl-ingestor';
+export {
+  type InspectProjectFileDiffOptions,
+  type InspectProjectFileTreeOptions,
+  inspectProjectFileDiff,
+  inspectProjectFileTree,
+} from './project-files-inspector';

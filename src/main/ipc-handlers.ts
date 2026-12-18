@@ -9,11 +9,22 @@ import {
   type ProjectIntegrationRecord,
 } from '../core/domain/integration';
 import type { ProjectRecord } from '../core/domain/project';
+import type {
+  ProjectFileDiff,
+  ProjectFileTree,
+} from '../core/domain/project-files';
+import {
+  DEFAULT_GRAPH_LAYOUT,
+  GRAPH_LAYOUT_IDS,
+  type GraphLayoutId,
+} from '../core/domain/session-graph';
 import {
   EVENT_FIDELITIES,
   type EventFidelity,
 } from '../core/events/canonical-event';
 import type { HarnessAdapterPort } from '../core/ports/adapter-port';
+import type { PreferencesRepositoryPort } from '../core/ports/persistence-port';
+import type { GetSessionGraphUseCase } from '../core/use-cases/get-session-graph';
 import type { GetSystemHealthUseCase } from '../core/use-cases/get-system-health';
 import type {
   ListProjectsUseCase,
@@ -34,6 +45,8 @@ import type { WatcherCoordinator } from './watcher-coordinator';
 const LOCALHOST_HOSTS = new Set(['localhost', '127.0.0.1']);
 const FIDELITY_SET = new Set<string>(EVENT_FIDELITIES);
 const DETAIL_PROFILE_SET = new Set<string>(DETAIL_PROFILES);
+const GRAPH_LAYOUT_SET = new Set<string>(GRAPH_LAYOUT_IDS);
+const GRAPH_LAYOUT_PREF_KEY = 'graph.layout';
 const MAX_STRING_LENGTH = 512;
 
 export interface TrustedOriginPolicy {
@@ -118,6 +131,13 @@ export interface IpcHandlersDependencies {
   readonly registerProject?: RegisterProjectUseCase;
   readonly listSessions?: ListSessionsUseCase;
   readonly queryEvents?: QueryEventsUseCase;
+  readonly getSessionGraph?: GetSessionGraphUseCase;
+  readonly preferences?: PreferencesRepositoryPort;
+  readonly listProjectFiles?: (project: ProjectRecord) => ProjectFileTree;
+  readonly getProjectFileDiff?: (
+    project: ProjectRecord,
+    relativePath: string,
+  ) => ProjectFileDiff;
   readonly watchers?: WatcherCoordinator;
   readonly antigravity?: HarnessAdapterPort;
   readonly findProjectById?: (projectId: string) => ProjectRecord | null;
@@ -650,6 +670,157 @@ export function registerIpcHandlers(
         }
         antigravity.uninstall(project);
         return { ok: true, data: { removed: true as const } };
+      },
+    );
+  }
+
+  if (deps.getSessionGraph) {
+    const getSessionGraph = deps.getSessionGraph;
+    registerAuthorizedHandler(
+      IPC_CHANNELS.SESSIONS_GET_GRAPH,
+      options,
+      logError,
+      'SESSION_GRAPH_ERROR',
+      'Falha ao projetar fluxograma da sessão.',
+      (args) => {
+        const payload = args[0];
+        if (
+          args.length !== 1 ||
+          !isPlainObject(payload) ||
+          !isBoundedNonEmptyString(payload.projectId) ||
+          !isBoundedNonEmptyString(payload.sessionId)
+        ) {
+          return invalidArgsResult(
+            'Informe projectId e sessionId válidos para consultar o fluxograma.',
+          );
+        }
+        const graph = getSessionGraph.execute({
+          projectId: payload.projectId,
+          sessionId: payload.sessionId,
+        });
+        if (!graph) {
+          return errorResult(
+            'SESSION_NOT_FOUND',
+            'Sessão informada não foi encontrada para este projeto.',
+          );
+        }
+        return { ok: true, data: graph };
+      },
+    );
+  }
+
+  if (deps.preferences) {
+    const preferences = deps.preferences;
+    registerAuthorizedHandler(
+      IPC_CHANNELS.PREFERENCES_GET_GRAPH_LAYOUT,
+      options,
+      logError,
+      'PREFERENCES_GET_ERROR',
+      'Falha ao consultar layout do fluxograma.',
+      (args) => {
+        if (args.length > 0) {
+          return invalidArgsResult('Este canal não aceita argumentos.');
+        }
+        const stored = preferences.get(GRAPH_LAYOUT_PREF_KEY);
+        const layout: GraphLayoutId =
+          stored && GRAPH_LAYOUT_SET.has(stored)
+            ? (stored as GraphLayoutId)
+            : DEFAULT_GRAPH_LAYOUT;
+        return { ok: true, data: { layout } };
+      },
+    );
+
+    registerAuthorizedHandler(
+      IPC_CHANNELS.PREFERENCES_SET_GRAPH_LAYOUT,
+      options,
+      logError,
+      'PREFERENCES_SET_ERROR',
+      'Falha ao salvar preferência de layout do fluxograma.',
+      (args) => {
+        const payload = args[0];
+        if (
+          args.length !== 1 ||
+          !isPlainObject(payload) ||
+          typeof payload.layout !== 'string' ||
+          !GRAPH_LAYOUT_SET.has(payload.layout)
+        ) {
+          return invalidArgsResult('Layout de fluxograma inválido.');
+        }
+        const layout = payload.layout as GraphLayoutId;
+        preferences.set(
+          GRAPH_LAYOUT_PREF_KEY,
+          layout,
+          new Date().toISOString(),
+        );
+        return { ok: true, data: { layout } };
+      },
+    );
+  }
+
+  if (deps.listProjectFiles && deps.findProjectById) {
+    const listProjectFiles = deps.listProjectFiles;
+    const findProjectById = deps.findProjectById;
+    registerAuthorizedHandler(
+      IPC_CHANNELS.FILES_LIST_TREE,
+      options,
+      logError,
+      'FILES_TREE_ERROR',
+      'Falha ao listar árvore de arquivos do projeto.',
+      (args) => {
+        const payload = args[0];
+        if (
+          args.length !== 1 ||
+          !isPlainObject(payload) ||
+          !isBoundedNonEmptyString(payload.projectId)
+        ) {
+          return invalidArgsResult(
+            'Informe projectId válido para listar arquivos.',
+          );
+        }
+        const project = findProjectById(payload.projectId);
+        if (!project) {
+          return errorResult(
+            'PROJECT_NOT_FOUND',
+            'Projeto informado não foi encontrado.',
+          );
+        }
+        return { ok: true, data: listProjectFiles(project) };
+      },
+    );
+  }
+
+  if (deps.getProjectFileDiff && deps.findProjectById) {
+    const getProjectFileDiff = deps.getProjectFileDiff;
+    const findProjectById = deps.findProjectById;
+    registerAuthorizedHandler(
+      IPC_CHANNELS.FILES_GET_DIFF,
+      options,
+      logError,
+      'FILES_DIFF_ERROR',
+      'Falha ao calcular diff do arquivo.',
+      (args) => {
+        const payload = args[0];
+        if (
+          args.length !== 1 ||
+          !isPlainObject(payload) ||
+          !isBoundedNonEmptyString(payload.projectId) ||
+          !isBoundedNonEmptyString(payload.relativePath, 1_024)
+        ) {
+          return invalidArgsResult(
+            'Informe projectId e relativePath válidos para consultar diff.',
+          );
+        }
+        const project = findProjectById(payload.projectId);
+        if (!project) {
+          return errorResult(
+            'PROJECT_NOT_FOUND',
+            'Projeto informado não foi encontrado.',
+          );
+        }
+        return {
+          ok: true,
+          data: getProjectFileDiff(project, payload.relativePath),
+        };
       },
     );
   }

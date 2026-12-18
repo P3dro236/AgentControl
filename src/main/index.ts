@@ -1,4 +1,8 @@
 import { app, BrowserWindow } from 'electron';
+import {
+  inspectProjectFileDiff,
+  inspectProjectFileTree,
+} from '../infrastructure/filesystem';
 import { bootstrapMainRuntime, type MainRuntimeContext } from './bootstrap';
 import { registerIpcHandlers } from './ipc-handlers';
 import {
@@ -72,6 +76,11 @@ function startApplication(): void {
       registerProject: activeRuntime.registerProject,
       listSessions: activeRuntime.listSessions,
       queryEvents: activeRuntime.queryEvents,
+      getSessionGraph: activeRuntime.getSessionGraph,
+      preferences: activeRuntime.persistence.preferences,
+      listProjectFiles: (project) => inspectProjectFileTree(project),
+      getProjectFileDiff: (project, relativePath) =>
+        inspectProjectFileDiff(project, relativePath),
       watchers: activeRuntime.watchers,
       antigravity: activeRuntime.antigravity,
       findProjectById: (projectId) =>

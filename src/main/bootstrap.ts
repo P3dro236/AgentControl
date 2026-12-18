@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { app } from 'electron';
 import { AntigravityAdapter } from '../adapters/harness/antigravity';
 import type { HarnessAdapterPort } from '../core/ports/adapter-port';
+import { GetSessionGraphUseCase } from '../core/use-cases/get-session-graph';
 import { GetSystemHealthUseCase } from '../core/use-cases/get-system-health';
 import { IngestEventsUseCase } from '../core/use-cases/ingest-events';
 import {
@@ -28,6 +29,7 @@ export interface MainRuntimeContext {
   readonly ingestEvents: IngestEventsUseCase;
   readonly listSessions: ListSessionsUseCase;
   readonly queryEvents: QueryEventsUseCase;
+  readonly getSessionGraph: GetSessionGraphUseCase;
   readonly watchers: WatcherCoordinator;
   readonly antigravity: HarnessAdapterPort;
   readonly shutdown: () => void;
@@ -74,6 +76,7 @@ export function bootstrapMainRuntime(
   const ingestEvents = new IngestEventsUseCase(persistence, sha256Hex);
   const listSessions = new ListSessionsUseCase(persistence.sessions);
   const queryEvents = new QueryEventsUseCase(persistence.events);
+  const getSessionGraph = new GetSessionGraphUseCase(persistence);
   const watchers = new WatcherCoordinator(ingestEvents);
   const antigravity = new AntigravityAdapter({
     persistence,
@@ -105,6 +108,7 @@ export function bootstrapMainRuntime(
     ingestEvents,
     listSessions,
     queryEvents,
+    getSessionGraph,
     watchers,
     antigravity,
     shutdown,

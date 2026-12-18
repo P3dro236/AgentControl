@@ -376,4 +376,123 @@ describe('IPC handlers (seguranca e validacao)', () => {
     ).toMatchObject({ ok: true, data: { removed: true } });
     expect(antigravity.uninstall).toHaveBeenCalledWith(project);
   });
+
+  it('valida canais da Fase 3 (grafo, preferencias de layout, arvore e diff)', () => {
+    const project = {
+      id: 'p1',
+      name: 'demo',
+      rootPath: tmpdir(),
+      memoryLocation: 'project' as const,
+      createdAt: '2026-12-18T00:00:00.000Z',
+      updatedAt: '2026-12-18T00:00:00.000Z',
+    };
+    const prefsStore = new Map<string, string>();
+    const getSessionGraphExecute = vi
+      .fn()
+      .mockImplementation(({ sessionId }) =>
+        sessionId === 's1'
+          ? {
+              projectId: 'p1',
+              session: null,
+              state: 'completed',
+              incompleteDataReasons: [],
+              isTruncated: false,
+              actors: [],
+              tools: [],
+              edges: [],
+              messages: [],
+              fileChanges: [],
+              timeline: [],
+            }
+          : null,
+      );
+    const listFilesMock = vi.fn().mockReturnValue({
+      projectId: 'p1',
+      rootPath: tmpdir(),
+      entries: [],
+      totalFiles: 0,
+      totalDirectories: 0,
+      truncated: false,
+    });
+    const getDiffMock = vi.fn().mockReturnValue({
+      relativePath: 'README.md',
+      status: 'unchanged',
+      addedLines: 0,
+      removedLines: 0,
+      hunks: [],
+    });
+
+    registerIpcHandlers(
+      {
+        getSystemHealth: createUseCase(),
+        getSessionGraph: { execute: getSessionGraphExecute } as never,
+        preferences: {
+          get: (key) => prefsStore.get(key) ?? null,
+          set: (key, value) => {
+            prefsStore.set(key, value);
+          },
+        },
+        findProjectById: (id) => (id === 'p1' ? project : null),
+        listProjectFiles: listFilesMock,
+        getProjectFileDiff: getDiffMock,
+      },
+      { allowedFileUrl: ALLOWED_FILE_URL, platform: 'win32' },
+    );
+
+    const byChannel = new Map(
+      handleMock.mock.calls.map((c) => [
+        c[0] as string,
+        c[1] as (
+          event: { senderFrame: { url: string; parent: unknown } | null },
+          ...args: unknown[]
+        ) => unknown,
+      ]),
+    );
+    const frame = { senderFrame: { url: ALLOWED_FILE_URL, parent: null } };
+
+    expect(
+      byChannel.get(IPC_CHANNELS.PREFERENCES_GET_GRAPH_LAYOUT)?.(frame),
+    ).toMatchObject({ ok: true, data: { layout: 'hierarchy' } });
+
+    expect(
+      byChannel.get(IPC_CHANNELS.PREFERENCES_SET_GRAPH_LAYOUT)?.(frame, {
+        layout: 'invalid',
+      }),
+    ).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENTS' } });
+
+    expect(
+      byChannel.get(IPC_CHANNELS.PREFERENCES_SET_GRAPH_LAYOUT)?.(frame, {
+        layout: 'swimlanes',
+      }),
+    ).toMatchObject({ ok: true, data: { layout: 'swimlanes' } });
+
+    expect(
+      byChannel.get(IPC_CHANNELS.PREFERENCES_GET_GRAPH_LAYOUT)?.(frame),
+    ).toMatchObject({ ok: true, data: { layout: 'swimlanes' } });
+
+    expect(
+      byChannel.get(IPC_CHANNELS.SESSIONS_GET_GRAPH)?.(frame, {
+        projectId: 'p1',
+        sessionId: 'missing',
+      }),
+    ).toMatchObject({ ok: false, error: { code: 'SESSION_NOT_FOUND' } });
+
+    expect(
+      byChannel.get(IPC_CHANNELS.SESSIONS_GET_GRAPH)?.(frame, {
+        projectId: 'p1',
+        sessionId: 's1',
+      }),
+    ).toMatchObject({ ok: true, data: { state: 'completed' } });
+
+    expect(
+      byChannel.get(IPC_CHANNELS.FILES_LIST_TREE)?.(frame, { projectId: 'p1' }),
+    ).toMatchObject({ ok: true, data: { projectId: 'p1' } });
+
+    expect(
+      byChannel.get(IPC_CHANNELS.FILES_GET_DIFF)?.(frame, {
+        projectId: 'p1',
+        relativePath: 'README.md',
+      }),
+    ).toMatchObject({ ok: true, data: { status: 'unchanged' } });
+  });
 });

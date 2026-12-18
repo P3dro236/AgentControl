@@ -5,6 +5,10 @@ import type {
   AntigravityConfigurePayload,
   AntigravityPreviewPayload,
   AntigravityProjectPayload,
+  GetProjectFileDiffPayload,
+  GetSessionGraphPayload,
+  GraphLayoutPreferencePayload,
+  ListProjectFilesPayload,
   ListSessionsPayload,
   QueryEventsPayload,
   RegisterProjectPayload,
@@ -36,6 +40,16 @@ const agentControlBridge: AgentControlBridge = {
       IPC_CHANNELS.INTEGRATIONS_ANTIGRAVITY_UNINSTALL,
       payload,
     ),
+  getSessionGraph: (payload: GetSessionGraphPayload) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SESSIONS_GET_GRAPH, payload),
+  getGraphLayout: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_GET_GRAPH_LAYOUT),
+  setGraphLayout: (payload: GraphLayoutPreferencePayload) =>
+    ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_SET_GRAPH_LAYOUT, payload),
+  listProjectFiles: (payload: ListProjectFilesPayload) =>
+    ipcRenderer.invoke(IPC_CHANNELS.FILES_LIST_TREE, payload),
+  getProjectFileDiff: (payload: GetProjectFileDiffPayload) =>
+    ipcRenderer.invoke(IPC_CHANNELS.FILES_GET_DIFF, payload),
 };
 
 contextBridge.exposeInMainWorld('agentControl', agentControlBridge);

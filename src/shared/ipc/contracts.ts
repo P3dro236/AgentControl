@@ -14,7 +14,32 @@ import type {
   ProjectIntegrationRecord,
 } from '../../core/domain/integration';
 import type { MemoryLocation, ProjectRecord } from '../../core/domain/project';
+import type {
+  DiffHunk,
+  DiffLine,
+  DiffLineKind,
+  ProjectFileDiff,
+  ProjectFileDiffReason,
+  ProjectFileDiffStatus,
+  ProjectFileTree,
+  ProjectTreeEntry,
+} from '../../core/domain/project-files';
 import type { SessionRecord } from '../../core/domain/session';
+import type {
+  GraphActorKind,
+  GraphActorNode,
+  GraphDirectionalEdge,
+  GraphFileChangeItem,
+  GraphLayoutId,
+  GraphLayoutSpec,
+  GraphMessageItem,
+  GraphNodeStatus,
+  GraphTimelineItem,
+  GraphToolInvocationItem,
+  GraphToolNode,
+  SessionGraphModel,
+  SessionGraphState,
+} from '../../core/domain/session-graph';
 import type {
   DatabaseHealth,
   SystemStatus,
@@ -30,13 +55,34 @@ export type {
   DatabaseHealth,
   DetailProfile,
   DetailProfileSpec,
+  DiffHunk,
+  DiffLine,
+  DiffLineKind,
   EventFidelity,
   EventQueryFilter,
+  GraphActorKind,
+  GraphActorNode,
+  GraphDirectionalEdge,
+  GraphFileChangeItem,
+  GraphLayoutId,
+  GraphLayoutSpec,
+  GraphMessageItem,
+  GraphNodeStatus,
+  GraphTimelineItem,
+  GraphToolInvocationItem,
+  GraphToolNode,
   HarnessDetectionResult,
   MemoryLocation,
   PersistedEvent,
+  ProjectFileDiff,
+  ProjectFileDiffReason,
+  ProjectFileDiffStatus,
+  ProjectFileTree,
   ProjectIntegrationRecord,
   ProjectRecord,
+  ProjectTreeEntry,
+  SessionGraphModel,
+  SessionGraphState,
   SessionRecord,
   SystemStatus,
 };
@@ -84,6 +130,24 @@ export interface AntigravityConfigurePayload extends AntigravityPreviewPayload {
   readonly authorized: boolean;
 }
 
+export interface GetSessionGraphPayload {
+  readonly projectId: string;
+  readonly sessionId: string;
+}
+
+export interface GraphLayoutPreferencePayload {
+  readonly layout: GraphLayoutId;
+}
+
+export interface ListProjectFilesPayload {
+  readonly projectId: string;
+}
+
+export interface GetProjectFileDiffPayload {
+  readonly projectId: string;
+  readonly relativePath: string;
+}
+
 export interface IpcError {
   readonly code: string;
   readonly message: string;
@@ -121,4 +185,17 @@ export interface AgentControlBridge {
   uninstallAntigravity(
     payload: AntigravityProjectPayload,
   ): Promise<IpcResult<{ readonly removed: true }>>;
+  getSessionGraph(
+    payload: GetSessionGraphPayload,
+  ): Promise<IpcResult<SessionGraphModel>>;
+  getGraphLayout(): Promise<IpcResult<GraphLayoutPreferencePayload>>;
+  setGraphLayout(
+    payload: GraphLayoutPreferencePayload,
+  ): Promise<IpcResult<GraphLayoutPreferencePayload>>;
+  listProjectFiles(
+    payload: ListProjectFilesPayload,
+  ): Promise<IpcResult<ProjectFileTree>>;
+  getProjectFileDiff(
+    payload: GetProjectFileDiffPayload,
+  ): Promise<IpcResult<ProjectFileDiff>>;
 }

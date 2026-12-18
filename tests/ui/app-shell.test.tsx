@@ -125,6 +125,50 @@ function createBridge(
       ok: true,
       data: { removed: true },
     }),
+    getSessionGraph: vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        projectId: 'proj-1',
+        session: null,
+        state: 'empty',
+        incompleteDataReasons: [],
+        isTruncated: false,
+        actors: [],
+        tools: [],
+        edges: [],
+        messages: [],
+        fileChanges: [],
+        timeline: [],
+      },
+    }),
+    getGraphLayout: vi
+      .fn()
+      .mockResolvedValue({ ok: true, data: { layout: 'hierarchy' } }),
+    setGraphLayout: vi.fn().mockImplementation(async ({ layout }) => ({
+      ok: true,
+      data: { layout },
+    })),
+    listProjectFiles: vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        projectId: 'proj-1',
+        rootPath: '/repos/agent-control',
+        entries: [],
+        totalFiles: 0,
+        totalDirectories: 0,
+        truncated: false,
+      },
+    }),
+    getProjectFileDiff: vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        relativePath: 'README.md',
+        status: 'unchanged',
+        addedLines: 0,
+        removedLines: 0,
+        hunks: [],
+      },
+    }),
     ...overrides,
   };
 }
