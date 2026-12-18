@@ -75,12 +75,18 @@ export interface IntegrationRepositoryPort {
   ): void;
 }
 
+export interface PreferencesRepositoryPort {
+  get(key: string): string | null;
+  set(key: string, value: string, updatedAt: string): void;
+}
+
 export interface PersistencePort extends HealthReadablePort {
   readonly projects: ProjectRepositoryPort;
   readonly sessions: SessionRepositoryPort;
   readonly events: EventRepositoryPort;
   readonly cursors: CursorRepositoryPort;
   readonly integrations: IntegrationRepositoryPort;
+  readonly preferences: PreferencesRepositoryPort;
   runInTransaction<T>(work: () => T): T;
   getAppliedMigrations(): readonly AppliedMigration[];
   close(): void;

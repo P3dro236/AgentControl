@@ -1,0 +1,246 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import {
+  createTranscriptCorrelationState,
+  parseAntigravityTranscriptRecord,
+} from '../../src/adapters/harness/antigravity';
+import type { PersistedEvent } from '../../src/core/domain/event-query';
+import type { SessionRecord } from '../../src/core/domain/session';
+import {
+  normalizeProjectRelativePath,
+  projectSessionGraph,
+} from '../../src/core/domain/session-graph';
+import { CANONICAL_EVENT_TYPES } from '../../src/core/events/canonical-event';
+import { GetSessionGraphUseCase } from '../../src/core/use-cases/get-session-graph';
+import { IngestEventsUseCase } from '../../src/core/use-cases/ingest-events';
+import { RegisterProjectUseCase } from '../../src/core/use-cases/manage-projects';
+import { sha256Hex } from '../../src/infrastructure/filesystem';
+import {
+  ALL_MIGRATIONS,
+  SqlitePersistence,
+} from '../../src/infrastructure/persistence';
+
+const FIXTURE_PATH = resolve(
+  process.cwd(),
+  'tests/fixtures/antigravity/real-session-anonymized.transcript.jsonl',
+);
+
+describe('SessionGraph projection (Fase 3)', () => {
+  it('retorna estado empty quando nenhuma sessao esta selecionada preservando fileChanges do projeto', () => {
+    const fsEvent: PersistedEvent = {
+      rowSeq: 1,
+      dedupKey: 'k-fs',
+      event: {
+        id: 'evt-fs-1',
+        schemaVersion: 1,
+        source: { harness: 'filesystem', adapterVersion: '0.1.0' },
+        projectId: 'p1',
+        occurredAt: '2026-12-18T10:00:00.000Z',
+        receivedAt: '2026-12-18T10:00:01.000Z',
+        type: CANONICAL_EVENT_TYPES.FILE_MODIFIED,
+        data: {
+          path: 'src/index.ts',
+          change: 'modified',
+          source: 'filesystem',
+        },
+        fidelity: 'native',
+      },
+    };
+
+    const model = projectSessionGraph({
+      projectId: 'p1',
+      projectRootPath: '/workspace/demo-app',
+      session: null,
+      sessionEvents: [],
+      projectFileEvents: [fsEvent],
+    });
+
+    expect(model.state).toBe('empty');
+    expect(model.actors).toEqual([]);
+    expect(model.tools).toEqual([]);
+    expect(model.edges).toEqual([]);
+    expect(model.fileChanges).toHaveLength(1);
+    expect(model.fileChanges[0]?.source).toBe('filesystem');
+    expect(model.fileChanges[0]?.relativePath).toBe('src/index.ts');
+  });
+
+  it('projeta fixture real do Antigravity com delegacao, ida e volta, ferramentas agrupadas, fases e preservacao pos-conclusao', () => {
+    const convId = '11111111-1111-4111-8111-111111111111';
+    const subId = '22222222-2222-4222-8222-222222222222';
+    const rawLines = readFileSync(FIXTURE_PATH, 'utf8')
+      .split('\n')
+      .filter((line) => line.trim().length > 0);
+    const state = createTranscriptCorrelationState();
+
+    const persistence = new SqlitePersistence(':memory:');
+    persistence.migrate(ALL_MIGRATIONS);
+    try {
+      const { project } = new RegisterProjectUseCase(
+        persistence.projects,
+        sha256Hex,
+      ).execute({ name: 'demo-app', rootPath: '/workspace/demo-app' });
+      const ingest = new IngestEventsUseCase(persistence, sha256Hex);
+
+      for (const line of rawLines) {
+        const parsed: unknown = JSON.parse(line);
+        const events = parseAntigravityTranscriptRecord(parsed, {
+          projectId: project.id,
+          conversationId: convId,
+          sourcePath: FIXTURE_PATH,
+          detailProfile: 'detailed',
+          receivedAt: '2026-12-18T10:00:30.000Z',
+          state,
+        });
+        ingest.execute(events);
+      }
+
+      // Evento independente do filesystem (nao atribuido ao agente).
+      ingest.execute([
+        {
+          source: { harness: 'filesystem', adapterVersion: '0.1.0' },
+          projectId: project.id,
+          occurredAt: '2026-12-18T10:00:25.000Z',
+          receivedAt: '2026-12-18T10:00:25.100Z',
+          type: CANONICAL_EVENT_TYPES.FILE_MODIFIED,
+          data: {
+            path: 'README.md',
+            change: 'modified',
+            source: 'filesystem',
+          },
+          fidelity: 'native',
+        },
+      ]);
+
+      const useCase = new GetSessionGraphUseCase(persistence);
+      const model = useCase.execute({
+        projectId: project.id,
+        sessionId: convId,
+      });
+
+      expect(model).not.toBeNull();
+      expect(model?.state).toBe('active');
+
+      // Atores: user, agente principal e subagente Independent Reviewer.
+      const actorIds = model?.actors.map((a) => a.id);
+      expect(actorIds).toContain('user');
+      expect(actorIds).toContain(convId);
+      expect(actorIds).toContain(subId);
+
+      const mainAgent = model?.actors.find((a) => a.id === convId);
+      const subAgent = model?.actors.find((a) => a.id === subId);
+      expect(mainAgent?.phase).toBe('planning');
+      expect(subAgent?.label).toBe('Independent Reviewer');
+      expect(subAgent?.parentAgentId).toBe(convId);
+
+      // Pares direcionais de ida e volta (main -> sub e sub -> main).
+      const forward = model?.edges.find(
+        (e) => e.fromNodeId === convId && e.toNodeId === subId,
+      );
+      const backward = model?.edges.find(
+        (e) => e.fromNodeId === subId && e.toNodeId === convId,
+      );
+      expect(forward).toBeDefined();
+      expect(forward?.hasOppositePair).toBe(true);
+      expect(forward?.hasDelegation).toBe(true);
+      expect(forward?.isReturnFlow).toBe(false);
+      expect(backward).toBeDefined();
+      expect(backward?.hasOppositePair).toBe(true);
+      expect(backward?.isReturnFlow).toBe(true);
+
+      // Ferramenta run_command agrupada (2 invocacoes, 1 falha exitCode 1, CommandLine preservado).
+      const runCmd = model?.tools.find(
+        (t) => t.agentId === convId && t.toolName === 'run_command',
+      );
+      expect(runCmd?.invocationCount).toBe(2);
+      expect(runCmd?.succeededCount).toBe(1);
+      expect(runCmd?.failedCount).toBe(1);
+      expect(
+        runCmd?.invocations.some((i) => i.commandLine === 'npm test'),
+      ).toBe(true);
+      expect(
+        runCmd?.invocations.some(
+          (i) => i.commandLine === 'npm run lint' && i.exitCode === 1,
+        ),
+      ).toBe(true);
+
+      // Distincao harness vs filesystem nos arquivos alterados.
+      const parserFile = model?.fileChanges.find(
+        (f) => f.relativePath === 'src/parser.ts',
+      );
+      const readmeFile = model?.fileChanges.find(
+        (f) => f.relativePath === 'README.md',
+      );
+      expect(parserFile?.source).toBe('harness');
+      expect(parserFile?.agentId).toBe(convId);
+      expect(parserFile?.isExternalPath).toBe(false);
+      expect(readmeFile?.source).toBe('filesystem');
+      expect(readmeFile?.agentId).toBeUndefined();
+
+      // Sessao concluida preserva grafo com isActive=false.
+      const completedSession: SessionRecord = {
+        ...(model?.session as SessionRecord),
+        status: 'completed',
+      };
+      const completedModel = projectSessionGraph({
+        projectId: project.id,
+        projectRootPath: project.rootPath,
+        session: completedSession,
+        sessionEvents: persistence.events.query({
+          projectId: project.id,
+          sessionId: convId,
+          limit: 500,
+        }),
+      });
+      expect(completedModel.state).toBe('completed');
+      expect(completedModel.actors.every((a) => !a.isActive)).toBe(true);
+      expect(completedModel.edges.every((e) => !e.isActive)).toBe(true);
+    } finally {
+      persistence.close();
+    }
+  });
+
+  it('sinaliza motivos de dados incompletos para sessao observedLate e isTruncated', () => {
+    const session: SessionRecord = {
+      id: 'sess-late',
+      projectId: 'p1',
+      harness: 'antigravity',
+      status: 'running',
+      observedLate: true,
+      firstEventAt: '2026-12-18T10:00:00.000Z',
+      lastEventAt: '2026-12-18T10:00:05.000Z',
+      eventCount: 1,
+      createdAt: '2026-12-18T10:00:00.000Z',
+      updatedAt: '2026-12-18T10:00:05.000Z',
+    };
+
+    const model = projectSessionGraph({
+      projectId: 'p1',
+      session,
+      sessionEvents: [],
+      isTruncated: true,
+    });
+
+    expect(model.incompleteDataReasons.length).toBeGreaterThanOrEqual(2);
+    expect(
+      model.incompleteDataReasons.some((r) =>
+        r.includes('observada tardiamente'),
+      ),
+    ).toBe(true);
+    expect(model.incompleteDataReasons.some((r) => r.includes('5.000'))).toBe(
+      true,
+    );
+  });
+
+  it('normaliza caminhos relativos POSIX e Windows com deteccao de caminho externo', () => {
+    expect(
+      normalizeProjectRelativePath('C:\\dev\\repo\\src\\a.ts', 'c:\\dev\\repo'),
+    ).toEqual({ relativePath: 'src/a.ts', isExternalPath: false });
+    expect(
+      normalizeProjectRelativePath('/etc/passwd', '/workspace/repo'),
+    ).toEqual({ relativePath: '/etc/passwd', isExternalPath: true });
+    expect(
+      normalizeProjectRelativePath('../outside.ts', '/workspace/repo'),
+    ).toEqual({ relativePath: '../outside.ts', isExternalPath: true });
+  });
+});

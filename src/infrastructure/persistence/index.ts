@@ -6,6 +6,7 @@ import type {
   IntegrationRepositoryPort,
   MigrationDefinition,
   PersistencePort,
+  PreferencesRepositoryPort,
   ProjectRepositoryPort,
   SessionRepositoryPort,
 } from '../../core/ports/persistence-port';
@@ -15,6 +16,7 @@ import { SqliteCursorRepository } from './sqlite-cursor-repository';
 import { SqliteDatabase } from './sqlite-database';
 import { SqliteEventRepository } from './sqlite-event-repository';
 import { SqliteIntegrationRepository } from './sqlite-integration-repository';
+import { SqlitePreferencesRepository } from './sqlite-preferences-repository';
 import { SqliteProjectRepository } from './sqlite-project-repository';
 import { SqliteSessionRepository } from './sqlite-session-repository';
 
@@ -26,6 +28,7 @@ export class SqlitePersistence implements PersistencePort {
   readonly events: EventRepositoryPort;
   readonly cursors: CursorRepositoryPort;
   readonly integrations: IntegrationRepositoryPort;
+  readonly preferences: PreferencesRepositoryPort;
 
   constructor(filePath: string) {
     this.#db = new SqliteDatabase(filePath);
@@ -35,6 +38,7 @@ export class SqlitePersistence implements PersistencePort {
     this.events = new SqliteEventRepository(this.#db);
     this.cursors = new SqliteCursorRepository(this.#db);
     this.integrations = new SqliteIntegrationRepository(this.#db);
+    this.preferences = new SqlitePreferencesRepository(this.#db);
   }
 
   migrate(
@@ -75,5 +79,6 @@ export { SqliteCursorRepository } from './sqlite-cursor-repository';
 export { SqliteDatabase } from './sqlite-database';
 export { SqliteEventRepository } from './sqlite-event-repository';
 export { SqliteIntegrationRepository } from './sqlite-integration-repository';
+export { SqlitePreferencesRepository } from './sqlite-preferences-repository';
 export { SqliteProjectRepository } from './sqlite-project-repository';
 export { SqliteSessionRepository } from './sqlite-session-repository';

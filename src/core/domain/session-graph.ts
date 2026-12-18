@@ -1,0 +1,1120 @@
+import {
+  CANONICAL_EVENT_TYPES,
+  type EventFidelity,
+  type FileChangeKind,
+  type FileChangeSource,
+  type MessageContentFormat,
+  type MessageDirection,
+  type MessageVisibility,
+  type ToolStatus,
+} from '../events/canonical-event';
+import type { PersistedEvent } from './event-query';
+import type { SessionRecord } from './session';
+
+export const GRAPH_LAYOUT_IDS = ['hierarchy', 'swimlanes', 'radial'] as const;
+
+export type GraphLayoutId = (typeof GRAPH_LAYOUT_IDS)[number];
+
+export const DEFAULT_GRAPH_LAYOUT: GraphLayoutId = 'hierarchy';
+
+export interface GraphLayoutSpec {
+  readonly id: GraphLayoutId;
+  readonly label: string;
+  readonly shortLabel: string;
+  readonly summary: string;
+  readonly bestFor: string;
+}
+
+export const GRAPH_LAYOUT_SPECS: readonly GraphLayoutSpec[] = [
+  {
+    id: 'hierarchy',
+    label: 'Hierárquico · Delegação',
+    shortLabel: 'Hierárquico',
+    summary:
+      'Camadas por profundidade de delegação com curvas paralelas para ida e volta e ferramentas acopladas ao agente.',
+    bestFor: 'Delegação pai → subagente e visão estrutural.',
+  },
+  {
+    id: 'swimlanes',
+    label: 'Raias Temporais · Ida e Volta',
+    shortLabel: 'Raias',
+    summary:
+      'Colunas por ator com linhas de vida verticais e setas horizontais cronológicas para cada mensagem.',
+    bestFor: 'Ordem temporal e inspeção de mensagens de ida e volta.',
+  },
+  {
+    id: 'radial',
+    label: 'Radial · Hub de Ferramentas',
+    shortLabel: 'Radial',
+    summary:
+      'Agente coordenador ao centro, subagentes em órbita interna e ferramentas agrupadas em arcos externos.',
+    bestFor: 'Associação de ferramentas por agente e sessões com alto leque.',
+  },
+] as const;
+
+export type GraphActorKind = 'user' | 'agent' | 'subagent';
+export type GraphNodeStatus =
+  'running' | 'completed' | 'failed' | 'idle' | 'unknown';
+export type SessionGraphState = 'empty' | 'active' | 'completed' | 'failed';
+
+export interface GraphActorNode {
+  readonly id: string;
+  readonly kind: GraphActorKind;
+  readonly label: string;
+  readonly sublabel?: string;
+  readonly parentAgentId?: string;
+  readonly status: GraphNodeStatus;
+  readonly phase?: string;
+  readonly fidelity: EventFidelity;
+  readonly isActive: boolean;
+  readonly observedLate: boolean;
+  readonly firstSeenAt: string;
+  readonly lastSeenAt: string;
+  readonly messageSentCount: number;
+  readonly messageReceivedCount: number;
+  readonly toolInvocationCount: number;
+  readonly failedToolCount: number;
+  readonly touchedFileCount: number;
+}
+
+export interface GraphToolInvocationItem {
+  readonly id: string;
+  readonly eventId: string;
+  readonly agentId: string;
+  readonly toolName: string;
+  readonly status: ToolStatus;
+  readonly startedAt?: string;
+  readonly completedAt?: string;
+  readonly exitCode?: number;
+  readonly commandLine?: string;
+  readonly inputSummary?: string;
+  readonly outputSummary?: string;
+  readonly fidelity: EventFidelity;
+}
+
+export interface GraphToolNode {
+  readonly id: string;
+  readonly agentId: string;
+  readonly toolName: string;
+  readonly invocationCount: number;
+  readonly runningCount: number;
+  readonly succeededCount: number;
+  readonly failedCount: number;
+  readonly latestStatus: ToolStatus;
+  readonly lastInvokedAt: string;
+  readonly fidelity: EventFidelity;
+  readonly invocations: readonly GraphToolInvocationItem[];
+}
+
+export interface GraphMessageItem {
+  readonly id: string;
+  readonly eventId: string;
+  readonly fromNodeId: string;
+  readonly toNodeId: string;
+  readonly direction: MessageDirection;
+  readonly kind: 'delegation' | 'message';
+  readonly occurredAt: string;
+  readonly sequence?: number;
+  readonly visibility: MessageVisibility;
+  readonly summary?: string;
+  readonly content?: string;
+  readonly contentFormat?: MessageContentFormat;
+  readonly role?: string;
+  readonly fidelity: EventFidelity;
+}
+
+export interface GraphDirectionalEdge {
+  readonly id: string;
+  readonly fromNodeId: string;
+  readonly toNodeId: string;
+  readonly hasOppositePair: boolean;
+  readonly isReturnFlow: boolean;
+  readonly hasDelegation: boolean;
+  readonly messageCount: number;
+  readonly latestAt: string;
+  readonly isActive: boolean;
+  readonly fidelity: EventFidelity;
+  readonly previewText?: string;
+  readonly messageIds: readonly string[];
+}
+
+export interface GraphFileChangeItem {
+  readonly id: string;
+  readonly eventId: string;
+  readonly path: string;
+  readonly relativePath: string;
+  readonly isExternalPath: boolean;
+  readonly change: FileChangeKind;
+  readonly previousPath?: string;
+  readonly source: FileChangeSource;
+  readonly sessionId?: string;
+  readonly agentId?: string;
+  readonly occurredAt: string;
+  readonly beforeHash?: string;
+  readonly afterHash?: string;
+  readonly fidelity: EventFidelity;
+}
+
+export interface GraphTimelineItem {
+  readonly eventId: string;
+  readonly occurredAt: string;
+  readonly sequence?: number;
+  readonly type: string;
+  readonly actorId?: string;
+  readonly summary: string;
+  readonly fidelity: EventFidelity;
+}
+
+export interface SessionGraphModel {
+  readonly projectId: string;
+  readonly session: SessionRecord | null;
+  readonly state: SessionGraphState;
+  readonly incompleteDataReasons: readonly string[];
+  readonly isTruncated: boolean;
+  readonly actors: readonly GraphActorNode[];
+  readonly tools: readonly GraphToolNode[];
+  readonly edges: readonly GraphDirectionalEdge[];
+  readonly messages: readonly GraphMessageItem[];
+  readonly fileChanges: readonly GraphFileChangeItem[];
+  readonly timeline: readonly GraphTimelineItem[];
+}
+
+export interface ProjectSessionGraphInput {
+  readonly projectId: string;
+  readonly projectRootPath?: string;
+  readonly session: SessionRecord | null;
+  readonly sessionEvents: readonly PersistedEvent[];
+  readonly projectFileEvents?: readonly PersistedEvent[];
+  readonly isTruncated?: boolean;
+}
+
+const WINDOWS_DRIVE_REGEX = /^[a-zA-Z]:\//;
+const USER_NODE_ID = 'user';
+const MAX_PREVIEW_CHARS = 120;
+const MAX_SUMMARY_CHARS = 4_000;
+
+function trimNonEmpty(value: unknown): string | undefined {
+  if (typeof value !== 'string') {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function truncate(value: string, maxChars: number): string {
+  return value.length <= maxChars ? value : `${value.slice(0, maxChars)}…`;
+}
+
+function formatPayloadPreview(value: unknown): string | undefined {
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+  if (typeof value === 'string') {
+    return value.length > 0 ? truncate(value, MAX_SUMMARY_CHARS) : undefined;
+  }
+  try {
+    return truncate(JSON.stringify(value, null, 2), MAX_SUMMARY_CHARS);
+  } catch {
+    return undefined;
+  }
+}
+
+export function normalizeProjectRelativePath(
+  rawPath: string,
+  projectRootPath?: string,
+): { readonly relativePath: string; readonly isExternalPath: boolean } {
+  const unifiedRaw = rawPath.replace(/\\/g, '/').trim();
+  const isAbs =
+    unifiedRaw.startsWith('/') || WINDOWS_DRIVE_REGEX.test(unifiedRaw);
+
+  if (!isAbs) {
+    const cleaned = unifiedRaw.replace(/^\.\//, '');
+    return {
+      relativePath: cleaned,
+      isExternalPath: cleaned.startsWith('../') || cleaned === '..',
+    };
+  }
+
+  if (!projectRootPath) {
+    return { relativePath: unifiedRaw, isExternalPath: true };
+  }
+
+  const unifiedRoot = projectRootPath.replace(/\\/g, '/').replace(/\/+$/, '');
+  const caseInsensitive = WINDOWS_DRIVE_REGEX.test(unifiedRoot);
+  const cmpRaw = caseInsensitive ? unifiedRaw.toLowerCase() : unifiedRaw;
+  const cmpRoot = caseInsensitive ? unifiedRoot.toLowerCase() : unifiedRoot;
+
+  if (cmpRaw.startsWith(`${cmpRoot}/`)) {
+    return {
+      relativePath: unifiedRaw.slice(unifiedRoot.length + 1),
+      isExternalPath: false,
+    };
+  }
+
+  return { relativePath: unifiedRaw, isExternalPath: true };
+}
+
+function comparePersistedEvents(a: PersistedEvent, b: PersistedEvent): number {
+  const ta = Date.parse(a.event.occurredAt);
+  const tb = Date.parse(b.event.occurredAt);
+  if (!Number.isNaN(ta) && !Number.isNaN(tb) && ta !== tb) {
+    return ta - tb;
+  }
+  const sa = a.event.sequence ?? Number.MAX_SAFE_INTEGER;
+  const sb = b.event.sequence ?? Number.MAX_SAFE_INTEGER;
+  if (sa !== sb) {
+    return sa - sb;
+  }
+  return a.rowSeq - b.rowSeq;
+}
+
+function mapFileChangeEvent(
+  record: PersistedEvent,
+  projectRootPath?: string,
+): GraphFileChangeItem | null {
+  const { event } = record;
+  const rawPath = trimNonEmpty(event.data.path);
+  if (!rawPath) {
+    return null;
+  }
+  const rawChange = event.data.change;
+  const change: FileChangeKind =
+    rawChange === 'created' ||
+    rawChange === 'modified' ||
+    rawChange === 'deleted' ||
+    rawChange === 'renamed'
+      ? rawChange
+      : event.type === CANONICAL_EVENT_TYPES.FILE_CREATED
+        ? 'created'
+        : event.type === CANONICAL_EVENT_TYPES.FILE_DELETED
+          ? 'deleted'
+          : event.type === CANONICAL_EVENT_TYPES.FILE_RENAMED
+            ? 'renamed'
+            : 'modified';
+  const rawSource = event.data.source;
+  const source: FileChangeSource =
+    rawSource === 'filesystem' || event.source.harness === 'filesystem'
+      ? 'filesystem'
+      : 'harness';
+  const { relativePath, isExternalPath } = normalizeProjectRelativePath(
+    rawPath,
+    projectRootPath,
+  );
+  const previousPath = trimNonEmpty(event.data.previousPath);
+  return {
+    id: `file:${event.id}`,
+    eventId: event.id,
+    path: rawPath,
+    relativePath,
+    isExternalPath,
+    change,
+    ...(previousPath
+      ? {
+          previousPath: normalizeProjectRelativePath(
+            previousPath,
+            projectRootPath,
+          ).relativePath,
+        }
+      : {}),
+    source,
+    ...(event.sessionId ? { sessionId: event.sessionId } : {}),
+    ...(source === 'harness' && event.actor?.id
+      ? { agentId: event.actor.id }
+      : {}),
+    occurredAt: event.occurredAt,
+    ...(trimNonEmpty(event.data.beforeHash)
+      ? { beforeHash: trimNonEmpty(event.data.beforeHash) }
+      : {}),
+    ...(trimNonEmpty(event.data.afterHash)
+      ? { afterHash: trimNonEmpty(event.data.afterHash) }
+      : {}),
+    fidelity: event.fidelity,
+  };
+}
+
+function summarizeTimelineEvent(record: PersistedEvent): string {
+  const { type, data } = record.event;
+  if (type === CANONICAL_EVENT_TYPES.PHASE_CHANGED) {
+    return `Fase alterada para ${trimNonEmpty(data.phase) ?? 'desconhecida'}`;
+  }
+  if (type === CANONICAL_EVENT_TYPES.AGENT_DELEGATED) {
+    return `Delegou para ${trimNonEmpty(data.role) ?? trimNonEmpty(data.toAgentId) ?? 'subagente'}`;
+  }
+  if (
+    type === CANONICAL_EVENT_TYPES.TOOL_STARTED ||
+    type === CANONICAL_EVENT_TYPES.TOOL_COMPLETED ||
+    type === CANONICAL_EVENT_TYPES.TOOL_FAILED
+  ) {
+    const tool = trimNonEmpty(data.toolName) ?? 'ferramenta';
+    const exit =
+      typeof data.exitCode === 'number' ? ` (exit ${data.exitCode})` : '';
+    return `${tool} · ${type.replace('tool.', '')}${exit}`;
+  }
+  if (
+    type === CANONICAL_EVENT_TYPES.AGENT_MESSAGE_SENT ||
+    type === CANONICAL_EVENT_TYPES.AGENT_MESSAGE_RECEIVED
+  ) {
+    const preview = trimNonEmpty(data.summary) ?? trimNonEmpty(data.content);
+    if (preview) {
+      return truncate(preview, MAX_PREVIEW_CHARS);
+    }
+    return data.visibility === 'metadata-only'
+      ? 'Mensagem (somente metadados)'
+      : 'Mensagem';
+  }
+  if (type.startsWith('file.')) {
+    return `${type.replace('file.', '')}: ${trimNonEmpty(data.path) ?? '—'}`;
+  }
+  return type;
+}
+
+interface MutableActor {
+  id: string;
+  kind: GraphActorKind;
+  label: string;
+  sublabel?: string;
+  parentAgentId?: string;
+  status: GraphNodeStatus;
+  phase?: string;
+  fidelity: EventFidelity;
+  observedLate: boolean;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  messageSentCount: number;
+  messageReceivedCount: number;
+  toolInvocationCount: number;
+  failedToolCount: number;
+  touchedFiles: Set<string>;
+}
+
+interface MutableInvocation {
+  id: string;
+  eventId: string;
+  agentId: string;
+  toolName: string;
+  status: ToolStatus;
+  startedAt?: string;
+  completedAt?: string;
+  exitCode?: number;
+  commandLine?: string;
+  inputSummary?: string;
+  outputSummary?: string;
+  fidelity: EventFidelity;
+}
+
+function collectProjectFileChanges(
+  records: readonly PersistedEvent[],
+  projectRootPath?: string,
+): GraphFileChangeItem[] {
+  const seen = new Set<string>();
+  const items: GraphFileChangeItem[] = [];
+  for (const record of [...records].sort(comparePersistedEvents).reverse()) {
+    if (!record.event.type.startsWith('file.') || seen.has(record.event.id)) {
+      continue;
+    }
+    seen.add(record.event.id);
+    const mapped = mapFileChangeEvent(record, projectRootPath);
+    if (mapped) {
+      items.push(mapped);
+    }
+  }
+  return items;
+}
+
+function shortId(id: string): string {
+  return id.length <= 10 ? id : `${id.slice(0, 8)}…`;
+}
+
+export function projectSessionGraph(
+  input: ProjectSessionGraphInput,
+): SessionGraphModel {
+  const { projectId, projectRootPath, session } = input;
+  const isTruncated = Boolean(input.isTruncated);
+  const projectFileChanges = collectProjectFileChanges(
+    input.projectFileEvents ?? [],
+    projectRootPath,
+  );
+
+  if (!session) {
+    return {
+      projectId,
+      session: null,
+      state: 'empty',
+      incompleteDataReasons: [],
+      isTruncated: false,
+      actors: [],
+      tools: [],
+      edges: [],
+      messages: [],
+      fileChanges: projectFileChanges,
+      timeline: [],
+    };
+  }
+
+  const sortedEvents = [...input.sessionEvents].sort(comparePersistedEvents);
+  const sessionRunning = session.status === 'running';
+  const state: SessionGraphState = sessionRunning
+    ? 'active'
+    : session.status === 'failed'
+      ? 'failed'
+      : 'completed';
+
+  const actors = new Map<string, MutableActor>();
+  const invocations = new Map<string, MutableInvocation>();
+  const messages: GraphMessageItem[] = [];
+  const timeline: GraphTimelineItem[] = [];
+  const fileChangesByEventId = new Map<string, GraphFileChangeItem>();
+  for (const item of projectFileChanges) {
+    fileChangesByEventId.set(item.eventId, item);
+  }
+
+  let hasInferred = false;
+  let hasHiddenMessages = false;
+  let hasMissingToolStart = false;
+  let lastActiveActorId: string | undefined;
+
+  const ensureActor = (
+    id: string,
+    kind: GraphActorKind,
+    at: string,
+    defaults: {
+      label?: string;
+      sublabel?: string;
+      parentAgentId?: string;
+      fidelity?: EventFidelity;
+      observedLate?: boolean;
+    } = {},
+  ): MutableActor => {
+    const existing = actors.get(id);
+    if (existing) {
+      if (at < existing.firstSeenAt) {
+        existing.firstSeenAt = at;
+      }
+      if (at > existing.lastSeenAt) {
+        existing.lastSeenAt = at;
+      }
+      if (defaults.label && existing.label.endsWith('…')) {
+        existing.label = defaults.label;
+      }
+      if (defaults.sublabel && !existing.sublabel) {
+        existing.sublabel = defaults.sublabel;
+      }
+      if (defaults.parentAgentId && !existing.parentAgentId) {
+        existing.parentAgentId = defaults.parentAgentId;
+      }
+      if (defaults.fidelity === 'native' && existing.fidelity !== 'native') {
+        existing.fidelity = 'native';
+      }
+      return existing;
+    }
+
+    const fallbackLabel =
+      kind === 'user'
+        ? 'Usuário'
+        : kind === 'agent'
+          ? (session.title ?? 'Agente principal')
+          : shortId(id);
+
+    const created: MutableActor = {
+      id,
+      kind,
+      label: defaults.label ?? fallbackLabel,
+      ...(defaults.sublabel ? { sublabel: defaults.sublabel } : {}),
+      ...(defaults.parentAgentId
+        ? { parentAgentId: defaults.parentAgentId }
+        : {}),
+      status:
+        kind === 'user'
+          ? 'completed'
+          : sessionRunning
+            ? 'running'
+            : session.status === 'failed'
+              ? 'failed'
+              : 'completed',
+      fidelity: defaults.fidelity ?? 'native',
+      observedLate: Boolean(defaults.observedLate),
+      firstSeenAt: at,
+      lastSeenAt: at,
+      messageSentCount: 0,
+      messageReceivedCount: 0,
+      toolInvocationCount: 0,
+      failedToolCount: 0,
+      touchedFiles: new Set<string>(),
+    };
+    actors.set(id, created);
+    return created;
+  };
+
+  // Garante nó central do agente raiz da sessão.
+  ensureActor(session.id, 'agent', session.firstEventAt, {
+    label: session.title ?? 'Agente principal',
+    sublabel: shortId(session.id),
+    observedLate: session.observedLate,
+  });
+
+  for (const record of sortedEvents) {
+    const { event } = record;
+    if (event.fidelity === 'inferred') {
+      hasInferred = true;
+    }
+
+    const actorId = event.actor?.id;
+    const actorKind = event.actor?.kind;
+    if (actorId && (actorKind === 'agent' || actorKind === 'subagent')) {
+      ensureActor(actorId, actorKind, event.occurredAt, {
+        ...(actorKind === 'subagent' && event.actor?.label
+          ? { label: event.actor.label }
+          : {}),
+        ...(actorKind === 'agent' && event.actor?.label
+          ? { sublabel: event.actor.label }
+          : {}),
+        fidelity: event.fidelity,
+      });
+      lastActiveActorId = actorId;
+    }
+
+    timeline.push({
+      eventId: event.id,
+      occurredAt: event.occurredAt,
+      ...(event.sequence !== undefined ? { sequence: event.sequence } : {}),
+      type: event.type,
+      ...(actorId
+        ? { actorId }
+        : actorKind === 'user'
+          ? { actorId: USER_NODE_ID }
+          : {}),
+      summary: summarizeTimelineEvent(record),
+      fidelity: event.fidelity,
+    });
+
+    if (event.type === CANONICAL_EVENT_TYPES.PHASE_CHANGED) {
+      const targetId = actorId ?? session.id;
+      const target = ensureActor(targetId, 'agent', event.occurredAt);
+      const phase = trimNonEmpty(event.data.phase);
+      if (phase) {
+        target.phase = phase;
+      }
+      continue;
+    }
+
+    if (event.type === CANONICAL_EVENT_TYPES.AGENT_STARTED && actorId) {
+      const kind: GraphActorKind =
+        actorKind === 'subagent' ? 'subagent' : 'agent';
+      const parentAgentId = trimNonEmpty(event.data.parentAgentId);
+      const role = trimNonEmpty(event.data.role);
+      const node = ensureActor(actorId, kind, event.occurredAt, {
+        ...(role ? { label: role } : {}),
+        ...(parentAgentId ? { parentAgentId } : {}),
+        fidelity: event.fidelity,
+      });
+      if (role) {
+        node.label = role;
+      }
+      if (parentAgentId) {
+        node.parentAgentId = parentAgentId;
+      }
+      node.status = sessionRunning ? 'running' : node.status;
+      continue;
+    }
+
+    if (
+      (event.type === CANONICAL_EVENT_TYPES.AGENT_COMPLETED ||
+        event.type === CANONICAL_EVENT_TYPES.AGENT_FAILED) &&
+      actorId
+    ) {
+      const node = actors.get(actorId);
+      if (node) {
+        node.status =
+          event.type === CANONICAL_EVENT_TYPES.AGENT_FAILED
+            ? 'failed'
+            : 'completed';
+      }
+      continue;
+    }
+
+    if (event.type === CANONICAL_EVENT_TYPES.AGENT_DELEGATED) {
+      const fromId = trimNonEmpty(event.data.fromAgentId) ?? session.id;
+      const toId = trimNonEmpty(event.data.toAgentId);
+      if (!toId) {
+        continue;
+      }
+      const role = trimNonEmpty(event.data.role);
+      const typeName = trimNonEmpty(event.data.typeName);
+      const fromNode = ensureActor(
+        fromId,
+        fromId === session.id ? 'agent' : 'subagent',
+        event.occurredAt,
+      );
+      const toNode = ensureActor(toId, 'subagent', event.occurredAt, {
+        ...(role ? { label: role } : {}),
+        ...(typeName ? { sublabel: typeName } : { sublabel: shortId(toId) }),
+        parentAgentId: fromId,
+        fidelity: event.fidelity,
+      });
+      if (role) {
+        toNode.label = role;
+      }
+      if (typeName) {
+        toNode.sublabel = typeName;
+      }
+      toNode.parentAgentId = fromId;
+      fromNode.messageSentCount += 1;
+      toNode.messageReceivedCount += 1;
+      messages.push({
+        id: `msg:${event.id}`,
+        eventId: event.id,
+        fromNodeId: fromId,
+        toNodeId: toId,
+        direction: 'outbound',
+        kind: 'delegation',
+        occurredAt: event.occurredAt,
+        ...(event.sequence !== undefined ? { sequence: event.sequence } : {}),
+        visibility: 'summary',
+        summary: role ? `Delegação: ${role}` : 'Delegação de subagente',
+        ...(role ? { role } : {}),
+        fidelity: event.fidelity,
+      });
+      continue;
+    }
+
+    if (
+      event.type === CANONICAL_EVENT_TYPES.AGENT_MESSAGE_SENT ||
+      event.type === CANONICAL_EVENT_TYPES.AGENT_MESSAGE_RECEIVED
+    ) {
+      const rawFrom = trimNonEmpty(event.data.fromAgentId);
+      const rawTo = trimNonEmpty(event.data.toAgentId);
+      const direction: MessageDirection =
+        event.type === CANONICAL_EVENT_TYPES.AGENT_MESSAGE_RECEIVED
+          ? 'inbound'
+          : 'outbound';
+
+      const fromId =
+        rawFrom ??
+        (actorKind === 'user'
+          ? USER_NODE_ID
+          : direction === 'outbound'
+            ? (actorId ?? session.id)
+            : USER_NODE_ID);
+      const toId =
+        rawTo ??
+        (direction === 'inbound' ? session.id : (actorId ?? session.id));
+
+      const fromKind: GraphActorKind =
+        fromId === USER_NODE_ID
+          ? 'user'
+          : fromId === session.id
+            ? 'agent'
+            : 'subagent';
+      const toKind: GraphActorKind =
+        toId === USER_NODE_ID
+          ? 'user'
+          : toId === session.id
+            ? 'agent'
+            : 'subagent';
+
+      const fromWasKnown = actors.has(fromId);
+      const toWasKnown = actors.has(toId);
+      const fromNode = ensureActor(fromId, fromKind, event.occurredAt, {
+        ...(!fromWasKnown && fromKind === 'subagent'
+          ? {
+              parentAgentId: session.id,
+              fidelity: 'inferred',
+              observedLate: true,
+              sublabel: shortId(fromId),
+            }
+          : {}),
+      });
+      const toNode = ensureActor(toId, toKind, event.occurredAt, {
+        ...(!toWasKnown && toKind === 'subagent'
+          ? {
+              parentAgentId: session.id,
+              fidelity: 'inferred',
+              observedLate: true,
+              sublabel: shortId(toId),
+            }
+          : {}),
+      });
+
+      const rawVis = event.data.visibility;
+      const visibility: MessageVisibility =
+        rawVis === 'full' ||
+        rawVis === 'summary' ||
+        rawVis === 'metadata-only' ||
+        rawVis === 'redacted'
+          ? rawVis
+          : 'metadata-only';
+      if (visibility === 'metadata-only' || visibility === 'redacted') {
+        hasHiddenMessages = true;
+      }
+
+      fromNode.messageSentCount += 1;
+      toNode.messageReceivedCount += 1;
+      messages.push({
+        id: `msg:${event.id}`,
+        eventId: event.id,
+        fromNodeId: fromId,
+        toNodeId: toId,
+        direction,
+        kind: 'message',
+        occurredAt: event.occurredAt,
+        ...(event.sequence !== undefined ? { sequence: event.sequence } : {}),
+        visibility,
+        ...(trimNonEmpty(event.data.summary)
+          ? { summary: trimNonEmpty(event.data.summary) }
+          : {}),
+        ...(trimNonEmpty(event.data.content)
+          ? { content: trimNonEmpty(event.data.content) }
+          : {}),
+        ...(typeof event.data.contentFormat === 'string'
+          ? { contentFormat: event.data.contentFormat as MessageContentFormat }
+          : {}),
+        fidelity: event.fidelity,
+      });
+      continue;
+    }
+
+    if (
+      event.type === CANONICAL_EVENT_TYPES.TOOL_STARTED ||
+      event.type === CANONICAL_EVENT_TYPES.TOOL_COMPLETED ||
+      event.type === CANONICAL_EVENT_TYPES.TOOL_FAILED
+    ) {
+      const ownerId =
+        actorId && (actorKind === 'agent' || actorKind === 'subagent')
+          ? actorId
+          : session.id;
+      ensureActor(
+        ownerId,
+        ownerId === session.id ? 'agent' : 'subagent',
+        event.occurredAt,
+      );
+      const toolName = trimNonEmpty(event.data.toolName) ?? 'unknown_tool';
+      const invocationId =
+        trimNonEmpty(event.correlationId) ??
+        trimNonEmpty(event.data.invocationId) ??
+        event.id;
+      const commandLine = isPlainRecord(event.data.input)
+        ? trimNonEmpty(event.data.input.CommandLine)
+        : undefined;
+      const existing = invocations.get(invocationId);
+
+      if (event.type === CANONICAL_EVENT_TYPES.TOOL_STARTED) {
+        if (existing) {
+          existing.startedAt =
+            trimNonEmpty(event.data.startedAt) ?? event.occurredAt;
+          if (
+            existing.toolName === 'unknown_tool' &&
+            toolName !== 'unknown_tool'
+          ) {
+            existing.toolName = toolName;
+          }
+          if (commandLine && !existing.commandLine) {
+            existing.commandLine = commandLine;
+          }
+          const inputSum = formatPayloadPreview(event.data.input);
+          if (inputSum && !existing.inputSummary) {
+            existing.inputSummary = inputSum;
+          }
+        } else {
+          const inputSum = formatPayloadPreview(event.data.input);
+          invocations.set(invocationId, {
+            id: invocationId,
+            eventId: event.id,
+            agentId: ownerId,
+            toolName,
+            status: 'running',
+            startedAt: trimNonEmpty(event.data.startedAt) ?? event.occurredAt,
+            ...(commandLine ? { commandLine } : {}),
+            ...(inputSum ? { inputSummary: inputSum } : {}),
+            fidelity: event.fidelity,
+          });
+        }
+      } else {
+        const finalStatus: ToolStatus =
+          event.type === CANONICAL_EVENT_TYPES.TOOL_FAILED
+            ? 'failed'
+            : 'succeeded';
+        const exitCode =
+          typeof event.data.exitCode === 'number'
+            ? event.data.exitCode
+            : undefined;
+        const outputSum = formatPayloadPreview(event.data.output);
+        if (existing) {
+          existing.status = finalStatus;
+          existing.completedAt =
+            trimNonEmpty(event.data.completedAt) ?? event.occurredAt;
+          if (exitCode !== undefined) {
+            existing.exitCode = exitCode;
+          }
+          if (outputSum) {
+            existing.outputSummary = outputSum;
+          }
+        } else {
+          if (toolName === 'unknown_tool') {
+            hasMissingToolStart = true;
+          }
+          invocations.set(invocationId, {
+            id: invocationId,
+            eventId: event.id,
+            agentId: ownerId,
+            toolName,
+            status: finalStatus,
+            ...(trimNonEmpty(event.data.startedAt)
+              ? { startedAt: trimNonEmpty(event.data.startedAt) }
+              : {}),
+            completedAt:
+              trimNonEmpty(event.data.completedAt) ?? event.occurredAt,
+            ...(exitCode !== undefined ? { exitCode } : {}),
+            ...(commandLine ? { commandLine } : {}),
+            ...(outputSum ? { outputSummary: outputSum } : {}),
+            fidelity: event.fidelity,
+          });
+        }
+      }
+      continue;
+    }
+
+    if (event.type.startsWith('file.')) {
+      const mapped = mapFileChangeEvent(record, projectRootPath);
+      if (mapped) {
+        fileChangesByEventId.set(mapped.eventId, mapped);
+        if (mapped.source === 'harness' && mapped.agentId) {
+          const owner = actors.get(mapped.agentId);
+          owner?.touchedFiles.add(mapped.relativePath);
+        }
+      }
+    }
+  }
+
+  // Agrupa ferramentas por (agentId, toolName).
+  const toolGroups = new Map<string, MutableInvocation[]>();
+  for (const inv of invocations.values()) {
+    const key = `tool:${inv.agentId}:${inv.toolName}`;
+    const list = toolGroups.get(key) ?? [];
+    list.push(inv);
+    toolGroups.set(key, list);
+  }
+
+  const tools: GraphToolNode[] = [];
+  const agentsWithRunningTool = new Set<string>();
+  for (const [groupId, list] of toolGroups.entries()) {
+    const first = list[0];
+    if (!first) {
+      continue;
+    }
+    let runningCount = 0;
+    let succeededCount = 0;
+    let failedCount = 0;
+    let lastInvokedAt =
+      first.startedAt ?? first.completedAt ?? session.lastEventAt;
+    let latestStatus: ToolStatus = first.status;
+    let fidelity: EventFidelity = 'native';
+
+    for (const inv of list) {
+      const at = inv.completedAt ?? inv.startedAt ?? session.lastEventAt;
+      if (at >= lastInvokedAt) {
+        lastInvokedAt = at;
+        latestStatus = inv.status;
+      }
+      if (inv.status === 'running') {
+        runningCount += 1;
+      } else if (inv.status === 'succeeded') {
+        succeededCount += 1;
+      } else if (inv.status === 'failed') {
+        failedCount += 1;
+      }
+      if (inv.fidelity === 'inferred') {
+        fidelity = 'inferred';
+      } else if (inv.fidelity === 'derived' && fidelity === 'native') {
+        fidelity = 'derived';
+      }
+    }
+
+    if (runningCount > 0 && sessionRunning) {
+      agentsWithRunningTool.add(first.agentId);
+    }
+
+    const owner = actors.get(first.agentId);
+    if (owner) {
+      owner.toolInvocationCount += list.length;
+      owner.failedToolCount += failedCount;
+    }
+
+    tools.push({
+      id: groupId,
+      agentId: first.agentId,
+      toolName: first.toolName,
+      invocationCount: list.length,
+      runningCount,
+      succeededCount,
+      failedCount,
+      latestStatus:
+        !sessionRunning && latestStatus === 'running'
+          ? 'unknown'
+          : latestStatus,
+      lastInvokedAt,
+      fidelity,
+      invocations: list,
+    });
+  }
+  tools.sort((a, b) => a.toolName.localeCompare(b.toolName));
+
+  // Agrega arestas direcionais por (fromNodeId, toNodeId).
+  const edgeMap = new Map<
+    string,
+    {
+      fromNodeId: string;
+      toNodeId: string;
+      hasDelegation: boolean;
+      messageCount: number;
+      latestAt: string;
+      fidelity: EventFidelity;
+      previewText?: string;
+      messageIds: string[];
+    }
+  >();
+  for (const msg of messages) {
+    if (msg.fromNodeId === msg.toNodeId) {
+      continue;
+    }
+    const key = `edge:${msg.fromNodeId}->${msg.toNodeId}`;
+    const existing = edgeMap.get(key);
+    const preview =
+      trimNonEmpty(msg.summary) ??
+      (msg.content ? truncate(msg.content, MAX_PREVIEW_CHARS) : undefined);
+    if (existing) {
+      existing.hasDelegation =
+        existing.hasDelegation || msg.kind === 'delegation';
+      existing.messageCount += 1;
+      if (msg.occurredAt >= existing.latestAt) {
+        existing.latestAt = msg.occurredAt;
+      }
+      if (preview) {
+        existing.previewText = preview;
+      }
+      existing.messageIds.push(msg.id);
+      if (msg.fidelity === 'inferred') {
+        existing.fidelity = 'inferred';
+      }
+    } else {
+      edgeMap.set(key, {
+        fromNodeId: msg.fromNodeId,
+        toNodeId: msg.toNodeId,
+        hasDelegation: msg.kind === 'delegation',
+        messageCount: 1,
+        latestAt: msg.occurredAt,
+        fidelity: msg.fidelity,
+        ...(preview ? { previewText: preview } : {}),
+        messageIds: [msg.id],
+      });
+    }
+  }
+
+  const latestMessage = messages.at(-1);
+  const edges: GraphDirectionalEdge[] = [];
+  for (const [id, entry] of edgeMap.entries()) {
+    const oppositeKey = `edge:${entry.toNodeId}->${entry.fromNodeId}`;
+    const fromActor = actors.get(entry.fromNodeId);
+    const isReturnFlow =
+      fromActor?.kind === 'subagent' &&
+      fromActor.parentAgentId === entry.toNodeId;
+    edges.push({
+      id,
+      fromNodeId: entry.fromNodeId,
+      toNodeId: entry.toNodeId,
+      hasOppositePair: edgeMap.has(oppositeKey),
+      isReturnFlow,
+      hasDelegation: entry.hasDelegation,
+      messageCount: entry.messageCount,
+      latestAt: entry.latestAt,
+      isActive:
+        sessionRunning &&
+        latestMessage !== undefined &&
+        latestMessage.fromNodeId === entry.fromNodeId &&
+        latestMessage.toNodeId === entry.toNodeId,
+      fidelity: entry.fidelity,
+      ...(entry.previewText ? { previewText: entry.previewText } : {}),
+      messageIds: entry.messageIds,
+    });
+  }
+
+  const actorList: GraphActorNode[] = [...actors.values()]
+    .map((actor) => ({
+      id: actor.id,
+      kind: actor.kind,
+      label: actor.label,
+      ...(actor.sublabel ? { sublabel: actor.sublabel } : {}),
+      ...(actor.parentAgentId ? { parentAgentId: actor.parentAgentId } : {}),
+      status: actor.status,
+      ...(actor.phase ? { phase: actor.phase } : {}),
+      fidelity: actor.fidelity,
+      isActive:
+        sessionRunning &&
+        actor.kind !== 'user' &&
+        (agentsWithRunningTool.has(actor.id) || actor.id === lastActiveActorId),
+      observedLate: actor.observedLate,
+      firstSeenAt: actor.firstSeenAt,
+      lastSeenAt: actor.lastSeenAt,
+      messageSentCount: actor.messageSentCount,
+      messageReceivedCount: actor.messageReceivedCount,
+      toolInvocationCount: actor.toolInvocationCount,
+      failedToolCount: actor.failedToolCount,
+      touchedFileCount: actor.touchedFiles.size,
+    }))
+    .sort((a, b) => {
+      const rank = (kind: GraphActorKind) =>
+        kind === 'user' ? 0 : kind === 'agent' ? 1 : 2;
+      if (rank(a.kind) !== rank(b.kind)) {
+        return rank(a.kind) - rank(b.kind);
+      }
+      return a.firstSeenAt.localeCompare(b.firstSeenAt);
+    });
+
+  const incompleteDataReasons: string[] = [];
+  if (session.observedLate) {
+    incompleteDataReasons.push(
+      'Sessão observada tardiamente: eventos anteriores ao início da captura estão indisponíveis.',
+    );
+  }
+  if (isTruncated) {
+    incompleteDataReasons.push(
+      'Limite de 5.000 eventos atingido para esta projeção; eventos excedentes não foram carregados.',
+    );
+  }
+  if (hasMissingToolStart) {
+    incompleteDataReasons.push(
+      'Algumas chamadas de ferramenta não possuem evento inicial registrado.',
+    );
+  }
+  if (hasInferred || actorList.some((a) => a.fidelity === 'inferred')) {
+    incompleteDataReasons.push(
+      'Contém itens rotulados como inferidos quando faltaram metadados nativos.',
+    );
+  }
+  if (hasHiddenMessages) {
+    incompleteDataReasons.push(
+      'Algumas mensagens exibem apenas metadados (perfil Essencial ou conteúdo redigido).',
+    );
+  }
+
+  const allFileChanges = [...fileChangesByEventId.values()].sort((a, b) =>
+    b.occurredAt.localeCompare(a.occurredAt),
+  );
+
+  return {
+    projectId,
+    session,
+    state,
+    incompleteDataReasons,
+    isTruncated,
+    actors: actorList,
+    tools,
+    edges,
+    messages,
+    fileChanges: allFileChanges,
+    timeline,
+  };
+}

@@ -79,7 +79,7 @@ export const ARCHITECTURE_MODULES: readonly ArchitectureModuleDescriptor[] = [
     responsibility:
       'Projecao de eventos em nos de agentes, ferramentas e arestas.',
     roadmapPhase: 3,
-    status: 'planned',
+    status: 'active',
   },
   {
     id: 'context-manager',
