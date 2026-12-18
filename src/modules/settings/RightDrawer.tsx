@@ -43,6 +43,13 @@ const DRAWER_ITEMS: readonly DrawerItem[] = [
     phase: 'Ativo · F6',
     active: true,
   },
+  {
+    id: 'history',
+    label: 'Histórico e métricas',
+    detail: 'Duração, falhas, ferramentas, comparação e relatórios.',
+    phase: 'Ativo · F7',
+    active: true,
+  },
 ] as const;
 
 interface RightDrawerProps {
@@ -50,7 +57,7 @@ interface RightDrawerProps {
   readonly graphLayout: GraphLayoutId;
   readonly onChangeGraphLayout: (layout: GraphLayoutId) => void;
   readonly onOpenModule?: (
-    moduleId: 'files' | 'context' | 'skills' | 'create-skill',
+    moduleId: 'files' | 'context' | 'skills' | 'create-skill' | 'history',
   ) => void;
 }
 
@@ -119,7 +126,8 @@ export function RightDrawer({
                 (item.id === 'files' ||
                   item.id === 'context' ||
                   item.id === 'skills' ||
-                  item.id === 'create-skill');
+                  item.id === 'create-skill' ||
+                  item.id === 'history');
               const content = (
                 <>
                   <div className="drawer-item-top">
@@ -149,7 +157,8 @@ export function RightDrawer({
                             | 'files'
                             | 'context'
                             | 'skills'
-                            | 'create-skill',
+                            | 'create-skill'
+                            | 'history',
                         )
                       }
                     >

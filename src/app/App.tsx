@@ -264,13 +264,15 @@ export function App() {
   }, []);
 
   const handleOpenDrawerModule = useCallback(
-    (moduleId: 'files' | 'context' | 'skills' | 'create-skill') => {
+    (moduleId: 'files' | 'context' | 'skills' | 'create-skill' | 'history') => {
       setActiveTab(
         moduleId === 'context'
           ? 'memory'
           : moduleId === 'skills' || moduleId === 'create-skill'
             ? 'skills'
-            : 'files',
+            : moduleId === 'history'
+              ? 'history'
+              : 'files',
       );
       if (moduleId === 'create-skill') {
         setOpenCreateSkillSignal((n) => n + 1);
@@ -278,6 +280,31 @@ export function App() {
       setDrawerOpen(false);
     },
     [],
+  );
+
+  const handleInspectSessionInGraph = useCallback(
+    (sessionId: string) => {
+      handleSelectSession(sessionId);
+      setActiveTab('graph');
+    },
+    [handleSelectSession],
+  );
+
+  const handleSessionDeleted = useCallback(
+    (sessionId: string) => {
+      setSessions((prev) => prev.filter((s) => s.id !== sessionId));
+      setSelectedSessionId((current) => {
+        if (current === sessionId) {
+          setGraph(null);
+          return null;
+        }
+        return current;
+      });
+      if (selectedProjectId) {
+        void loadProjectDetails(selectedProjectId);
+      }
+    },
+    [selectedProjectId, loadProjectDetails],
   );
 
   const registerPath = useCallback(
@@ -401,6 +428,8 @@ export function App() {
           onRefreshEvents={handleRefresh}
           onClearSession={() => handleSelectSession(null)}
           onProjectUpdated={handleProjectUpdated}
+          onInspectSessionInGraph={handleInspectSessionInGraph}
+          onSessionDeleted={handleSessionDeleted}
         />
         <RightDrawer
           open={drawerOpen}

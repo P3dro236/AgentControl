@@ -1344,7 +1344,7 @@ describe('App shell da Fase 1', () => {
     );
 
     render(<App />);
-    expect(await screen.findByText('Fase 6')).toBeTruthy();
+    expect(await screen.findByText('Fase 7')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('tab', { name: 'Memória' }));
     expect(
@@ -2148,5 +2148,305 @@ describe('App shell da Fase 1', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Desfazer' }));
     expect(screen.queryByText('Linha verificada pela IA.')).toBeNull();
+  });
+
+  it('cobre fluxo da Fase 7: aba Histórico, métricas, comparação A vs B, pesquisa de eventos, relatório e exclusão confirmada', async () => {
+    const writeTextMock = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: writeTextMock },
+      configurable: true,
+    });
+
+    const project = {
+      id: 'proj-1',
+      name: 'AgentControl',
+      rootPath: '/repos/agent-control',
+      memoryLocation: 'project' as const,
+      createdAt: '2026-12-18T00:00:00.000Z',
+      updatedAt: '2026-12-18T00:00:00.000Z',
+    };
+    const s1 = {
+      id: 'sess-a',
+      projectId: 'proj-1',
+      harness: 'antigravity' as const,
+      title: 'Execução Base',
+      status: 'completed' as const,
+      startedAt: '2026-12-18T09:00:00.000Z',
+      endedAt: '2026-12-18T09:00:10.000Z',
+      observedLate: false,
+      firstEventAt: '2026-12-18T09:00:00.000Z',
+      lastEventAt: '2026-12-18T09:00:10.000Z',
+      eventCount: 4,
+      createdAt: '2026-12-18T09:00:00.000Z',
+      updatedAt: '2026-12-18T09:00:10.000Z',
+    };
+    const s2 = {
+      ...s1,
+      id: 'sess-b',
+      title: 'Execução Falha',
+      status: 'failed' as const,
+      lastEventAt: '2026-12-18T10:00:25.000Z',
+      endedAt: '2026-12-18T10:00:25.000Z',
+      startedAt: '2026-12-18T10:00:00.000Z',
+      eventCount: 6,
+    };
+
+    const overviewData = {
+      projectId: 'proj-1',
+      projectName: 'AgentControl',
+      generatedAt: '2026-12-18T12:00:00.000Z',
+      filter: { projectId: 'proj-1' },
+      isTruncated: false,
+      analyzedEventCount: 10,
+      totalSessionsInProject: 2,
+      matchingSessionCount: 2,
+      completedSessions: 1,
+      failedSessions: 1,
+      runningSessions: 0,
+      unknownSessions: 0,
+      observedLateSessions: 0,
+      terminalFailureRate: 0.5,
+      avgDurationMs: 17_500,
+      medianDurationMs: 17_500,
+      maxDurationMs: 25_000,
+      totalToolInvocations: 4,
+      totalToolFailures: 1,
+      totalAgentFailures: 0,
+      totalDiagnostics: 0,
+      unassignedEventCount: 0,
+      unassignedFileChangeCount: 0,
+      knownToolNames: ['run_command'],
+      tools: [
+        {
+          toolName: 'run_command',
+          invocations: 4,
+          succeeded: 3,
+          failed: 1,
+          failureRate: 0.25,
+          running: 0,
+          measuredCount: 4,
+          totalDurationMs: 1200,
+          avgDurationMs: 300,
+          maxDurationMs: 600,
+        },
+      ],
+      failures: [
+        {
+          eventId: 'ev-fail-1',
+          sessionId: 'sess-b',
+          sessionTitle: 'Execução Falha',
+          occurredAt: '2026-12-18T10:00:20.000Z',
+          category: 'tool' as const,
+          label: 'run_command',
+          detail: 'exit code 1',
+          fidelity: 'native' as const,
+        },
+      ],
+      sessions: [
+        {
+          session: s2,
+          durationMs: 25_000,
+          durationKind: 'native' as const,
+          agentCount: 1,
+          subagentCount: 0,
+          delegationCount: 0,
+          messageCount: 0,
+          toolInvocationCount: 2,
+          toolSucceededCount: 1,
+          toolFailedCount: 1,
+          toolRunningCount: 0,
+          agentFailureCount: 0,
+          sessionFailureCount: 1,
+          diagnosticCount: 0,
+          totalFailureSignals: 2,
+          fileChangeCount: 1,
+          distinctFilesTouched: ['src/b.ts'],
+          inferredEventCount: 0,
+          toolsUsed: ['run_command'],
+        },
+        {
+          session: s1,
+          durationMs: 10_000,
+          durationKind: 'native' as const,
+          agentCount: 1,
+          subagentCount: 0,
+          delegationCount: 0,
+          messageCount: 0,
+          toolInvocationCount: 2,
+          toolSucceededCount: 2,
+          toolFailedCount: 0,
+          toolRunningCount: 0,
+          agentFailureCount: 0,
+          sessionFailureCount: 0,
+          diagnosticCount: 0,
+          totalFailureSignals: 0,
+          fileChangeCount: 0,
+          distinctFilesTouched: [],
+          inferredEventCount: 0,
+          toolsUsed: ['run_command'],
+        },
+      ],
+      improvementRecommendations: [
+        {
+          id: 'tool-failure-run_command',
+          priority: 'alta' as const,
+          title: 'Reduzir falhas na ferramenta run_command',
+          evidence: '1 falha em 4 invocações.',
+          action: 'Validar pré-condições.',
+        },
+      ],
+      markdownReport: '# Relatório de Histórico\n\n- Tudo ok.\n',
+    };
+
+    const compareMock = vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        projectId: 'proj-1',
+        projectName: 'AgentControl',
+        generatedAt: '2026-12-18T12:00:00.000Z',
+        base: overviewData.sessions[1],
+        candidate: overviewData.sessions[0],
+        deltas: {
+          durationDeltaMs: 15_000,
+          eventCountDelta: 2,
+          toolInvocationDelta: 0,
+          toolFailureDelta: 1,
+          agentFailureDelta: 0,
+          subagentCountDelta: 0,
+          delegationCountDelta: 0,
+          messageCountDelta: 0,
+          fileChangeDelta: 1,
+        },
+        toolComparisons: [],
+        files: { shared: [], onlyBase: [], onlyCandidate: ['src/b.ts'] },
+        caveats: [],
+        recommendations: overviewData.improvementRecommendations,
+        markdownReport: '# Comparação\n',
+      },
+    });
+    const searchEventsMock = vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        totalMatching: 1,
+        limit: 50,
+        offset: 0,
+        hasMore: false,
+        events: [
+          {
+            rowSeq: 1,
+            dedupKey: 'dk-1',
+            event: {
+              id: 'ev-fail-1',
+              schemaVersion: 1,
+              source: { harness: 'antigravity', adapterVersion: '1.0.0' },
+              projectId: 'proj-1',
+              sessionId: 'sess-b',
+              occurredAt: '2026-12-18T10:00:20.000Z',
+              receivedAt: '2026-12-18T10:00:20.000Z',
+              type: 'tool.failed',
+              data: { toolName: 'run_command', message: 'exit code 1' },
+              fidelity: 'native',
+            },
+          },
+        ],
+      },
+    });
+    const exportReportMock = vi.fn().mockResolvedValue({
+      ok: true,
+      data: { canceled: false, exportedPath: '/tmp/relatorio.md' },
+    });
+    const exportJsonMock = vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        canceled: false,
+        exportedPath: '/tmp/backup.json',
+        sessionCount: 2,
+        eventCount: 10,
+      },
+    });
+    const deleteSessionMock = vi.fn().mockResolvedValue({
+      ok: true,
+      data: { removed: true, deletedEvents: 6 },
+    });
+
+    setBridge(
+      createBridge({
+        listProjects: vi.fn().mockResolvedValue({ ok: true, data: [project] }),
+        listSessions: vi.fn().mockResolvedValue({ ok: true, data: [s2, s1] }),
+        getHistoryOverview: vi.fn().mockResolvedValue({
+          ok: true,
+          data: overviewData,
+        }),
+        compareHistorySessions: compareMock,
+        searchHistoryEvents: searchEventsMock,
+        exportHistoryReport: exportReportMock,
+        exportHistoryProjectJson: exportJsonMock,
+        deleteHistorySession: deleteSessionMock,
+      }),
+    );
+
+    render(<App />);
+
+    // Abre pelo atalho do RightDrawer
+    fireEvent.click(screen.getByRole('button', { name: 'Módulos' }));
+    fireEvent.click(
+      await screen.findByRole('button', { name: /Histórico e métricas/ }),
+    );
+
+    expect(
+      await screen.findByText(/Histórico e métricas · AgentControl/),
+    ).toBeTruthy();
+    expect(screen.getByText(/Retenção indefinida/)).toBeTruthy();
+    expect(screen.getAllByText('run_command').length).toBeGreaterThan(0);
+
+    // Comparar execuções
+    fireEvent.click(screen.getByRole('button', { name: 'Comparar execuções' }));
+    expect(await screen.findByText('Deltas (B − A)')).toBeTruthy();
+    expect(screen.getByText('+15.0 s')).toBeTruthy();
+
+    // Pesquisa de eventos
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Pesquisa de eventos' }),
+    );
+    expect(await screen.findByText(/Exibindo 1 de 1 eventos/)).toBeTruthy();
+
+    // Relatório e plano + copiar + exportar
+    fireEvent.click(screen.getByRole('button', { name: 'Relatório e plano' }));
+    expect(
+      await screen.findByText('Reduzir falhas na ferramenta run_command'),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Copiar Markdown' }));
+    expect(writeTextMock).toHaveBeenCalledWith(overviewData.markdownReport);
+    expect(
+      await screen.findByText('Markdown bruto do relatório copiado.'),
+    ).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Exportar relatório (.md)' }),
+    );
+    expect(
+      await screen.findByText('Relatório Markdown exportado.'),
+    ).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Exportar backup (.json)' }),
+    );
+    expect(
+      await screen.findByText(
+        /Backup JSON exportado \(2 sessões, 10 eventos\)/,
+      ),
+    ).toBeTruthy();
+
+    // Volta à visão geral e exclui sessão com confirmação
+    fireEvent.click(screen.getByRole('button', { name: 'Visão geral' }));
+    const deleteButtons = screen.getAllByRole('button', { name: 'Excluir' });
+    fireEvent.click(deleteButtons[0] as HTMLElement);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar exclusão' }));
+    expect(
+      await screen.findByText(/Sessão excluída \(6 evento\(s\) removidos\)/),
+    ).toBeTruthy();
+    expect(deleteSessionMock).toHaveBeenCalledWith({
+      projectId: 'proj-1',
+      sessionId: 'sess-b',
+      confirmed: true,
+    });
   });
 });

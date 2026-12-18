@@ -14,6 +14,7 @@ import {
   type GraphSelection,
   SessionGraphCanvas,
 } from '../graph/SessionGraphCanvas';
+import { HistoryWorkspacePanel } from '../history/HistoryWorkspacePanel';
 import { SkillsWorkspacePanel } from '../skills/SkillsWorkspacePanel';
 import { AntigravityPanel } from './AntigravityPanel';
 
@@ -23,7 +24,7 @@ export type StatusLoadState =
   | { readonly kind: 'error'; readonly message: string };
 
 export type WorkspaceTab =
-  'graph' | 'files' | 'memory' | 'skills' | 'integration';
+  'graph' | 'files' | 'memory' | 'skills' | 'history' | 'integration';
 
 interface MonitoringStageProps {
   readonly statusState: StatusLoadState;
@@ -41,6 +42,8 @@ interface MonitoringStageProps {
   readonly onRefreshEvents: () => void;
   readonly onClearSession: () => void;
   readonly onProjectUpdated?: (project: ProjectRecord) => void;
+  readonly onInspectSessionInGraph?: (sessionId: string) => void;
+  readonly onSessionDeleted?: (sessionId: string) => void;
 }
 
 function summarizeEventPayload(record: PersistedEvent): string {
@@ -88,6 +91,8 @@ export function MonitoringStage({
   onRefreshEvents,
   onClearSession,
   onProjectUpdated,
+  onInspectSessionInGraph,
+  onSessionDeleted,
 }: MonitoringStageProps) {
   const scopeKey = `${selectedProject?.id ?? ''}:${graph?.session?.id ?? ''}`;
   const [selectionState, setSelectionState] = useState<{
@@ -102,12 +107,16 @@ export function MonitoringStage({
 
   const [memoryVisited, setMemoryVisited] = useState(activeTab === 'memory');
   const [skillsVisited, setSkillsVisited] = useState(activeTab === 'skills');
+  const [historyVisited, setHistoryVisited] = useState(activeTab === 'history');
   useEffect(() => {
     if (activeTab === 'memory') {
       setMemoryVisited(true);
     }
     if (activeTab === 'skills') {
       setSkillsVisited(true);
+    }
+    if (activeTab === 'history') {
+      setHistoryVisited(true);
     }
   }, [activeTab]);
 
@@ -125,6 +134,7 @@ export function MonitoringStage({
             ['files', 'Arquivos e Diffs'],
             ['memory', 'Memória'],
             ['skills', 'Skills'],
+            ['history', 'Histórico'],
             ['integration', 'Integração e Eventos'],
           ] as const
         ).map(([id, label]) => (
@@ -190,6 +200,18 @@ export function MonitoringStage({
             <SkillsWorkspacePanel
               project={selectedProject}
               openCreateSkillSignal={openCreateSkillSignal}
+            />
+          </div>
+        )}
+
+        {(historyVisited || activeTab === 'history') && (
+          <div className="memory-tab-host" hidden={activeTab !== 'history'}>
+            <HistoryWorkspacePanel
+              project={selectedProject}
+              onInspectSessionInGraph={(sessionId) =>
+                onInspectSessionInGraph?.(sessionId)
+              }
+              onSessionDeleted={(sessionId) => onSessionDeleted?.(sessionId)}
             />
           </div>
         )}
@@ -323,7 +345,7 @@ export function MonitoringStage({
               Electron {statusState.status.runtime.electron} · Node{' '}
               {statusState.status.runtime.node}
             </span>
-            <span className="phase-tag phase-tag--compact tabular">Fase 6</span>
+            <span className="phase-tag phase-tag--compact tabular">Fase 7</span>
           </>
         )}
       </footer>
