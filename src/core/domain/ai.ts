@@ -1,0 +1,714 @@
+import {
+  resolveCategoryFolderAndLabel,
+  type SkillScope,
+  STANDARD_SKILL_CATEGORIES,
+  slugifySkillSegment,
+} from './skills';
+
+export const AI_PROVIDER_IDS = [
+  'google-gemini',
+  'openai',
+  'anthropic',
+] as const;
+
+export type AiProviderId = (typeof AI_PROVIDER_IDS)[number];
+
+export const DEFAULT_AI_PROVIDER_ID: AiProviderId = 'google-gemini';
+export const DEFAULT_GEMINI_MODEL = 'gemini-4-hydrogen';
+
+export const MODEL_ID_REGEX = /^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/;
+export const AI_REQUEST_ID_REGEX = /^[a-zA-Z0-9._-]{1,128}$/;
+
+export const MIN_ADAPTIVE_QUESTIONS = 3;
+export const MAX_ADAPTIVE_QUESTIONS = 10;
+
+export const MAX_AI_DESCRIPTION_CHARS = 8_000;
+export const MAX_AI_INSTRUCTION_CHARS = 8_000;
+export const MAX_AI_ANSWER_CHARS = 4_000;
+export const MAX_AI_DOCUMENT_BYTES = 512 * 1024;
+export const MAX_AI_RESPONSE_BYTES = 1024 * 1024;
+export const DEFAULT_AI_TIMEOUT_MS = 60_000;
+
+export const LEGACY_GEMINI_MODEL_PREFIXES = [
+  'gemini-1.5-',
+  'gemini-2.0-',
+  'gemini-2.5-',
+  'gemini-4-argon',
+] as const;
+
+const textEncoder = new TextEncoder();
+
+export function utf8ByteLength(value: string): number {
+  return textEncoder.encode(value).length;
+}
+
+export interface AiProviderSpec {
+  readonly id: AiProviderId;
+  readonly label: string;
+  readonly host: string;
+  readonly endpointPath: string;
+  readonly modelsPath: string;
+  readonly defaultModel: string;
+  readonly curatedModels: readonly string[];
+  readonly privacyNote: string;
+}
+
+export const BUILTIN_AI_PROVIDERS: readonly AiProviderSpec[] = [
+  {
+    id: 'google-gemini',
+    label: 'Google Gemini',
+    host: 'generativelanguage.googleapis.com',
+    endpointPath: '/v1/interactions',
+    modelsPath: '/v1/models',
+    defaultModel: DEFAULT_GEMINI_MODEL,
+    curatedModels: [
+      'gemini-4-hydrogen',
+      'gemini-4-neon',
+      'gemini-4-carbon',
+      'gemini-3.5-flash-lite',
+    ],
+    privacyNote:
+      'Envia o payload abaixo para a API Google Gemini (Interactions v1) com store: false para solicitar não retenção no servidor.',
+  },
+  {
+    id: 'openai',
+    label: 'OpenAI',
+    host: 'api.openai.com',
+    endpointPath: '/v1/chat/completions',
+    modelsPath: '/v1/models',
+    defaultModel: 'gpt-5.2',
+    curatedModels: ['gpt-5.2', 'gpt-5-mini', 'o4-mini'],
+    privacyNote:
+      'Envia o payload abaixo para a API OpenAI (Chat Completions v1) com store: false para solicitar não retenção no servidor.',
+  },
+  {
+    id: 'anthropic',
+    label: 'Anthropic',
+    host: 'api.anthropic.com',
+    endpointPath: '/v1/messages',
+    modelsPath: '/v1/models',
+    defaultModel: 'claude-sonnet-4-5',
+    curatedModels: ['claude-sonnet-4-5', 'claude-opus-4-5', 'claude-haiku-4-5'],
+    privacyNote:
+      'Envia o payload abaixo para a API Anthropic (Messages v1). Consulte a política de retenção da sua conta no provedor.',
+  },
+] as const;
+
+const PROVIDER_BY_ID = new Map<AiProviderId, AiProviderSpec>(
+  BUILTIN_AI_PROVIDERS.map((spec) => [spec.id, spec]),
+);
+
+export function isAiProviderId(value: unknown): value is AiProviderId {
+  return typeof value === 'string' && PROVIDER_BY_ID.has(value as AiProviderId);
+}
+
+export function getAiProviderSpec(providerId: AiProviderId): AiProviderSpec {
+  const spec = PROVIDER_BY_ID.get(providerId);
+  if (!spec) {
+    throw new Error(`Provedor de IA desconhecido: ${String(providerId)}`);
+  }
+  return spec;
+}
+
+export function isLegacyGeminiModel(modelId: string): boolean {
+  const lower = modelId.trim().toLowerCase();
+  return LEGACY_GEMINI_MODEL_PREFIXES.some(
+    (prefix) => lower === prefix || lower.startsWith(prefix),
+  );
+}
+
+export type ModelIdValidationResult =
+  | { readonly ok: true; readonly model: string }
+  | {
+      readonly ok: false;
+      readonly code: 'INVALID_MODEL_ID' | 'DEPRECATED_MODEL';
+      readonly message: string;
+      readonly suggestedReplacement?: string;
+    };
+
+export function normalizeOrRejectModelId(
+  providerId: AiProviderId,
+  rawModel: string,
+): ModelIdValidationResult {
+  const trimmed = rawModel.trim();
+  if (trimmed.length === 0) {
+    return {
+      ok: false,
+      code: 'INVALID_MODEL_ID',
+      message: 'Informe o identificador do modelo.',
+    };
+  }
+  if (trimmed.startsWith('-') || trimmed.startsWith('/')) {
+    return {
+      ok: false,
+      code: 'INVALID_MODEL_ID',
+      message: 'O ID do modelo não pode começar com "-" ou "/".',
+    };
+  }
+  if (trimmed.includes('..')) {
+    return {
+      ok: false,
+      code: 'INVALID_MODEL_ID',
+      message: 'O ID do modelo não pode conter "..".',
+    };
+  }
+  if (!MODEL_ID_REGEX.test(trimmed)) {
+    return {
+      ok: false,
+      code: 'INVALID_MODEL_ID',
+      message:
+        'ID de modelo inválido. Use apenas letras, números, ".", "_", ":", "/" e "-".',
+    };
+  }
+  if (providerId === 'google-gemini' && isLegacyGeminiModel(trimmed)) {
+    return {
+      ok: false,
+      code: 'DEPRECATED_MODEL',
+      message: `O modelo legado "${trimmed}" foi descontinuado. Utilize "${DEFAULT_GEMINI_MODEL}" ou outro modelo atual.`,
+      suggestedReplacement: DEFAULT_GEMINI_MODEL,
+    };
+  }
+  return { ok: true, model: trimmed };
+}
+
+export function isValidAiRequestId(requestId: unknown): requestId is string {
+  return typeof requestId === 'string' && AI_REQUEST_ID_REGEX.test(requestId);
+}
+
+export interface AiProviderConfig {
+  readonly providerId: AiProviderId;
+  readonly model: string;
+  readonly credentialKey: string | null;
+  readonly updatedAt: string | null;
+}
+
+export interface AiDiscoveredModelsCache {
+  readonly providerId: AiProviderId;
+  readonly models: readonly string[];
+  readonly fetchedAt: string;
+}
+
+export interface AiConfigSnapshot {
+  readonly config: AiProviderConfig;
+  readonly providers: readonly AiProviderSpec[];
+  readonly discoveredModels: Partial<
+    Record<AiProviderId, AiDiscoveredModelsCache>
+  >;
+}
+
+export function createDefaultAiConfig(): AiProviderConfig {
+  const defaultSpec = getAiProviderSpec(DEFAULT_AI_PROVIDER_ID);
+  return {
+    providerId: defaultSpec.id,
+    model: defaultSpec.defaultModel,
+    credentialKey: null,
+    updatedAt: null,
+  };
+}
+
+export type AiOperationKind =
+  | 'list-models'
+  | 'generate-skill-questions'
+  | 'generate-skill-markdown'
+  | 'edit-markdown';
+
+export interface AiScopeItem {
+  readonly label: string;
+  readonly source: string;
+  readonly bytes: number;
+}
+
+export interface AiPromptPackage {
+  readonly operation: Exclude<AiOperationKind, 'list-models'>;
+  readonly systemInstruction: string;
+  readonly userInput: string;
+  readonly scopeItems: readonly AiScopeItem[];
+  readonly totalBytes: number;
+}
+
+export interface AiAdaptiveQuestion {
+  readonly id: string;
+  readonly prompt: string;
+  readonly kind: 'text' | 'choice';
+  readonly options?: readonly string[];
+  readonly placeholder?: string;
+  readonly required: boolean;
+}
+
+export interface AiQuestionAnswer {
+  readonly questionId: string;
+  readonly prompt: string;
+  readonly answer: string;
+}
+
+export interface AiQuestionnaireResult {
+  readonly requestId: string;
+  readonly questions: readonly AiAdaptiveQuestion[];
+  readonly providerId: AiProviderId;
+  readonly model: string;
+}
+
+export interface ParsedGeneratedSkill {
+  readonly title: string;
+  readonly slug: string;
+  readonly categoryLabel: string;
+  readonly categoryFolder: string;
+  readonly isCustomCategory: boolean;
+  readonly summary: string;
+  readonly markdown: string;
+}
+
+export interface AiGeneratedSkillDraft extends ParsedGeneratedSkill {
+  readonly requestId: string;
+  readonly providerId: AiProviderId;
+  readonly model: string;
+}
+
+export type AiMarkdownEditTarget = 'skill' | 'memory';
+
+export interface ParsedMarkdownEdit {
+  readonly updatedMarkdown: string;
+  readonly summary: string;
+}
+
+export interface AiMarkdownEditResult extends ParsedMarkdownEdit {
+  readonly requestId: string;
+  readonly providerId: AiProviderId;
+  readonly model: string;
+}
+
+export class AiOutputValidationError extends Error {
+  readonly code: string;
+
+  constructor(code: string, message: string) {
+    super(message);
+    this.name = 'AiOutputValidationError';
+    this.code = code;
+  }
+}
+
+export interface BuildSkillQuestionnaireInput {
+  readonly description: string;
+  readonly scope: SkillScope;
+  readonly projectName?: string | null;
+}
+
+export function buildSkillQuestionnairePrompt(
+  input: BuildSkillQuestionnaireInput,
+): AiPromptPackage {
+  const description = input.description.trim();
+  const scopeLabel =
+    input.scope === 'global' ? 'Global (todos os projetos)' : 'Projeto atual';
+  const systemInstruction = [
+    'Você é um assistente de engenharia de software do Agent Control.',
+    'Sua tarefa é elaborar um questionário adaptativo de 3 a 10 perguntas objetivas em português (pt-BR) para esclarecer requisitos antes de gerar uma skill em Markdown (SKILL.md).',
+    'Responda EXCLUSIVAMENTE com um objeto JSON válido (sem texto antes ou depois) no formato:',
+    '{"questions":[{"id":"q1","prompt":"...","kind":"text","placeholder":"...","required":true},{"id":"q2","prompt":"...","kind":"choice","options":["Opção A","Opção B"],"required":true}]}',
+    'Regras: entre 3 e 10 perguntas; faça apenas perguntas úteis que evitem ambiguidades; use kind="choice" apenas quando houver de 2 a 6 opções claras; nunca solicite segredos, senhas ou chaves de API.',
+  ].join('\n');
+
+  const lines: string[] = [`Escopo da skill: ${scopeLabel}`];
+  const scopeItems: AiScopeItem[] = [
+    {
+      label: 'Escopo alvo',
+      source: input.scope,
+      bytes: utf8ByteLength(scopeLabel),
+    },
+  ];
+
+  const cleanProject = input.projectName?.trim() ?? '';
+  if (cleanProject.length > 0 && input.scope === 'project') {
+    lines.push(`Projeto: ${cleanProject}`);
+    scopeItems.push({
+      label: 'Nome do projeto',
+      source: 'projeto-ativo',
+      bytes: utf8ByteLength(cleanProject),
+    });
+  }
+
+  lines.push('', 'Descrição livre fornecida pelo usuário:', description);
+  scopeItems.push({
+    label: 'Descrição livre da skill',
+    source: 'formulario-criacao',
+    bytes: utf8ByteLength(description),
+  });
+
+  const userInput = lines.join('\n');
+  const systemBytes = utf8ByteLength(systemInstruction);
+  scopeItems.unshift({
+    label: 'Instruções de sistema (Agent Control)',
+    source: 'prompt-padrao',
+    bytes: systemBytes,
+  });
+
+  return {
+    operation: 'generate-skill-questions',
+    systemInstruction,
+    userInput,
+    scopeItems,
+    totalBytes: systemBytes + utf8ByteLength(userInput),
+  };
+}
+
+export interface BuildSkillGenerationInput {
+  readonly description: string;
+  readonly scope: SkillScope;
+  readonly answers: readonly AiQuestionAnswer[];
+  readonly projectName?: string | null;
+}
+
+export function buildSkillGenerationPrompt(
+  input: BuildSkillGenerationInput,
+): AiPromptPackage {
+  const description = input.description.trim();
+  const scopeLabel =
+    input.scope === 'global' ? 'Global (todos os projetos)' : 'Projeto atual';
+  const categoriesList = STANDARD_SKILL_CATEGORIES.map((c) => c.label).join(
+    ', ',
+  );
+
+  const systemInstruction = [
+    'Você é um assistente de engenharia de software do Agent Control.',
+    'Gere o conteúdo completo de uma skill em Markdown (SKILL.md) em português (pt-BR) com base na descrição e nas respostas do usuário.',
+    `Classifique a skill em uma das 10 categorias padrão: ${categoriesList}. Se nenhuma se encaixar bem, sugira uma categoria própria curta.`,
+    'Responda EXCLUSIVAMENTE com um objeto JSON válido (sem texto antes ou depois) no formato:',
+    '{"title":"Nome da Skill","slug":"nome-da-skill","category":"Backend","summary":"Resumo curto","markdown":"---\\nname: Nome da Skill\\ndescription: ...\\n---\\n\\n# Nome da Skill\\n..."}',
+    'Regras: o campo markdown deve incluir frontmatter YAML simples (name e description) e seções práticas (Quando usar, Procedimento, Restrições, Verificação). Nunca invente caminhos pessoais, segredos ou chaves de API.',
+  ].join('\n');
+
+  const lines: string[] = [`Escopo da skill: ${scopeLabel}`];
+  const scopeItems: AiScopeItem[] = [
+    {
+      label: 'Escopo alvo',
+      source: input.scope,
+      bytes: utf8ByteLength(scopeLabel),
+    },
+  ];
+
+  const cleanProject = input.projectName?.trim() ?? '';
+  if (cleanProject.length > 0 && input.scope === 'project') {
+    lines.push(`Projeto: ${cleanProject}`);
+    scopeItems.push({
+      label: 'Nome do projeto',
+      source: 'projeto-ativo',
+      bytes: utf8ByteLength(cleanProject),
+    });
+  }
+
+  lines.push('', 'Descrição livre:', description);
+  scopeItems.push({
+    label: 'Descrição livre da skill',
+    source: 'formulario-criacao',
+    bytes: utf8ByteLength(description),
+  });
+
+  if (input.answers.length > 0) {
+    const formattedAnswers = input.answers
+      .map(
+        (item, idx) =>
+          `${idx + 1}. ${item.prompt.trim()}\n   Resposta: ${item.answer.trim()}`,
+      )
+      .join('\n');
+    lines.push('', 'Respostas do questionário adaptativo:', formattedAnswers);
+    scopeItems.push({
+      label: `Respostas do questionário (${input.answers.length})`,
+      source: 'questionario-adaptativo',
+      bytes: utf8ByteLength(formattedAnswers),
+    });
+  }
+
+  const userInput = lines.join('\n');
+  const systemBytes = utf8ByteLength(systemInstruction);
+  scopeItems.unshift({
+    label: 'Instruções de sistema (Agent Control)',
+    source: 'prompt-padrao',
+    bytes: systemBytes,
+  });
+
+  return {
+    operation: 'generate-skill-markdown',
+    systemInstruction,
+    userInput,
+    scopeItems,
+    totalBytes: systemBytes + utf8ByteLength(userInput),
+  };
+}
+
+export interface BuildMarkdownEditInput {
+  readonly targetKind: AiMarkdownEditTarget;
+  readonly documentPath: string;
+  readonly currentMarkdown: string;
+  readonly instruction: string;
+  readonly projectName?: string | null;
+}
+
+export function buildMarkdownEditPrompt(
+  input: BuildMarkdownEditInput,
+): AiPromptPackage {
+  const instruction = input.instruction.trim();
+  const docLabel =
+    input.targetKind === 'skill' ? 'skill (SKILL.md)' : 'documento de memória';
+
+  const systemInstruction = [
+    'Você é um assistente de edição Markdown do Agent Control.',
+    `Aplique a instrução direta do usuário ao ${docLabel} fornecido, SEM fazer perguntas.`,
+    'Preserve seções, convenções e metadados não relacionados à instrução. Faça edições mínimas e cirúrgicas.',
+    'Responda EXCLUSIVAMENTE com um objeto JSON válido (sem texto antes ou depois) no formato:',
+    '{"summary":"Resumo objetivo das alterações","updatedMarkdown":"<conteúdo Markdown completo atualizado>"}',
+    'Regras: updatedMarkdown deve conter o documento completo resultante (não apenas o diff). Nunca insira segredos, credenciais ou caminhos pessoais.',
+  ].join('\n');
+
+  const lines: string[] = [
+    `Tipo de documento: ${docLabel}`,
+    `Caminho relativo: ${input.documentPath}`,
+  ];
+  const scopeItems: AiScopeItem[] = [
+    {
+      label: 'Instrução de edição',
+      source: 'edicao-assistida',
+      bytes: utf8ByteLength(instruction),
+    },
+    {
+      label: `Conteúdo atual (${input.documentPath})`,
+      source: input.targetKind,
+      bytes: utf8ByteLength(input.currentMarkdown),
+    },
+  ];
+
+  const cleanProject = input.projectName?.trim() ?? '';
+  if (cleanProject.length > 0) {
+    lines.push(`Projeto: ${cleanProject}`);
+    scopeItems.push({
+      label: 'Nome do projeto',
+      source: 'projeto-ativo',
+      bytes: utf8ByteLength(cleanProject),
+    });
+  }
+
+  lines.push(
+    '',
+    'Instrução do usuário:',
+    instruction,
+    '',
+    'Conteúdo Markdown atual:',
+    '<<<MARKDOWN>>>',
+    input.currentMarkdown,
+    '<<<END_MARKDOWN>>>',
+  );
+
+  const userInput = lines.join('\n');
+  const systemBytes = utf8ByteLength(systemInstruction);
+  scopeItems.unshift({
+    label: 'Instruções de sistema (Agent Control)',
+    source: 'prompt-padrao',
+    bytes: systemBytes,
+  });
+
+  return {
+    operation: 'edit-markdown',
+    systemInstruction,
+    userInput,
+    scopeItems,
+    totalBytes: systemBytes + utf8ByteLength(userInput),
+  };
+}
+
+function extractJsonObject(rawText: string): Record<string, unknown> {
+  const trimmed = rawText.trim();
+  if (trimmed.length === 0) {
+    throw new AiOutputValidationError(
+      'INVALID_AI_JSON',
+      'O provedor retornou uma resposta vazia.',
+    );
+  }
+
+  let candidate = trimmed;
+  const fenceMatch = /^```(?:json)?\s*\r?\n?([\s\S]*?)\r?\n?```$/i.exec(
+    trimmed,
+  );
+  if (fenceMatch?.[1]) {
+    candidate = fenceMatch[1].trim();
+  }
+
+  const tryParse = (text: string): unknown | null => {
+    try {
+      return JSON.parse(text);
+    } catch {
+      return null;
+    }
+  };
+
+  let parsed = tryParse(candidate);
+  if (parsed === null) {
+    const firstBrace = candidate.indexOf('{');
+    const lastBrace = candidate.lastIndexOf('}');
+    if (firstBrace !== -1 && lastBrace > firstBrace) {
+      parsed = tryParse(candidate.slice(firstBrace, lastBrace + 1));
+    }
+  }
+
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new AiOutputValidationError(
+      'INVALID_AI_JSON',
+      'A resposta do provedor não contém um objeto JSON válido.',
+    );
+  }
+  return parsed as Record<string, unknown>;
+}
+
+export function parseAdaptiveQuestionnaireOutput(
+  rawText: string,
+): readonly AiAdaptiveQuestion[] {
+  const obj = extractJsonObject(rawText);
+  const rawQuestions = obj.questions;
+  if (!Array.isArray(rawQuestions)) {
+    throw new AiOutputValidationError(
+      'INVALID_QUESTIONNAIRE',
+      'A resposta não contém o campo "questions" como lista.',
+    );
+  }
+
+  const seenIds = new Set<string>();
+  const questions: AiAdaptiveQuestion[] = [];
+
+  for (let i = 0; i < rawQuestions.length; i += 1) {
+    const item = rawQuestions[i];
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      continue;
+    }
+    const record = item as Record<string, unknown>;
+    const prompt =
+      typeof record.prompt === 'string' ? record.prompt.trim() : '';
+    if (prompt.length === 0) {
+      continue;
+    }
+
+    const rawId = typeof record.id === 'string' ? record.id.trim() : '';
+    let id =
+      rawId.length > 0 && /^[a-zA-Z0-9._-]{1,48}$/.test(rawId)
+        ? rawId
+        : `q${questions.length + 1}`;
+    while (seenIds.has(id)) {
+      id = `${id}-${questions.length + 1}`;
+    }
+    seenIds.add(id);
+
+    const rawOptions = Array.isArray(record.options)
+      ? record.options
+          .filter((opt): opt is string => typeof opt === 'string')
+          .map((opt) => opt.trim())
+          .filter((opt) => opt.length > 0)
+      : [];
+    const kind: 'text' | 'choice' =
+      record.kind === 'choice' && rawOptions.length >= 2 ? 'choice' : 'text';
+    const placeholder =
+      typeof record.placeholder === 'string' &&
+      record.placeholder.trim().length > 0
+        ? record.placeholder.trim()
+        : undefined;
+    const required =
+      typeof record.required === 'boolean' ? record.required : true;
+
+    questions.push({
+      id,
+      prompt,
+      kind,
+      ...(kind === 'choice' ? { options: rawOptions.slice(0, 8) } : {}),
+      ...(placeholder ? { placeholder } : {}),
+      required,
+    });
+  }
+
+  if (questions.length < MIN_ADAPTIVE_QUESTIONS) {
+    throw new AiOutputValidationError(
+      'INVALID_QUESTION_COUNT',
+      `O questionário adaptativo exige pelo menos ${MIN_ADAPTIVE_QUESTIONS} perguntas válidas (recebidas: ${questions.length}).`,
+    );
+  }
+
+  return questions.slice(0, MAX_ADAPTIVE_QUESTIONS);
+}
+
+const STANDARD_CATEGORY_FOLDERS = new Set(
+  STANDARD_SKILL_CATEGORIES.map((c) => c.folderSlug),
+);
+
+export function parseGeneratedSkillOutput(
+  rawText: string,
+): ParsedGeneratedSkill {
+  const obj = extractJsonObject(rawText);
+  const markdown = typeof obj.markdown === 'string' ? obj.markdown.trim() : '';
+  if (markdown.length === 0) {
+    throw new AiOutputValidationError(
+      'INVALID_SKILL_MARKDOWN',
+      'A resposta do provedor não contém conteúdo Markdown válido para a skill.',
+    );
+  }
+  if (utf8ByteLength(markdown) > MAX_AI_DOCUMENT_BYTES) {
+    throw new AiOutputValidationError(
+      'SKILL_TOO_LARGE',
+      'O Markdown gerado excede o limite de 512 KB.',
+    );
+  }
+
+  const rawTitle = typeof obj.title === 'string' ? obj.title.trim() : '';
+  const rawSlug = typeof obj.slug === 'string' ? obj.slug.trim() : '';
+  const rawCategory =
+    typeof obj.category === 'string' ? obj.category.trim() : '';
+  const rawSummary = typeof obj.summary === 'string' ? obj.summary.trim() : '';
+
+  const resolvedCategory = resolveCategoryFolderAndLabel(rawCategory) ?? {
+    folderSlug: 'workflow',
+    label: 'Workflow',
+  };
+  const isCustomCategory = !STANDARD_CATEGORY_FOLDERS.has(
+    resolvedCategory.folderSlug,
+  );
+  const slug =
+    slugifySkillSegment(rawSlug) ??
+    slugifySkillSegment(rawTitle) ??
+    'nova-skill';
+  const title = rawTitle.length > 0 ? rawTitle.slice(0, 120) : slug;
+  const summary =
+    rawSummary.length > 0 ? rawSummary.slice(0, 400) : 'Skill gerada por IA.';
+
+  return {
+    title,
+    slug,
+    categoryLabel: resolvedCategory.label,
+    categoryFolder: resolvedCategory.folderSlug,
+    isCustomCategory,
+    summary,
+    markdown: `${markdown}\n`,
+  };
+}
+
+export function parseMarkdownEditOutput(rawText: string): ParsedMarkdownEdit {
+  const obj = extractJsonObject(rawText);
+  const updatedMarkdown =
+    typeof obj.updatedMarkdown === 'string' ? obj.updatedMarkdown : '';
+  if (updatedMarkdown.trim().length === 0) {
+    throw new AiOutputValidationError(
+      'INVALID_EDIT_MARKDOWN',
+      'A resposta do provedor não contém o campo "updatedMarkdown" preenchido.',
+    );
+  }
+  if (utf8ByteLength(updatedMarkdown) > MAX_AI_DOCUMENT_BYTES) {
+    throw new AiOutputValidationError(
+      'DOCUMENT_TOO_LARGE',
+      'O documento atualizado excede o limite de 512 KB.',
+    );
+  }
+  const rawSummary = typeof obj.summary === 'string' ? obj.summary.trim() : '';
+  const normalizedMarkdown = updatedMarkdown.endsWith('\n')
+    ? updatedMarkdown
+    : `${updatedMarkdown}\n`;
+
+  return {
+    updatedMarkdown: normalizedMarkdown,
+    summary:
+      rawSummary.length > 0
+        ? rawSummary.slice(0, 400)
+        : 'Alterações propostas pela IA.',
+  };
+}

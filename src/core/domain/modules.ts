@@ -102,7 +102,7 @@ export const ARCHITECTURE_MODULES: readonly ArchitectureModuleDescriptor[] = [
     name: 'AI Gateway',
     responsibility: 'Integracao opcional com provedores externos de IA.',
     roadmapPhase: 6,
-    status: 'planned',
+    status: 'active',
   },
   {
     id: 'history-analytics',
