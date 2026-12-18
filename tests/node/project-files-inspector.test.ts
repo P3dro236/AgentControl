@@ -75,6 +75,19 @@ describe('project-files-inspector (arvore e diffs honestos)', () => {
 
     const depthCapped = inspectProjectFileTree(project, { maxDepth: 0 });
     expect(depthCapped.truncated).toBe(true);
+
+    // Truncamento por maxDepth em pasta profunda 'a' nao deve abortar pasta irma 'b'.
+    const deepRoot = makeTempDir('ac-deep-');
+    mkdirSync(join(deepRoot, 'a', '1', '2'), { recursive: true });
+    mkdirSync(join(deepRoot, 'b'), { recursive: true });
+    writeFileSync(join(deepRoot, 'a', '1', '2', 'deep.txt'), 'd', 'utf8');
+    writeFileSync(join(deepRoot, 'b', 'keep.txt'), 'k', 'utf8');
+    const deepTree = inspectProjectFileTree(makeProject(deepRoot), {
+      maxDepth: 1,
+    });
+    expect(deepTree.truncated).toBe(true);
+    const dirB = deepTree.entries.find((e) => e.name === 'b');
+    expect(dirB?.children?.some((c) => c.name === 'keep.txt')).toBe(true);
   });
 
   it('retorna unavailable para pasta sem Git e bloqueia caminhos invalidos/traversal', () => {

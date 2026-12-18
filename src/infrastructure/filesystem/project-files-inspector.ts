@@ -123,14 +123,15 @@ export function inspectProjectFileTree(
 
   let totalFiles = 0;
   let totalDirectories = 0;
-  let truncated = false;
+  let entriesTruncated = false;
+  let depthTruncated = false;
 
   const walk = (
     dirAbs: string,
     relPrefix: string,
     depth: number,
   ): ProjectTreeEntry[] => {
-    if (depth > maxDepth || truncated) {
+    if (depth > maxDepth || entriesTruncated) {
       return [];
     }
     let names: string[];
@@ -172,7 +173,7 @@ export function inspectProjectFileTree(
 
     for (const dir of dirs) {
       if (totalFiles + totalDirectories >= maxEntries) {
-        truncated = true;
+        entriesTruncated = true;
         break;
       }
       totalDirectories += 1;
@@ -182,7 +183,7 @@ export function inspectProjectFileTree(
       } else {
         try {
           if (readdirSync(dir.abs).some((child) => !isIgnoredName(child))) {
-            truncated = true;
+            depthTruncated = true;
           }
         } catch {
           // Ignora erro ao inspecionar diretório além de maxDepth.
@@ -198,7 +199,7 @@ export function inspectProjectFileTree(
 
     for (const file of files) {
       if (totalFiles + totalDirectories >= maxEntries) {
-        truncated = true;
+        entriesTruncated = true;
         break;
       }
       totalFiles += 1;
@@ -220,7 +221,7 @@ export function inspectProjectFileTree(
     entries,
     totalFiles,
     totalDirectories,
-    truncated,
+    truncated: entriesTruncated || depthTruncated,
   };
 }
 
@@ -272,30 +273,22 @@ export function inspectProjectFileDiff(
   );
   const relPosix = validateRelativePath(rawRelativePath);
   if (!relPosix) {
-    return {
-      relativePath: rawRelativePath,
-      status: 'unavailable',
-      reason: 'INVALID_PATH',
-      message: 'Caminho relativo inválido para inspeção de diff.',
-      addedLines: 0,
-      removedLines: 0,
-      hunks: [],
-    };
+    return unavailableDiff(
+      rawRelativePath,
+      'INVALID_PATH',
+      'Caminho relativo inválido para inspeção de diff.',
+    );
   }
 
   let realRoot: string;
   try {
     realRoot = resolveRealProjectRoot(project.rootPath);
   } catch {
-    return {
-      relativePath: relPosix,
-      status: 'unavailable',
-      reason: 'SYMLINK_BLOCKED',
-      message: 'Raiz do projeto inválida ou protegida contra symlink.',
-      addedLines: 0,
-      removedLines: 0,
-      hunks: [],
-    };
+    return unavailableDiff(
+      relPosix,
+      'SYMLINK_BLOCKED',
+      'Raiz do projeto inválida ou protegida contra symlink.',
+    );
   }
 
   const segments = relPosix.split('/');
@@ -305,43 +298,31 @@ export function inspectProjectFileDiff(
     try {
       const stats = lstatSync(current);
       if (stats.isSymbolicLink() || !stats.isDirectory()) {
-        return {
-          relativePath: relPosix,
-          status: 'unavailable',
-          reason: 'SYMLINK_BLOCKED',
-          message: 'Operação bloqueada: diretório intermediário é symlink.',
-          addedLines: 0,
-          removedLines: 0,
-          hunks: [],
-        };
+        return unavailableDiff(
+          relPosix,
+          'SYMLINK_BLOCKED',
+          'Operação bloqueada: diretório intermediário é symlink.',
+        );
       }
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
         break;
       }
-      return {
-        relativePath: relPosix,
-        status: 'unavailable',
-        reason: 'INVALID_PATH',
-        message: 'Não foi possível validar o caminho do arquivo.',
-        addedLines: 0,
-        removedLines: 0,
-        hunks: [],
-      };
+      return unavailableDiff(
+        relPosix,
+        'INVALID_PATH',
+        'Não foi possível validar o caminho do arquivo.',
+      );
     }
   }
 
   const targetAbs = resolve(realRoot, ...segments);
   if (!isContainedInside(realRoot, targetAbs)) {
-    return {
-      relativePath: relPosix,
-      status: 'unavailable',
-      reason: 'INVALID_PATH',
-      message: 'Arquivo fora do diretório raiz do projeto.',
-      addedLines: 0,
-      removedLines: 0,
-      hunks: [],
-    };
+    return unavailableDiff(
+      relPosix,
+      'INVALID_PATH',
+      'Arquivo fora do diretório raiz do projeto.',
+    );
   }
 
   let diskExists = false;
@@ -349,85 +330,59 @@ export function inspectProjectFileDiff(
   try {
     const stats = lstatSync(targetAbs);
     if (stats.isSymbolicLink() || !stats.isFile()) {
-      return {
-        relativePath: relPosix,
-        status: 'unavailable',
-        reason: 'SYMLINK_BLOCKED',
-        message: 'Operação bloqueada: alvo não é arquivo regular.',
-        addedLines: 0,
-        removedLines: 0,
-        hunks: [],
-      };
+      return unavailableDiff(
+        relPosix,
+        'SYMLINK_BLOCKED',
+        'Operação bloqueada: alvo não é arquivo regular.',
+      );
     }
     const realTarget = realpathSync.native(targetAbs);
     if (!isContainedInside(realRoot, realTarget)) {
-      return {
-        relativePath: relPosix,
-        status: 'unavailable',
-        reason: 'SYMLINK_BLOCKED',
-        message: 'Operação bloqueada: caminho real escapa da raiz do projeto.',
-        addedLines: 0,
-        removedLines: 0,
-        hunks: [],
-      };
+      return unavailableDiff(
+        relPosix,
+        'SYMLINK_BLOCKED',
+        'Operação bloqueada: caminho real escapa da raiz do projeto.',
+      );
     }
     diskExists = true;
     diskSize = stats.size;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-      return {
-        relativePath: relPosix,
-        status: 'unavailable',
-        reason: 'INVALID_PATH',
-        message: 'Falha ao inspecionar o arquivo no disco.',
-        addedLines: 0,
-        removedLines: 0,
-        hunks: [],
-      };
+      return unavailableDiff(
+        relPosix,
+        'INVALID_PATH',
+        'Falha ao inspecionar o arquivo no disco.',
+      );
     }
   }
 
   const topLevelRaw = runGitText(realRoot, ['rev-parse', '--show-toplevel']);
   if (!topLevelRaw) {
-    return {
-      relativePath: relPosix,
-      status: 'unavailable',
-      reason: 'NOT_GIT_REPOSITORY',
-      message:
-        'Diff indisponível: o projeto não possui repositório Git para fornecer versão anterior confiável.',
-      addedLines: 0,
-      removedLines: 0,
-      hunks: [],
-    };
+    return unavailableDiff(
+      relPosix,
+      'NOT_GIT_REPOSITORY',
+      'Diff indisponível: o projeto não possui repositório Git para fornecer versão anterior confiável.',
+    );
   }
 
   let realTopLevel: string;
   try {
     realTopLevel = realpathSync.native(resolve(topLevelRaw));
   } catch {
-    return {
-      relativePath: relPosix,
-      status: 'unavailable',
-      reason: 'NOT_GIT_REPOSITORY',
-      message: 'Diff indisponível: não foi possível resolver a raiz do Git.',
-      addedLines: 0,
-      removedLines: 0,
-      hunks: [],
-    };
+    return unavailableDiff(
+      relPosix,
+      'NOT_GIT_REPOSITORY',
+      'Diff indisponível: não foi possível resolver a raiz do Git.',
+    );
   }
 
   const relFromTop = relative(realTopLevel, realRoot).replace(/\\/g, '/');
   if (relFromTop === '..' || relFromTop.startsWith('../')) {
-    return {
-      relativePath: relPosix,
-      status: 'unavailable',
-      reason: 'INVALID_PATH',
-      message:
-        'Diff indisponível: diretório do projeto fora do repositório Git.',
-      addedLines: 0,
-      removedLines: 0,
-      hunks: [],
-    };
+    return unavailableDiff(
+      relPosix,
+      'INVALID_PATH',
+      'Diff indisponível: diretório do projeto fora do repositório Git.',
+    );
   }
 
   const gitObjectPath =
@@ -488,15 +443,11 @@ export function inspectProjectFileDiff(
     maxBytes + 8_192,
   );
   if (!headBuffer) {
-    return {
-      relativePath: relPosix,
-      status: 'unavailable',
-      reason: 'NO_PREVIOUS_VERSION',
-      message: 'Diff indisponível: falha ao ler a versão base no HEAD.',
-      addedLines: 0,
-      removedLines: 0,
-      hunks: [],
-    };
+    return unavailableDiff(
+      relPosix,
+      'NO_PREVIOUS_VERSION',
+      'Diff indisponível: falha ao ler a versão base no HEAD.',
+    );
   }
 
   if (hasNullByte(headBuffer)) {
@@ -542,15 +493,11 @@ export function inspectProjectFileDiff(
   try {
     diskBuffer = readFileSync(targetAbs);
   } catch {
-    return {
-      relativePath: relPosix,
-      status: 'unavailable',
-      reason: 'INVALID_PATH',
-      message: 'Falha ao ler a versão atual do arquivo no disco.',
-      addedLines: 0,
-      removedLines: 0,
-      hunks: [],
-    };
+    return unavailableDiff(
+      relPosix,
+      'INVALID_PATH',
+      'Falha ao ler a versão atual do arquivo no disco.',
+    );
   }
 
   if (diskBuffer.length > maxBytes) {
