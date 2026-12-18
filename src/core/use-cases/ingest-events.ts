@@ -144,6 +144,7 @@ export class IngestEventsUseCase {
     const nowIso = this.#now().toISOString();
     const rejected: RejectedEventRecord[] = [];
     const prepared: Array<{
+      readonly index: number;
       readonly event: CanonicalEvent;
       readonly dedupKey: string;
     }> = [];
@@ -155,12 +156,19 @@ export class IngestEventsUseCase {
         continue;
       }
 
+      // Calcula a chave de deduplicação antes do filtro de privacidade para evitar
+      // colisões entre eventos distintos cujos campos sensíveis serão removidos.
+      const dedupKey = buildDeduplicationKey(validation.value, this.#hashFn);
+      const id = deriveEventId(
+        dedupKey,
+        validation.value.explicitId,
+        this.#hashFn,
+      );
       const sanitized = applyPrivacyFilter(validation.value, this.#privacy);
-      const dedupKey = buildDeduplicationKey(sanitized, this.#hashFn);
-      const id = deriveEventId(dedupKey, sanitized.explicitId, this.#hashFn);
       const { explicitId: _id, nativeId: _nativeId, ...rest } = sanitized;
 
       prepared.push({
+        index,
         event: { id, ...rest },
         dedupKey,
       });
@@ -174,15 +182,33 @@ export class IngestEventsUseCase {
     let duplicateCount = 0;
 
     this.#persistence.runInTransaction(() => {
-      for (const { event, dedupKey } of prepared) {
+      for (const { index, event, dedupKey } of prepared) {
         let existingSession: SessionRecord | null = null;
+        let createdSessionInThisStep = false;
+
         if (event.sessionId) {
           existingSession = this.#persistence.sessions.findById(
             event.sessionId,
           );
-          if (!existingSession) {
+          if (existingSession) {
+            if (existingSession.projectId !== event.projectId) {
+              rejected.push({
+                index,
+                issues: [
+                  {
+                    path: 'sessionId',
+                    code: 'SESSION_PROJECT_MISMATCH',
+                    message:
+                      'Sessão informada pertence a outro projeto registrado.',
+                  },
+                ],
+              });
+              continue;
+            }
+          } else {
             existingSession = createInitialSession(event, nowIso);
             this.#persistence.sessions.save(existingSession);
+            createdSessionInThisStep = true;
           }
         }
 
@@ -191,6 +217,9 @@ export class IngestEventsUseCase {
           dedupKey,
         );
         if (!inserted) {
+          if (createdSessionInThisStep && existingSession) {
+            this.#persistence.sessions.deleteById(existingSession.id);
+          }
           duplicateCount += 1;
           continue;
         }

@@ -134,4 +134,8 @@ export class SqliteSessionRepository implements SessionRepositoryPort {
         session.updatedAt,
       );
   }
+
+  deleteById(id: string): void {
+    this.#db.connection.prepare('DELETE FROM sessions WHERE id = ?;').run(id);
+  }
 }

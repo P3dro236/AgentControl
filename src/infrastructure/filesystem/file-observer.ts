@@ -1,5 +1,5 @@
-import { type FSWatcher, readdirSync, statSync, watch } from 'node:fs';
-import { join, relative, resolve, sep } from 'node:path';
+import { type FSWatcher, lstatSync, readdirSync, watch } from 'node:fs';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import {
   CANONICAL_EVENT_TYPES,
   type FileChange,
@@ -36,7 +36,12 @@ export interface LocalFileObserverOptions {
 
 function toPosixRelative(rootAbs: string, targetAbs: string): string | null {
   const rel = relative(rootAbs, targetAbs);
-  if (rel.length === 0 || rel.startsWith('..') || rel.includes(`..${sep}`)) {
+  if (
+    rel.length === 0 ||
+    rel === '..' ||
+    rel.startsWith(`..${sep}`) ||
+    isAbsolute(rel)
+  ) {
     return null;
   }
   return rel.replace(/\\/g, '/');
@@ -163,7 +168,11 @@ export class LocalFileObserver {
         continue;
       }
       try {
-        if (statSync(childAbs).isDirectory()) {
+        const stats = lstatSync(childAbs);
+        if (stats.isSymbolicLink()) {
+          continue;
+        }
+        if (stats.isDirectory()) {
           this.#attachNonRecursiveWatchers(childAbs);
         }
       } catch {
@@ -188,7 +197,10 @@ export class LocalFileObserver {
         continue;
       }
       try {
-        const stats = statSync(childAbs);
+        const stats = lstatSync(childAbs);
+        if (stats.isSymbolicLink()) {
+          continue;
+        }
         if (stats.isDirectory()) {
           const nested = this.#scanDirectory(childAbs, populateBaseline);
           for (const item of nested) {
@@ -276,16 +288,24 @@ export class LocalFileObserver {
       const absPath = join(this.#rootAbs, relPosix.split('/').join(sep));
       const previous = this.#knownFiles.get(relPosix);
 
-      let stats: ReturnType<typeof statSync> | null = null;
+      let stats: ReturnType<typeof lstatSync> | null = null;
       try {
-        stats = statSync(absPath);
+        stats = lstatSync(absPath);
       } catch {
         stats = null;
+      }
+
+      if (stats?.isSymbolicLink()) {
+        continue;
       }
 
       if (stats?.isDirectory()) {
         if (!this.#recursiveSupported) {
           this.#attachNonRecursiveWatchers(absPath);
+        }
+        const nested = this.#scanDirectory(absPath, false);
+        for (const nestedPath of nested) {
+          candidates.add(nestedPath);
         }
         continue;
       }
@@ -294,6 +314,25 @@ export class LocalFileObserver {
         if (previous) {
           this.#knownFiles.delete(relPosix);
           deleted.push({ path: relPosix, previous });
+          continue;
+        }
+        const dirPrefix = `${relPosix}/`;
+        for (const [knownPath, knownSnap] of [...this.#knownFiles.entries()]) {
+          if (knownPath.startsWith(dirPrefix)) {
+            this.#knownFiles.delete(knownPath);
+            deleted.push({ path: knownPath, previous: knownSnap });
+          }
+        }
+        for (const [watchedDir, watcher] of [...this.#watchers.entries()]) {
+          const watchedRel = toPosixRelative(this.#rootAbs, watchedDir);
+          if (watchedRel === relPosix || watchedRel?.startsWith(dirPrefix)) {
+            try {
+              watcher.close();
+            } catch {
+              // Ignora watcher já fechado.
+            }
+            this.#watchers.delete(watchedDir);
+          }
         }
         continue;
       }

@@ -45,6 +45,7 @@ export interface SessionRepositoryPort {
   findById(id: string): SessionRecord | null;
   listByProject(projectId: string): readonly SessionRecord[];
   save(session: SessionRecord): void;
+  deleteById(id: string): void;
 }
 
 export interface EventRepositoryPort {

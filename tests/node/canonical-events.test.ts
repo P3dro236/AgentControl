@@ -51,6 +51,12 @@ describe('Contrato canonico e validacao runtime', () => {
     expect(
       validateIngestEventInput({ ...BASE_EVENT, occurredAt: 'not-a-date' }).ok,
     ).toBe(false);
+    expect(
+      validateIngestEventInput({
+        ...BASE_EVENT,
+        occurredAt: '2026-02-31T00:00:00Z',
+      }).ok,
+    ).toBe(false);
     expect(validateIngestEventInput({ ...BASE_EVENT, data: [1, 2] }).ok).toBe(
       false,
     );
@@ -88,7 +94,9 @@ describe('Contrato canonico e validacao runtime', () => {
     }
 
     const nativeKey = buildDeduplicationKey(first.value, sha256);
-    expect(nativeKey).toBe('native:antigravity:proj-1:sess-1:native-42');
+    expect(nativeKey).toBe(
+      'native:["antigravity","proj-1","sess-1","native-42"]',
+    );
     expect(deriveEventId(nativeKey, undefined, sha256)).toMatch(
       /^evt_[a-f0-9]{24}$/,
     );

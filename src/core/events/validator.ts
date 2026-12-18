@@ -60,7 +60,7 @@ const MESSAGE_VISIBILITIES = new Set([
 const MESSAGE_FORMATS = new Set(['text', 'markdown', 'structured', 'unknown']);
 
 const ISO_TIMESTAMP_REGEX =
-  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -91,11 +91,45 @@ function readOptionalString(
   return raw;
 }
 
-function isValidIsoTimestamp(value: unknown): value is string {
-  if (typeof value !== 'string' || !ISO_TIMESTAMP_REGEX.test(value)) {
-    return false;
+function parseAndNormalizeIsoTimestamp(value: unknown): string | undefined {
+  if (typeof value !== 'string') {
+    return undefined;
   }
-  return !Number.isNaN(Date.parse(value));
+  const match = ISO_TIMESTAMP_REGEX.exec(value);
+  if (!match) {
+    return undefined;
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = Number(match[6]);
+
+  // Rejeita datas/horários impossíveis que sofreriam rollover silencioso no Date (ex.: 2026-02-31).
+  const calendarCheck = new Date(
+    Date.UTC(year, month - 1, day, hour, minute, second),
+  );
+  if (
+    calendarCheck.getUTCFullYear() !== year ||
+    calendarCheck.getUTCMonth() !== month - 1 ||
+    calendarCheck.getUTCDate() !== day ||
+    hour > 23 ||
+    minute > 59 ||
+    second > 59
+  ) {
+    return undefined;
+  }
+
+  const parsedMs = Date.parse(value);
+  if (Number.isNaN(parsedMs)) {
+    return undefined;
+  }
+  return new Date(parsedMs).toISOString();
+}
+
+function isValidIsoTimestamp(value: unknown): value is string {
+  return parseAndNormalizeIsoTimestamp(value) !== undefined;
 }
 
 function validateSource(
@@ -376,8 +410,8 @@ export function validateIngestEventInput(
 
   const sessionId = readOptionalString(raw, 'sessionId', 'sessionId', issues);
 
-  const occurredAt = raw.occurredAt;
-  if (!isValidIsoTimestamp(occurredAt)) {
+  const occurredAt = parseAndNormalizeIsoTimestamp(raw.occurredAt);
+  if (!occurredAt) {
     issues.push({
       path: 'occurredAt',
       code: 'INVALID_TIMESTAMP',
@@ -385,8 +419,10 @@ export function validateIngestEventInput(
     });
   }
 
-  const receivedAtRaw = raw.receivedAt ?? defaultReceivedAt;
-  if (!isValidIsoTimestamp(receivedAtRaw)) {
+  const receivedAt = parseAndNormalizeIsoTimestamp(
+    raw.receivedAt ?? defaultReceivedAt,
+  );
+  if (!receivedAt) {
     issues.push({
       path: 'receivedAt',
       code: 'INVALID_TIMESTAMP',
@@ -459,8 +495,8 @@ export function validateIngestEventInput(
     issues.length > 0 ||
     !source ||
     !isNonEmptyString(projectId) ||
-    !isValidIsoTimestamp(occurredAt) ||
-    !isValidIsoTimestamp(receivedAtRaw) ||
+    !occurredAt ||
+    !receivedAt ||
     !isNonEmptyString(type) ||
     !isPlainObject(data) ||
     typeof fidelity !== 'string' ||
@@ -479,7 +515,7 @@ export function validateIngestEventInput(
       projectId,
       ...(sessionId !== undefined ? { sessionId } : {}),
       occurredAt,
-      receivedAt: receivedAtRaw,
+      receivedAt,
       ...(sequence !== undefined ? { sequence } : {}),
       ...(correlationId !== undefined ? { correlationId } : {}),
       ...(causationId !== undefined ? { causationId } : {}),

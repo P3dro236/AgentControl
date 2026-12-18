@@ -9,7 +9,7 @@ interface ProjectsRailProps {
   readonly errorMessage: string | null;
   readonly onSelectProject: (projectId: string) => void;
   readonly onPickProject: () => void;
-  readonly onRegisterProjectPath: (rootPath: string) => void;
+  readonly onRegisterProjectPath: (rootPath: string) => Promise<boolean>;
 }
 
 export function ProjectsRail({
@@ -24,15 +24,17 @@ export function ProjectsRail({
   const [manualOpen, setManualOpen] = useState(false);
   const [manualPath, setManualPath] = useState('');
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const trimmed = manualPath.trim();
     if (trimmed.length === 0) {
       return;
     }
-    onRegisterProjectPath(trimmed);
-    setManualPath('');
-    setManualOpen(false);
+    const ok = await onRegisterProjectPath(trimmed);
+    if (ok) {
+      setManualPath('');
+      setManualOpen(false);
+    }
   };
 
   return (
@@ -62,12 +64,12 @@ export function ProjectsRail({
         </button>
 
         {manualOpen && (
-          <form className="rail-form" onSubmit={handleSubmit}>
+          <form className="rail-form" onSubmit={(e) => void handleSubmit(e)}>
             <input
               type="text"
               className="rail-input"
               aria-label="Caminho do diretório do projeto"
-              placeholder="C:\caminho\ou\/caminho"
+              placeholder="C:\caminho ou /caminho"
               value={manualPath}
               onChange={(event) => setManualPath(event.target.value)}
             />

@@ -184,4 +184,98 @@ describe('EventCore persistence, sessions e cursors (Migration 0002)', () => {
       persistence.close();
     }
   });
+
+  it('bloqueia contaminacao cross-project de sessao, evita sessao fantasma e ordena offsets UTC', () => {
+    const persistence = new SqlitePersistence(':memory:');
+    persistence.migrate(ALL_MIGRATIONS);
+    try {
+      const reg = new RegisterProjectUseCase(persistence.projects, sha256);
+      const { project: projA } = reg.execute({ name: 'A', rootPath: '/a' });
+      const { project: projB } = reg.execute({ name: 'B', rootPath: '/b' });
+
+      const ingest = new IngestEventsUseCase(persistence, sha256, {
+        redactMessageContent: true,
+      });
+
+      // Dois eventos com conteudo distinto no mesmo ms e redacao ativa nao podem colidir.
+      const resA = ingest.execute([
+        {
+          id: 'shared-explicit-id',
+          source: { harness: 'antigravity', adapterVersion: '0.1.0' },
+          projectId: projA.id,
+          sessionId: 'sess-a',
+          occurredAt: '2026-12-18T00:00:00-03:00', // 03:00Z
+          type: CANONICAL_EVENT_TYPES.AGENT_MESSAGE_SENT,
+          data: { direction: 'outbound', visibility: 'full', content: 'msg-1' },
+          fidelity: 'native',
+        },
+        {
+          source: { harness: 'antigravity', adapterVersion: '0.1.0' },
+          projectId: projA.id,
+          sessionId: 'sess-a',
+          occurredAt: '2026-12-18T00:00:00-03:00', // 03:00Z
+          type: CANONICAL_EVENT_TYPES.AGENT_MESSAGE_SENT,
+          data: { direction: 'outbound', visibility: 'full', content: 'msg-2' },
+          fidelity: 'native',
+        },
+        {
+          source: { harness: 'antigravity', adapterVersion: '0.1.0' },
+          projectId: projA.id,
+          sessionId: 'sess-a',
+          occurredAt: '2026-12-18T02:00:00Z', // anterior a 03:00Z!
+          type: CANONICAL_EVENT_TYPES.TOOL_STARTED,
+          data: { toolName: 'earlier', status: 'running' },
+          fidelity: 'native',
+        },
+      ]);
+      expect(resA.acceptedCount).toBe(3);
+
+      // Tentativa de contaminar sess-a a partir de projB deve ser rejeitada.
+      const resCross = ingest.execute([
+        {
+          source: { harness: 'antigravity', adapterVersion: '0.1.0' },
+          projectId: projB.id,
+          sessionId: 'sess-a',
+          occurredAt: '2026-12-18T04:00:00Z',
+          type: CANONICAL_EVENT_TYPES.TOOL_STARTED,
+          data: { toolName: 'hijack', status: 'running' },
+          fidelity: 'native',
+        },
+        // ID explicito duplicado apontando para nova sessao nao deve criar sessao fantasma.
+        {
+          id: 'shared-explicit-id',
+          source: { harness: 'antigravity', adapterVersion: '0.1.0' },
+          projectId: projB.id,
+          sessionId: 'sess-ghost',
+          occurredAt: '2026-12-18T04:00:00Z',
+          type: CANONICAL_EVENT_TYPES.TOOL_STARTED,
+          data: { toolName: 'dup', status: 'running' },
+          fidelity: 'native',
+        },
+      ]);
+      expect(resCross.rejected[0]?.issues[0]?.code).toBe(
+        'SESSION_PROJECT_MISMATCH',
+      );
+      expect(resCross.duplicateCount).toBe(1);
+      expect(persistence.sessions.findById('sess-ghost')).toBeNull();
+      expect(persistence.sessions.findById('sess-a')?.eventCount).toBe(3);
+
+      const query = new QueryEventsUseCase(persistence.events);
+      const ordered = query.execute({ projectId: projA.id, limit: Number.NaN });
+      expect(ordered[0]?.event.type).toBe(CANONICAL_EVENT_TYPES.TOOL_STARTED);
+      expect(ordered[0]?.event.occurredAt).toBe('2026-12-18T02:00:00.000Z');
+      expect(ordered[1]?.event.data.visibility).toBe('redacted');
+      expect(ordered[1]?.event.data.content).toBeUndefined();
+
+      // Paginacao por afterRowSeq ordena por rowid_seq ASC.
+      const page2 = query.execute({
+        projectId: projA.id,
+        afterRowSeq: 1,
+        limit: 10,
+      });
+      expect(page2.map((r) => r.rowSeq)).toEqual([2, 3]);
+    } finally {
+      persistence.close();
+    }
+  });
 });

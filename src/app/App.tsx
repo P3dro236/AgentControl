@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   MonitoringStage,
   type StatusLoadState,
@@ -24,6 +24,7 @@ export function App() {
   const [sessions, setSessions] = useState<readonly SessionRecord[]>([]);
   const [events, setEvents] = useState<readonly PersistedEvent[]>([]);
   const [projectError, setProjectError] = useState<string | null>(null);
+  const detailsRequestIdRef = useRef(0);
 
   const loadProjectDetails = useCallback(async (projectId: string) => {
     const bridge = window.agentControl;
@@ -31,16 +32,39 @@ export function App() {
       return;
     }
 
-    const [sessionsRes, eventsRes] = await Promise.all([
-      bridge.listSessions({ projectId }),
-      bridge.queryEvents({ projectId, limit: 100 }),
-    ]);
+    const requestId = detailsRequestIdRef.current + 1;
+    detailsRequestIdRef.current = requestId;
 
-    if (sessionsRes.ok) {
-      setSessions(sessionsRes.data);
-    }
-    if (eventsRes.ok) {
-      setEvents(eventsRes.data);
+    try {
+      const [sessionsRes, eventsRes] = await Promise.all([
+        bridge.listSessions({ projectId }),
+        bridge.queryEvents({ projectId, limit: 100 }),
+      ]);
+
+      if (detailsRequestIdRef.current !== requestId) {
+        return;
+      }
+
+      if (sessionsRes.ok) {
+        setSessions(sessionsRes.data);
+      } else {
+        setSessions([]);
+        setProjectError(sessionsRes.error.message);
+      }
+
+      if (eventsRes.ok) {
+        setEvents(eventsRes.data);
+      } else {
+        setEvents([]);
+        setProjectError(eventsRes.error.message);
+      }
+    } catch {
+      if (detailsRequestIdRef.current !== requestId) {
+        return;
+      }
+      setSessions([]);
+      setEvents([]);
+      setProjectError('Erro inesperado ao consultar sessões e eventos.');
     }
   }, []);
 
@@ -81,7 +105,11 @@ export function App() {
     bridge
       .listProjects()
       .then((result) => {
-        if (!active || !result.ok) {
+        if (!active) {
+          return;
+        }
+        if (!result.ok) {
+          setProjectError(result.error.message);
           return;
         }
         setProjects(result.data);
@@ -103,30 +131,43 @@ export function App() {
 
   useEffect(() => {
     if (!selectedProjectId) {
+      detailsRequestIdRef.current += 1;
       setSessions([]);
       setEvents([]);
       return;
     }
+    setProjectError(null);
     void loadProjectDetails(selectedProjectId);
   }, [selectedProjectId, loadProjectDetails]);
 
-  const registerPath = useCallback(async (rootPath: string) => {
-    const bridge = window.agentControl;
-    if (!bridge) {
-      return;
-    }
-    setProjectError(null);
-    const result = await bridge.registerProject({ rootPath });
-    if (!result.ok) {
-      setProjectError(result.error.message);
-      return;
-    }
-    const { project } = result.data;
-    setProjects((prev) =>
-      prev.some((item) => item.id === project.id) ? prev : [project, ...prev],
-    );
-    setSelectedProjectId(project.id);
-  }, []);
+  const registerPath = useCallback(
+    async (rootPath: string): Promise<boolean> => {
+      const bridge = window.agentControl;
+      if (!bridge) {
+        return false;
+      }
+      setProjectError(null);
+      try {
+        const result = await bridge.registerProject({ rootPath });
+        if (!result.ok) {
+          setProjectError(result.error.message);
+          return false;
+        }
+        const { project } = result.data;
+        setProjects((prev) =>
+          prev.some((item) => item.id === project.id)
+            ? prev
+            : [project, ...prev],
+        );
+        setSelectedProjectId(project.id);
+        return true;
+      } catch {
+        setProjectError('Erro inesperado ao registrar projeto.');
+        return false;
+      }
+    },
+    [],
+  );
 
   const handlePickProject = useCallback(async () => {
     const bridge = window.agentControl;
@@ -134,13 +175,17 @@ export function App() {
       return;
     }
     setProjectError(null);
-    const picked = await bridge.pickDirectory();
-    if (!picked.ok) {
-      setProjectError(picked.error.message);
-      return;
-    }
-    if (!picked.data.canceled && picked.data.directoryPath) {
-      await registerPath(picked.data.directoryPath);
+    try {
+      const picked = await bridge.pickDirectory();
+      if (!picked.ok) {
+        setProjectError(picked.error.message);
+        return;
+      }
+      if (!picked.data.canceled && picked.data.directoryPath) {
+        await registerPath(picked.data.directoryPath);
+      }
+    } catch {
+      setProjectError('Erro inesperado ao selecionar diretório.');
     }
   }, [registerPath]);
 
@@ -181,7 +226,7 @@ export function App() {
           errorMessage={projectError}
           onSelectProject={setSelectedProjectId}
           onPickProject={() => void handlePickProject()}
-          onRegisterProjectPath={(path) => void registerPath(path)}
+          onRegisterProjectPath={registerPath}
         />
         <MonitoringStage
           statusState={statusState}

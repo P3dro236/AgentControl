@@ -1,5 +1,5 @@
-import { statSync } from 'node:fs';
-import { basename, resolve } from 'node:path';
+import { realpathSync, statSync } from 'node:fs';
+import { basename, dirname, resolve } from 'node:path';
 import { type BrowserWindow, dialog, ipcMain } from 'electron';
 import {
   EVENT_FIDELITIES,
@@ -272,6 +272,7 @@ export function registerIpcHandlers(
       }
 
       const resolvedRoot = resolve(payload.rootPath.trim());
+      let canonicalRoot = resolvedRoot;
       try {
         const stats = statSync(resolvedRoot);
         if (!stats.isDirectory()) {
@@ -279,19 +280,26 @@ export function registerIpcHandlers(
             'O caminho informado deve ser um diretório existente.',
           );
         }
+        canonicalRoot = realpathSync.native(resolvedRoot);
       } catch {
         return invalidArgsResult('Diretório informado não foi encontrado.');
+      }
+
+      if (dirname(canonicalRoot) === canonicalRoot) {
+        return invalidArgsResult(
+          'Não é permitido registrar a raiz do sistema de arquivos como projeto.',
+        );
       }
 
       const resolvedName =
         typeof payload.name === 'string' && payload.name.trim().length > 0
           ? payload.name.trim()
-          : basename(resolvedRoot) || resolvedRoot;
+          : basename(canonicalRoot) || canonicalRoot;
 
       try {
         const result = registerProject.execute({
           name: resolvedName,
-          rootPath: resolvedRoot,
+          rootPath: canonicalRoot,
           ...(payload.memoryLocation
             ? { memoryLocation: payload.memoryLocation }
             : {}),

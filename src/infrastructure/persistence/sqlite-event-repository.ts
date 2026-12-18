@@ -198,6 +198,11 @@ export class SqliteEventRepository implements EventRepositoryPort {
     const limit = filter.limit ?? 100;
     params.push(limit);
 
+    const orderBy =
+      filter.afterRowSeq !== undefined
+        ? 'rowid_seq ASC'
+        : 'occurred_at ASC, rowid_seq ASC';
+
     const rows = this.#db.connection
       .prepare(
         `SELECT rowid_seq, id, dedup_key, schema_version, project_id, session_id,
@@ -206,7 +211,7 @@ export class SqliteEventRepository implements EventRepositoryPort {
                 actor_id, actor_label, actor_kind, type, data_json, fidelity
          FROM events
          WHERE ${clauses.join(' AND ')}
-         ORDER BY occurred_at ASC, rowid_seq ASC
+         ORDER BY ${orderBy}
          LIMIT ?;`,
       )
       .all(...params) as RawEventRow[];

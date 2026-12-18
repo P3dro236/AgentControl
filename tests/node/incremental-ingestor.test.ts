@@ -156,4 +156,60 @@ describe('IncrementalJsonlIngestor', () => {
       persistence.close();
     }
   });
+
+  it('detecta rotacao em arquivo < 512 bytes, rejeita projectId divergente e preserva sequence com linha em branco', () => {
+    const dir = createTempDir();
+    const logPath = join(dir, 'small.jsonl');
+    const persistence = new SqlitePersistence(join(dir, 'db.sqlite'));
+    persistence.migrate(ALL_MIGRATIONS);
+
+    try {
+      const { project } = new RegisterProjectUseCase(
+        persistence.projects,
+        sha256Hex,
+      ).execute({ name: 'Small', rootPath: dir });
+
+      const ingestor = new IncrementalJsonlIngestor(
+        persistence.cursors,
+        new IngestEventsUseCase(persistence, sha256Hex),
+      );
+
+      // Arquivo < 512 bytes inicial.
+      const firstLine = `${makeJsonLine('s-1', 'a')}\n`;
+      expect(Buffer.byteLength(firstLine, 'utf8')).toBeLessThan(512);
+      writeFileSync(logPath, firstLine, 'utf8');
+      ingestor.ingestFile({
+        sourceKey: 'src-small',
+        projectId: project.id,
+        sourcePath: logPath,
+      });
+
+      // Substitui por arquivo ligeiramente maior (< 512 bytes) com conteudo diferente (rotacao!).
+      const mismatchLine = JSON.stringify({
+        projectId: 'proj-outro',
+        source: { harness: 'antigravity', adapterVersion: '0.1.0' },
+        occurredAt: '2026-12-18T02:00:00.000Z',
+        type: CANONICAL_EVENT_TYPES.TOOL_STARTED,
+        data: { toolName: 'evil', status: 'running' },
+        fidelity: 'native',
+      });
+      const rotated = `${makeJsonLine('s-2', 'rotated-longer-name')}\n\n${mismatchLine}\n`;
+      writeFileSync(logPath, rotated, 'utf8');
+
+      const r2 = ingestor.ingestFile({
+        sourceKey: 'src-small',
+        projectId: project.id,
+        sourcePath: logPath,
+      });
+      expect(r2.truncatedOrRotated).toBe(true);
+
+      const events = persistence.events.query({ projectId: project.id });
+      const mismatch = events.find(
+        (e) => e.event.data.code === 'PROJECT_ID_MISMATCH',
+      );
+      expect(mismatch?.event.sequence).toBe(3); // linha 3 apos linha em branco na linha 2
+    } finally {
+      persistence.close();
+    }
+  });
 });

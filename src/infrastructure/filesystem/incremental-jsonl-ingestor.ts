@@ -3,6 +3,7 @@ import {
   CANONICAL_EVENT_TYPES,
   type HarnessSourceId,
   type IngestEventInput,
+  validateIngestEventInput,
 } from '../../core/events';
 import type {
   CursorRepositoryPort,
@@ -11,8 +12,9 @@ import type {
 import type {
   IngestBatchResult,
   IngestEventsUseCase,
+  RejectedEventRecord,
 } from '../../core/use-cases/ingest-events';
-import { computeHeaderFingerprint } from './hash';
+import { sha256Hex } from './hash';
 
 const CHUNK_SIZE_BYTES = 64 * 1024;
 const HEADER_FINGERPRINT_BYTES = 512;
@@ -33,8 +35,24 @@ export interface IncrementalIngestResult extends IngestBatchResult {
   readonly cursor: IngestionCursor;
 }
 
-function readBytesFromOffset(
-  filePath: string,
+function readExactPrefixFromFd(fd: number, length: number): string | undefined {
+  if (length <= 0) {
+    return undefined;
+  }
+  const buffer = Buffer.allocUnsafe(length);
+  let offset = 0;
+  while (offset < length) {
+    const read = readSync(fd, buffer, offset, length - offset, offset);
+    if (read <= 0) {
+      break;
+    }
+    offset += read;
+  }
+  return offset > 0 ? sha256Hex(buffer.subarray(0, offset)) : undefined;
+}
+
+function readBytesFromFd(
+  fd: number,
   startOffset: number,
   fileSize: number,
 ): Buffer {
@@ -43,24 +61,19 @@ function readBytesFromOffset(
     return Buffer.alloc(0);
   }
 
-  const fd = openSync(filePath, 'r');
-  try {
-    const chunks: Buffer[] = [];
-    let position = startOffset;
-    while (position < fileSize) {
-      const toRead = Math.min(CHUNK_SIZE_BYTES, fileSize - position);
-      const buffer = Buffer.allocUnsafe(toRead);
-      const read = readSync(fd, buffer, 0, toRead, position);
-      if (read <= 0) {
-        break;
-      }
-      chunks.push(buffer.subarray(0, read));
-      position += read;
+  const chunks: Buffer[] = [];
+  let position = startOffset;
+  while (position < fileSize) {
+    const toRead = Math.min(CHUNK_SIZE_BYTES, fileSize - position);
+    const buffer = Buffer.allocUnsafe(toRead);
+    const read = readSync(fd, buffer, 0, toRead, position);
+    if (read <= 0) {
+      break;
     }
-    return Buffer.concat(chunks);
-  } finally {
-    closeSync(fd);
+    chunks.push(buffer.subarray(0, read));
+    position += read;
   }
+  return Buffer.concat(chunks);
 }
 
 export class IncrementalJsonlIngestor {
@@ -81,68 +94,77 @@ export class IncrementalJsonlIngestor {
   ingestFile(target: IncrementalIngestTarget): IncrementalIngestResult {
     const nowIso = this.#now().toISOString();
     const harness: HarnessSourceId = target.harness ?? 'agent-control';
-
-    const fd = openSync(target.sourcePath, 'r');
-    let fileSize = 0;
-    try {
-      const stats = fstatSync(fd);
-      if (!stats.isFile()) {
-        throw new Error('A fonte de ingestão deve ser um arquivo regular.');
-      }
-      fileSize = stats.size;
-    } finally {
-      closeSync(fd);
-    }
-
-    const currentFingerprint =
-      fileSize >= HEADER_FINGERPRINT_BYTES
-        ? computeHeaderFingerprint(target.sourcePath, HEADER_FINGERPRINT_BYTES)
-        : undefined;
-
     const existingCursor = this.#cursors.findByKey(target.sourceKey);
+
+    let fileSize = 0;
+    let currentFingerprint: string | undefined;
+    let rawChunk: Buffer;
     let byteOffset = existingCursor?.byteOffset ?? 0;
     let lineNumber = existingCursor?.lineNumber ?? 0;
     let truncatedOrRotated = false;
 
     const eventsToIngest: unknown[] = [];
 
-    if (existingCursor) {
-      const wasTruncated = fileSize < existingCursor.byteOffset;
-      const wasRotated =
-        existingCursor.headerFingerprint !== undefined &&
-        currentFingerprint !== undefined &&
-        existingCursor.headerFingerprint !== currentFingerprint;
-
-      if (wasTruncated || wasRotated) {
-        truncatedOrRotated = true;
-        byteOffset = 0;
-        lineNumber = 0;
-        eventsToIngest.push({
-          source: {
-            harness: 'agent-control',
-            adapterVersion: ADAPTER_VERSION,
-            sourcePath: target.sourcePath,
-          },
-          projectId: target.projectId,
-          occurredAt: nowIso,
-          receivedAt: nowIso,
-          type: CANONICAL_EVENT_TYPES.ADAPTER_DIAGNOSTIC,
-          data: {
-            code: 'SOURCE_TRUNCATED_OR_ROTATED',
-            sourcePath: target.sourcePath,
-            previousByteOffset: existingCursor.byteOffset,
-            currentFileSize: fileSize,
-          },
-          fidelity: 'derived',
-        } satisfies IngestEventInput);
+    const fd = openSync(target.sourcePath, 'r');
+    try {
+      const stats = fstatSync(fd);
+      if (!stats.isFile()) {
+        throw new Error('A fonte de ingestão deve ser um arquivo regular.');
       }
+      fileSize = stats.size;
+
+      if (existingCursor) {
+        const wasTruncated = fileSize < existingCursor.byteOffset;
+        const previousPrefixLen = Math.min(
+          existingCursor.fileSize,
+          HEADER_FINGERPRINT_BYTES,
+        );
+        const currentPrefixMatchingPrev =
+          previousPrefixLen > 0 && fileSize >= previousPrefixLen
+            ? readExactPrefixFromFd(fd, previousPrefixLen)
+            : undefined;
+        const wasRotated =
+          existingCursor.headerFingerprint !== undefined &&
+          currentPrefixMatchingPrev !== undefined &&
+          existingCursor.headerFingerprint !== currentPrefixMatchingPrev;
+
+        if (wasTruncated || wasRotated) {
+          truncatedOrRotated = true;
+          byteOffset = 0;
+          lineNumber = 0;
+          eventsToIngest.push({
+            source: {
+              harness: 'agent-control',
+              adapterVersion: ADAPTER_VERSION,
+              sourcePath: target.sourcePath,
+            },
+            projectId: target.projectId,
+            occurredAt: nowIso,
+            receivedAt: nowIso,
+            type: CANONICAL_EVENT_TYPES.ADAPTER_DIAGNOSTIC,
+            data: {
+              code: 'SOURCE_TRUNCATED_OR_ROTATED',
+              sourcePath: target.sourcePath,
+              previousByteOffset: existingCursor.byteOffset,
+              currentFileSize: fileSize,
+            },
+            fidelity: 'derived',
+          } satisfies IngestEventInput);
+        }
+      }
+
+      currentFingerprint =
+        fileSize > 0
+          ? readExactPrefixFromFd(
+              fd,
+              Math.min(fileSize, HEADER_FINGERPRINT_BYTES),
+            )
+          : undefined;
+      rawChunk = readBytesFromFd(fd, byteOffset, fileSize);
+    } finally {
+      closeSync(fd);
     }
 
-    const rawChunk = readBytesFromOffset(
-      target.sourcePath,
-      byteOffset,
-      fileSize,
-    );
     const lastNewlineIndex = rawChunk.lastIndexOf(NEWLINE_BYTE);
     const completeSlice =
       lastNewlineIndex >= 0
@@ -151,11 +173,30 @@ export class IncrementalJsonlIngestor {
 
     const bytesConsumed = completeSlice.length;
     let linesProcessed = 0;
+    const rejected: RejectedEventRecord[] = [];
+
+    if (
+      bytesConsumed === 0 &&
+      !truncatedOrRotated &&
+      eventsToIngest.length === 0 &&
+      existingCursor &&
+      existingCursor.byteOffset === byteOffset &&
+      existingCursor.fileSize === fileSize
+    ) {
+      return {
+        acceptedCount: 0,
+        duplicateCount: 0,
+        rejected: [],
+        linesProcessed: 0,
+        bytesConsumed: 0,
+        truncatedOrRotated: false,
+        cursor: existingCursor,
+      };
+    }
 
     if (bytesConsumed > 0) {
       const text = completeSlice.toString('utf8');
       const lines = text.split('\n');
-      // O último elemento após o '\n' final é sempre string vazia.
       lines.pop();
 
       for (const rawLine of lines) {
@@ -166,61 +207,118 @@ export class IncrementalJsonlIngestor {
           continue;
         }
 
+        let parsed: unknown;
         try {
-          const parsed: unknown = JSON.parse(line);
-          if (
-            typeof parsed === 'object' &&
-            parsed !== null &&
-            !Array.isArray(parsed)
-          ) {
-            const record = parsed as Record<string, unknown>;
-            eventsToIngest.push({
-              ...record,
-              projectId: record.projectId ?? target.projectId,
-              sequence: record.sequence ?? lineNumber,
-              receivedAt: record.receivedAt ?? nowIso,
-              source:
-                typeof record.source === 'object' &&
-                record.source !== null &&
-                !Array.isArray(record.source)
-                  ? {
-                      ...(record.source as Record<string, unknown>),
-                      sourcePath:
-                        (record.source as Record<string, unknown>).sourcePath ??
-                        target.sourcePath,
-                    }
-                  : {
-                      harness,
-                      adapterVersion: ADAPTER_VERSION,
-                      sourcePath: target.sourcePath,
-                    },
-            });
-          } else {
-            eventsToIngest.push(
-              this.#buildMalformedDiagnostic(
-                target,
-                lineNumber,
-                nowIso,
-                'Linha JSON não é um objeto.',
-              ),
-            );
-          }
+          parsed = JSON.parse(line);
         } catch (error) {
           const reason =
             error instanceof Error ? error.message : 'JSON inválido.';
           eventsToIngest.push(
-            this.#buildMalformedDiagnostic(target, lineNumber, nowIso, reason),
+            this.#buildDiagnostic(
+              target,
+              lineNumber,
+              nowIso,
+              'MALFORMED_SOURCE_RECORD',
+              {
+                lineNumber,
+                reason,
+              },
+            ),
           );
+          continue;
         }
+
+        if (
+          typeof parsed !== 'object' ||
+          parsed === null ||
+          Array.isArray(parsed)
+        ) {
+          eventsToIngest.push(
+            this.#buildDiagnostic(
+              target,
+              lineNumber,
+              nowIso,
+              'MALFORMED_SOURCE_RECORD',
+              {
+                lineNumber,
+                reason: 'Linha JSON não é um objeto.',
+              },
+            ),
+          );
+          continue;
+        }
+
+        const record = parsed as Record<string, unknown>;
+        if (
+          record.projectId !== undefined &&
+          record.projectId !== target.projectId
+        ) {
+          eventsToIngest.push(
+            this.#buildDiagnostic(
+              target,
+              lineNumber,
+              nowIso,
+              'PROJECT_ID_MISMATCH',
+              {
+                lineNumber,
+                expectedProjectId: target.projectId,
+              },
+            ),
+          );
+          continue;
+        }
+
+        const candidate: Record<string, unknown> = {
+          ...record,
+          projectId: target.projectId,
+          sequence: record.sequence ?? lineNumber,
+          receivedAt: record.receivedAt ?? nowIso,
+          source:
+            typeof record.source === 'object' &&
+            record.source !== null &&
+            !Array.isArray(record.source)
+              ? {
+                  ...(record.source as Record<string, unknown>),
+                  sourcePath:
+                    (record.source as Record<string, unknown>).sourcePath ??
+                    target.sourcePath,
+                }
+              : {
+                  harness,
+                  adapterVersion: ADAPTER_VERSION,
+                  sourcePath: target.sourcePath,
+                },
+        };
+
+        const validation = validateIngestEventInput(candidate, nowIso);
+        if (!validation.ok) {
+          rejected.push({ index: lineNumber - 1, issues: validation.issues });
+          eventsToIngest.push(
+            this.#buildDiagnostic(
+              target,
+              lineNumber,
+              nowIso,
+              'MALFORMED_SOURCE_RECORD',
+              {
+                lineNumber,
+                issues: validation.issues.map(
+                  (issue) => `${issue.path}: ${issue.code}`,
+                ),
+              },
+            ),
+          );
+          continue;
+        }
+
+        eventsToIngest.push(candidate);
       }
     }
 
-    const nextByteOffset = byteOffset + bytesConsumed;
     const nextCursor: IngestionCursor = {
       sourceKey: target.sourceKey,
       projectId: target.projectId,
       sourcePath: target.sourcePath,
-      byteOffset: nextByteOffset,
+      byteOffset: byteOffset + bytesConsumed,
       lineNumber,
       fileSize,
       ...(currentFingerprint !== undefined
@@ -233,33 +331,10 @@ export class IncrementalJsonlIngestor {
       cursor: nextCursor,
     });
 
-    // Converte registros rejeitados pelo validador em diagnósticos sem travar o histórico.
-    if (batchResult.rejected.length > 0) {
-      const diagnostics: IngestEventInput[] = batchResult.rejected.map(
-        (item) => ({
-          source: {
-            harness: 'agent-control',
-            adapterVersion: ADAPTER_VERSION,
-            sourcePath: target.sourcePath,
-          },
-          projectId: target.projectId,
-          occurredAt: nowIso,
-          receivedAt: nowIso,
-          sequence: lineNumber - linesProcessed + item.index + 1,
-          type: CANONICAL_EVENT_TYPES.ADAPTER_DIAGNOSTIC,
-          data: {
-            code: 'MALFORMED_SOURCE_RECORD',
-            sourcePath: target.sourcePath,
-            issues: item.issues.map((issue) => `${issue.path}: ${issue.code}`),
-          },
-          fidelity: 'derived',
-        }),
-      );
-      this.#ingestEvents.execute(diagnostics);
-    }
-
     return {
-      ...batchResult,
+      acceptedCount: batchResult.acceptedCount,
+      duplicateCount: batchResult.duplicateCount,
+      rejected: [...rejected, ...batchResult.rejected],
       linesProcessed,
       bytesConsumed,
       truncatedOrRotated,
@@ -267,11 +342,12 @@ export class IncrementalJsonlIngestor {
     };
   }
 
-  #buildMalformedDiagnostic(
+  #buildDiagnostic(
     target: IncrementalIngestTarget,
     lineNumber: number,
     nowIso: string,
-    reason: string,
+    code: string,
+    extra: Record<string, unknown>,
   ): IngestEventInput {
     return {
       source: {
@@ -285,10 +361,9 @@ export class IncrementalJsonlIngestor {
       sequence: lineNumber,
       type: CANONICAL_EVENT_TYPES.ADAPTER_DIAGNOSTIC,
       data: {
-        code: 'MALFORMED_SOURCE_RECORD',
+        code,
         sourcePath: target.sourcePath,
-        lineNumber,
-        reason,
+        ...extra,
       },
       fidelity: 'derived',
     };

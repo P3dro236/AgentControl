@@ -37,7 +37,12 @@ export function buildDeduplicationKey(
   const preferredNativeId = draft.nativeId ?? draft.explicitId;
 
   if (preferredNativeId) {
-    return `native:${draft.source.harness}:${draft.projectId}:${sessionSegment}:${preferredNativeId}`;
+    return `native:${JSON.stringify([
+      draft.source.harness,
+      draft.projectId,
+      sessionSegment,
+      preferredNativeId,
+    ])}`;
   }
 
   const payloadHash = hashFn(
@@ -53,12 +58,24 @@ export function buildDeduplicationKey(
   );
 
   if (draft.sequence !== undefined) {
-    return `derived:${draft.source.harness}:${draft.projectId}:${sessionSegment}:seq:${draft.sequence}:${payloadHash}`;
+    return `derived-seq:${JSON.stringify([
+      draft.source.harness,
+      draft.projectId,
+      sessionSegment,
+      draft.sequence,
+      payloadHash,
+    ])}`;
   }
 
   // Timestamp nunca é chave isolada; atua apenas como desempate determinístico
   // quando nem nativeId nem sequence estão disponíveis (ex.: filesystem watcher).
-  return `derived:${draft.source.harness}:${draft.projectId}:${sessionSegment}:occ:${draft.occurredAt}:${payloadHash}`;
+  return `derived-occ:${JSON.stringify([
+    draft.source.harness,
+    draft.projectId,
+    sessionSegment,
+    draft.occurredAt,
+    payloadHash,
+  ])}`;
 }
 
 export function deriveEventId(

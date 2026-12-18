@@ -24,9 +24,10 @@ export class QueryEventsUseCase {
     }
 
     const rawLimit = filter.limit ?? DEFAULT_LIMIT;
+    const safeLimit = Number.isFinite(rawLimit) ? rawLimit : DEFAULT_LIMIT;
     const clampedLimit = Math.min(
       MAX_LIMIT,
-      Math.max(MIN_LIMIT, Math.trunc(rawLimit)),
+      Math.max(MIN_LIMIT, Math.trunc(safeLimit)),
     );
 
     return this.#events.query({
