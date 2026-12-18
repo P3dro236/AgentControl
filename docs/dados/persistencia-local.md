@@ -24,3 +24,5 @@ Registrar caminho, operação, horário e hashes quando disponíveis. Diff exige
 
 ## Backup
 Permitir exportação/backup local. Sync remoto não faz parte do escopo.
+
+> A política técnica de retenção indefinida, limite de varredura analítica (`25.000` eventos com `isTruncated`), inspeção de tamanho (`sqlite`/`-wal`/`-shm`), exportação segura (`.md` e `.json` em streaming) e exclusão transacional explícita de sessões está registrada em [ADR-0012](../decisoes/ADR-0012-historico-analitico-comparacao-e-retencao.md).

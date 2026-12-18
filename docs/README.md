@@ -40,6 +40,7 @@ Mapa da documentação do produto. Esta documentação é a referência para imp
 - [ADR-0009 — Memória operacional, editor Markdown e consistência](decisoes/ADR-0009-memoria-operacional-editor-e-consistencia.md)
 - [ADR-0010 — Biblioteca de skills, terminal real e Credential Store](decisoes/ADR-0010-biblioteca-de-skills-terminal-e-credenciais.md)
 - [ADR-0011 — Gateway de IA, questionário adaptativo e transparência de escopo](decisoes/ADR-0011-gateway-de-ia-questionario-e-transparencia.md)
+- [ADR-0012 — Histórico analítico, comparação de execuções e retenção](decisoes/ADR-0012-historico-analitico-comparacao-e-retencao.md)
 
 ### Manutenção
 Atualize o documento temático junto com mudanças de comportamento/contrato. Registre decisões estruturais em ADRs. Mantenha adiamentos em `produto/pending.md`. Não documente como implementado algo que ainda está apenas especificado.
