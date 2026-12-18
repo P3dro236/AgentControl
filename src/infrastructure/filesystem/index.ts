@@ -1,11 +1,11 @@
-export interface FilesystemServiceDescriptor {
-  readonly status: 'unavailable';
-  readonly plannedPhase: 1;
-  readonly reason: string;
-}
-
-export const filesystemServiceDescriptor: FilesystemServiceDescriptor = {
-  status: 'unavailable',
-  plannedPhase: 1,
-  reason: 'File watcher e leitura incremental previstos para a Fase 1.',
-};
+export { LocalFileObserver } from './file-observer';
+export {
+  computeFileSha256,
+  computeHeaderFingerprint,
+  sha256Hex,
+} from './hash';
+export {
+  type IncrementalIngestResult,
+  type IncrementalIngestTarget,
+  IncrementalJsonlIngestor,
+} from './incremental-jsonl-ingestor';
