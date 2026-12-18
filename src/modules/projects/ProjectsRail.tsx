@@ -1,25 +1,155 @@
+import { type FormEvent, useState } from 'react';
 import { FolderIcon } from '../../shared/components/Icons';
+import type { ProjectRecord, SessionRecord } from '../../shared/ipc/contracts';
 
-export function ProjectsRail() {
+interface ProjectsRailProps {
+  readonly projects: readonly ProjectRecord[];
+  readonly selectedProjectId: string | null;
+  readonly sessions: readonly SessionRecord[];
+  readonly errorMessage: string | null;
+  readonly onSelectProject: (projectId: string) => void;
+  readonly onPickProject: () => void;
+  readonly onRegisterProjectPath: (rootPath: string) => void;
+}
+
+export function ProjectsRail({
+  projects,
+  selectedProjectId,
+  sessions,
+  errorMessage,
+  onSelectProject,
+  onPickProject,
+  onRegisterProjectPath,
+}: ProjectsRailProps) {
+  const [manualOpen, setManualOpen] = useState(false);
+  const [manualPath, setManualPath] = useState('');
+
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const trimmed = manualPath.trim();
+    if (trimmed.length === 0) {
+      return;
+    }
+    onRegisterProjectPath(trimmed);
+    setManualPath('');
+    setManualOpen(false);
+  };
+
   return (
     <aside className="projects-rail" aria-label="Projetos e histórico">
       <section className="rail-section">
-        <div className="rail-section-header">
-          <FolderIcon size={14} />
-          <h2 className="panel-heading">Projetos</h2>
+        <div className="rail-section-row">
+          <div className="rail-section-header">
+            <FolderIcon size={14} />
+            <h2 className="panel-heading">Projetos</h2>
+          </div>
+          <button
+            type="button"
+            className="rail-action-btn"
+            onClick={onPickProject}
+          >
+            Registrar
+          </button>
         </div>
-        <p className="rail-empty">
-          Nenhum projeto registrado. Registro e descoberta local entram na Fase
-          1.
-        </p>
+
+        <button
+          type="button"
+          className="rail-link-btn"
+          aria-expanded={manualOpen}
+          onClick={() => setManualOpen((open) => !open)}
+        >
+          {manualOpen ? 'Ocultar caminho manual' : 'Informar caminho manual'}
+        </button>
+
+        {manualOpen && (
+          <form className="rail-form" onSubmit={handleSubmit}>
+            <input
+              type="text"
+              className="rail-input"
+              aria-label="Caminho do diretório do projeto"
+              placeholder="C:\caminho\ou\/caminho"
+              value={manualPath}
+              onChange={(event) => setManualPath(event.target.value)}
+            />
+            <button type="submit" className="rail-action-btn">
+              Salvar
+            </button>
+          </form>
+        )}
+
+        {errorMessage && (
+          <p className="rail-error" role="alert">
+            {errorMessage}
+          </p>
+        )}
+
+        {projects.length === 0 ? (
+          <p className="rail-empty">
+            Nenhum projeto registrado. Registre um diretório local para iniciar
+            o file watcher e persistir eventos.
+          </p>
+        ) : (
+          <ul className="rail-list">
+            {projects.map((project) => {
+              const selected = project.id === selectedProjectId;
+              return (
+                <li key={project.id}>
+                  <button
+                    type="button"
+                    className={
+                      selected
+                        ? 'rail-item-btn rail-item-btn--active'
+                        : 'rail-item-btn'
+                    }
+                    aria-current={selected ? 'true' : undefined}
+                    onClick={() => onSelectProject(project.id)}
+                  >
+                    <span className="rail-item-title">{project.name}</span>
+                    <span className="rail-item-sub tabular">
+                      {project.rootPath}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </section>
 
       <section className="rail-section rail-section--history">
         <h2 className="panel-heading">Histórico de sessões</h2>
-        <p className="rail-empty">
-          Sem sessões gravadas. O histórico permanece local e sem replay
-          animado.
-        </p>
+        {!selectedProjectId ? (
+          <p className="rail-empty">
+            Selecione um projeto para consultar sessões gravadas.
+          </p>
+        ) : sessions.length === 0 ? (
+          <p className="rail-empty">
+            Sem sessões gravadas para este projeto. O histórico permanece local
+            e sem replay animado.
+          </p>
+        ) : (
+          <ul className="rail-list">
+            {sessions.map((session) => (
+              <li key={session.id} className="session-item">
+                <div className="session-item-top">
+                  <span className="rail-item-title">
+                    {session.title ?? session.id}
+                  </span>
+                  <span className="module-badge tabular">{session.status}</span>
+                </div>
+                <div className="session-item-meta">
+                  <span className="rail-item-sub tabular">
+                    {session.harness} · {session.eventCount}{' '}
+                    {session.eventCount === 1 ? 'evento' : 'eventos'}
+                  </span>
+                  {session.observedLate && (
+                    <span className="late-badge">Observada tardiamente</span>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
     </aside>
   );

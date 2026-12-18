@@ -62,23 +62,34 @@ function startApplication(): void {
     app.isPackaged,
   );
 
-  runtime = bootstrapMainRuntime();
+  runtime = bootstrapMainRuntime({ enableWatchers: !isSmokeTest });
 
-  registerIpcHandlers(runtime.getSystemHealth, {
-    allowedFileUrl,
-    allowedDevOrigin,
-    onFirstStatusServed: isSmokeTest
-      ? (status) => {
-          process.stdout.write(
-            `AGENT_CONTROL_SMOKE_OK schemaVersion=${status.persistence.schemaVersion}\n`,
-          );
-          // Aguarda o envio da resposta IPC antes de encerrar o processo.
-          setImmediate(() => {
-            exitWithCleanup(status.persistence.healthy ? 0 : 1);
-          });
-        }
-      : undefined,
-  });
+  registerIpcHandlers(
+    {
+      getSystemHealth: runtime.getSystemHealth,
+      listProjects: runtime.listProjects,
+      registerProject: runtime.registerProject,
+      listSessions: runtime.listSessions,
+      queryEvents: runtime.queryEvents,
+      watchers: runtime.watchers,
+      getWindow: () => mainWindow,
+    },
+    {
+      allowedFileUrl,
+      allowedDevOrigin,
+      onFirstStatusServed: isSmokeTest
+        ? (status) => {
+            process.stdout.write(
+              `AGENT_CONTROL_SMOKE_OK schemaVersion=${status.persistence.schemaVersion}\n`,
+            );
+            // Aguarda o envio da resposta IPC antes de encerrar o processo.
+            setImmediate(() => {
+              exitWithCleanup(status.persistence.healthy ? 0 : 1);
+            });
+          }
+        : undefined,
+    },
+  );
 
   if (isSmokeTest) {
     smokeTimer = setTimeout(() => {

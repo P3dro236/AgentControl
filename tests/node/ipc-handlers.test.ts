@@ -1,15 +1,20 @@
+import { tmpdir } from 'node:os';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HealthReadablePort } from '../../src/core/ports/persistence-port';
 import { GetSystemHealthUseCase } from '../../src/core/use-cases/get-system-health';
 import { IPC_CHANNELS } from '../../src/shared/ipc/channels';
 
-const { handleMock } = vi.hoisted(() => ({
+const { handleMock, showOpenDialogMock } = vi.hoisted(() => ({
   handleMock: vi.fn(),
+  showOpenDialogMock: vi.fn(),
 }));
 
 vi.mock('electron', () => ({
   ipcMain: {
     handle: handleMock,
+  },
+  dialog: {
+    showOpenDialog: showOpenDialogMock,
   },
 }));
 
@@ -75,6 +80,12 @@ describe('IPC handlers (seguranca e validacao)', () => {
     ).toBe(true);
     expect(
       isTrustedSenderUrl('file:///C:/Users/victim/evil.html', policy),
+    ).toBe(false);
+    expect(
+      isTrustedSenderUrl(
+        'file://evil.example/C:/app/out/renderer/index.html',
+        policy,
+      ),
     ).toBe(false);
     expect(isTrustedSenderUrl('http://localhost:5173/', policy)).toBe(true);
     expect(isTrustedSenderUrl('http://localhost:9999/', policy)).toBe(false);
@@ -171,6 +182,59 @@ describe('IPC handlers (seguranca e validacao)', () => {
     expect(registered({ senderFrame: null })).toMatchObject({ ok: false });
     expect(
       registered({ senderFrame: { url: ALLOWED_FILE_URL, parent: null } }),
+    ).toMatchObject({ ok: true });
+  });
+
+  it('valida canais da Fase 1 (projects:register, sessions:list, events:query)', () => {
+    const registerExecute = vi.fn().mockReturnValue({
+      project: {
+        id: 'p1',
+        name: 'tmp',
+        rootPath: tmpdir(),
+        memoryLocation: 'project',
+        createdAt: '2026-12-18T00:00:00.000Z',
+        updatedAt: '2026-12-18T00:00:00.000Z',
+      },
+      created: true,
+    });
+    const listSessionsExecute = vi.fn().mockReturnValue([]);
+    const queryEventsExecute = vi.fn().mockReturnValue([]);
+
+    registerIpcHandlers(
+      {
+        getSystemHealth: createUseCase(),
+        listProjects: { execute: vi.fn().mockReturnValue([]) } as never,
+        registerProject: { execute: registerExecute } as never,
+        listSessions: { execute: listSessionsExecute } as never,
+        queryEvents: { execute: queryEventsExecute } as never,
+      },
+      { allowedFileUrl: ALLOWED_FILE_URL, platform: 'win32' },
+    );
+
+    const byChannel = new Map(
+      handleMock.mock.calls.map((c) => [
+        c[0] as string,
+        c[1] as (
+          event: { senderFrame: { url: string; parent: unknown } | null },
+          ...args: unknown[]
+        ) => unknown,
+      ]),
+    );
+    const frame = { senderFrame: { url: ALLOWED_FILE_URL, parent: null } };
+
+    const reg = byChannel.get(IPC_CHANNELS.PROJECTS_REGISTER);
+    expect(
+      reg?.(frame, { rootPath: '/caminho/que/nao/existe/xyz' }),
+    ).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENTS' } });
+    expect(reg?.(frame, { rootPath: tmpdir() })).toMatchObject({ ok: true });
+    expect(registerExecute).toHaveBeenCalledTimes(1);
+
+    const query = byChannel.get(IPC_CHANNELS.EVENTS_QUERY);
+    expect(
+      query?.(frame, { projectId: 'p1', fidelity: 'bogus' }),
+    ).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENTS' } });
+    expect(
+      query?.(frame, { projectId: 'p1', fidelity: 'native', limit: 50 }),
     ).toMatchObject({ ok: true });
   });
 });

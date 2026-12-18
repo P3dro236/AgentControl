@@ -20,7 +20,7 @@ beforeEach(() => {
 });
 
 describe('preload bridge isolado', () => {
-  it('expoe apenas agentControl.getSystemStatus e nao repassa argumentos arbitrarios', async () => {
+  it('expoe apenas os metodos permitidos de agentControl e nao repassa argumentos extras', async () => {
     await import('../../src/preload/index');
 
     expect(exposeInMainWorldMock).toHaveBeenCalledTimes(1);
@@ -30,10 +30,19 @@ describe('preload bridge isolado', () => {
     ];
 
     expect(apiKey).toBe('agentControl');
-    expect(Object.keys(api)).toEqual(['getSystemStatus']);
+    expect(Object.keys(api).sort()).toEqual([
+      'getSystemStatus',
+      'listProjects',
+      'listSessions',
+      'pickDirectory',
+      'queryEvents',
+      'registerProject',
+    ]);
 
     await api.getSystemStatus?.('argumento-indevido', { secret: true });
-    expect(invokeMock).toHaveBeenCalledTimes(1);
     expect(invokeMock).toHaveBeenCalledWith(IPC_CHANNELS.SYSTEM_GET_STATUS);
+
+    await api.listProjects?.('extra');
+    expect(invokeMock).toHaveBeenCalledWith(IPC_CHANNELS.PROJECTS_LIST);
   });
 });

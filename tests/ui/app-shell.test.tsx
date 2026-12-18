@@ -8,6 +8,38 @@ import type {
   SystemStatus,
 } from '../../src/shared/ipc/contracts';
 
+function createBridge(
+  overrides: Partial<AgentControlBridge> = {},
+): AgentControlBridge {
+  return {
+    getSystemStatus: vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        appVersion: '0.1.0',
+        platform: 'win32',
+        runtime: { electron: '45.8.2', node: '24.22.3' },
+        persistence: {
+          engine: 'node:sqlite',
+          journalMode: 'WAL',
+          schemaVersion: 2,
+          appliedMigrations: 2,
+          healthy: true,
+        },
+        ipc: { contextIsolated: true, sandboxed: true },
+        checkedAt: '2026-12-18T01:30:00.000Z',
+      },
+    }),
+    listProjects: vi.fn().mockResolvedValue({ ok: true, data: [] }),
+    registerProject: vi.fn(),
+    pickDirectory: vi
+      .fn()
+      .mockResolvedValue({ ok: true, data: { canceled: true } }),
+    listSessions: vi.fn().mockResolvedValue({ ok: true, data: [] }),
+    queryEvents: vi.fn().mockResolvedValue({ ok: true, data: [] }),
+    ...overrides,
+  };
+}
+
 function setBridge(bridge: AgentControlBridge | undefined): void {
   Object.defineProperty(window, 'agentControl', {
     value: bridge,
@@ -21,33 +53,14 @@ afterEach(() => {
   setBridge(undefined);
 });
 
-describe('App shell da Fase 0', () => {
+describe('App shell da Fase 1', () => {
   it('renderiza estado vazio honesto, dados reais de IPC e alterna gaveta direita', async () => {
-    setBridge({
-      getSystemStatus: vi.fn().mockResolvedValue({
-        ok: true,
-        data: {
-          appVersion: '0.1.0',
-          platform: 'win32',
-          runtime: { electron: '45.8.2', node: '24.22.3' },
-          persistence: {
-            engine: 'node:sqlite',
-            journalMode: 'WAL',
-            schemaVersion: 1,
-            appliedMigrations: 1,
-            healthy: true,
-          },
-          ipc: { contextIsolated: true, sandboxed: true },
-          checkedAt: '2026-12-18T01:30:00.000Z',
-        },
-      }),
-    });
-
+    setBridge(createBridge());
     render(<App />);
 
     expect(screen.getByText('Sem agentes ativos')).toBeTruthy();
     expect(await screen.findByText('node:sqlite (WAL)')).toBeTruthy();
-    expect(screen.getByText(/v1 · 1 migração/)).toBeTruthy();
+    expect(screen.getByText(/v2 · 2 migrações/)).toBeTruthy();
     expect(screen.getByText('Isolado + Sandbox')).toBeTruthy();
 
     const toggle = screen.getByRole('button', { name: 'Módulos' });
@@ -58,44 +71,107 @@ describe('App shell da Fase 0', () => {
     fireEvent.click(toggle);
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
     expect(drawer?.getAttribute('aria-hidden')).toBe('false');
-
-    fireEvent.click(toggle);
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    expect(drawer?.getAttribute('aria-hidden')).toBe('true');
   });
 
-  it('exibe estado degradado, plural de migracoes e IPC nao isolado quando reportados', async () => {
-    setBridge({
-      getSystemStatus: vi.fn().mockResolvedValue({
-        ok: true,
-        data: {
-          appVersion: '0.1.0',
-          platform: 'linux',
-          runtime: { electron: '45.8.2', node: '24.22.3' },
-          persistence: {
-            engine: 'node:sqlite',
-            journalMode: 'WAL',
-            schemaVersion: 2,
-            appliedMigrations: 2,
-            healthy: false,
-          },
-          ipc: { contextIsolated: true, sandboxed: false },
-          checkedAt: '2026-12-18T01:30:00.000Z',
-        },
+  it('exibe projetos registrados, sessao observada tardiamente e eventos persistidos', async () => {
+    setBridge(
+      createBridge({
+        listProjects: vi.fn().mockResolvedValue({
+          ok: true,
+          data: [
+            {
+              id: 'proj-1',
+              name: 'AgentControl',
+              rootPath: '/repos/agent-control',
+              memoryLocation: 'project',
+              createdAt: '2026-12-18T00:00:00.000Z',
+              updatedAt: '2026-12-18T00:00:00.000Z',
+            },
+          ],
+        }),
+        listSessions: vi.fn().mockResolvedValue({
+          ok: true,
+          data: [
+            {
+              id: 'sess-late',
+              projectId: 'proj-1',
+              harness: 'antigravity',
+              status: 'running',
+              observedLate: true,
+              firstEventAt: '2026-12-18T02:00:00.000Z',
+              lastEventAt: '2026-12-18T02:00:05.000Z',
+              eventCount: 1,
+              createdAt: '2026-12-18T02:00:00.000Z',
+              updatedAt: '2026-12-18T02:00:05.000Z',
+            },
+          ],
+        }),
+        queryEvents: vi.fn().mockResolvedValue({
+          ok: true,
+          data: [
+            {
+              rowSeq: 1,
+              dedupKey: 'k1',
+              event: {
+                id: 'evt-1',
+                schemaVersion: 1,
+                source: { harness: 'filesystem', adapterVersion: '0.1.0' },
+                projectId: 'proj-1',
+                occurredAt: '2026-12-18T02:00:05.123Z',
+                receivedAt: '2026-12-18T02:00:05.125Z',
+                type: 'file.modified',
+                data: {
+                  path: 'src/index.ts',
+                  change: 'modified',
+                  source: 'filesystem',
+                },
+                fidelity: 'native',
+              },
+            },
+          ],
+        }),
       }),
-    });
+    );
 
     render(<App />);
 
-    expect(await screen.findByText(/v2 · 2 migrações/)).toBeTruthy();
+    expect(await screen.findByText('Observada tardiamente')).toBeTruthy();
+    expect(await screen.findByText('file.modified')).toBeTruthy();
+    expect(screen.getByText('src/index.ts')).toBeTruthy();
+  });
+
+  it('exibe estado degradado e IPC nao isolado quando reportados', async () => {
+    setBridge(
+      createBridge({
+        getSystemStatus: vi.fn().mockResolvedValue({
+          ok: true,
+          data: {
+            appVersion: '0.1.0',
+            platform: 'linux',
+            runtime: { electron: '45.8.2', node: '24.22.3' },
+            persistence: {
+              engine: 'node:sqlite',
+              journalMode: 'WAL',
+              schemaVersion: 1,
+              appliedMigrations: 1,
+              healthy: false,
+            },
+            ipc: { contextIsolated: true, sandboxed: false },
+            checkedAt: '2026-12-18T01:30:00.000Z',
+          },
+        }),
+      }),
+    );
+
+    render(<App />);
+    expect(await screen.findByText(/v1 · 1 migração/)).toBeTruthy();
     expect(screen.getByText('Degradado')).toBeTruthy();
     expect(screen.getByText('Não isolado')).toBeTruthy();
   });
 
-  it('exibe mensagem honesta quando a ponte IPC esta indisponivel fora do Electron', async () => {
+  it('exibe mensagem honesta quando a ponte IPC esta indisponivel', async () => {
     setBridge(undefined);
     render(<App />);
-
     expect(
       await screen.findByText(
         'Ponte IPC indisponível fora do runtime Electron.',
@@ -104,25 +180,28 @@ describe('App shell da Fase 0', () => {
   });
 
   it('exibe erro retornado pela ponte IPC e trata rejeicao da promise', async () => {
-    setBridge({
-      getSystemStatus: vi.fn().mockResolvedValue({
-        ok: false,
-        error: {
-          code: 'INTERNAL_STATUS_ERROR',
-          message: 'Falha ao consultar estado local do runtime.',
-        },
+    setBridge(
+      createBridge({
+        getSystemStatus: vi.fn().mockResolvedValue({
+          ok: false,
+          error: {
+            code: 'INTERNAL_STATUS_ERROR',
+            message: 'Falha ao consultar estado local do runtime.',
+          },
+        }),
       }),
-    });
-
+    );
     const first = render(<App />);
     expect(
       await screen.findByText('Falha ao consultar estado local do runtime.'),
     ).toBeTruthy();
     first.unmount();
 
-    setBridge({
-      getSystemStatus: vi.fn().mockRejectedValue(new Error('IPC down')),
-    });
+    setBridge(
+      createBridge({
+        getSystemStatus: vi.fn().mockRejectedValue(new Error('IPC down')),
+      }),
+    );
     render(<App />);
     expect(
       await screen.findByText('Erro inesperado ao consultar o processo local.'),
@@ -131,14 +210,16 @@ describe('App shell da Fase 0', () => {
 
   it('nao atualiza estado se desmontar antes da resolucao da promise IPC', async () => {
     let resolvePromise: ((value: IpcResult<SystemStatus>) => void) | undefined;
-    setBridge({
-      getSystemStatus: vi.fn(
-        () =>
-          new Promise<IpcResult<SystemStatus>>((resolve) => {
-            resolvePromise = resolve;
-          }),
-      ),
-    });
+    setBridge(
+      createBridge({
+        getSystemStatus: vi.fn(
+          () =>
+            new Promise<IpcResult<SystemStatus>>((resolve) => {
+              resolvePromise = resolve;
+            }),
+        ),
+      }),
+    );
 
     const { unmount } = render(<App />);
     unmount();

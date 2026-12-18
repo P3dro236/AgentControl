@@ -1,15 +1,32 @@
 import { join } from 'node:path';
 import { app } from 'electron';
 import { GetSystemHealthUseCase } from '../core/use-cases/get-system-health';
+import { IngestEventsUseCase } from '../core/use-cases/ingest-events';
+import {
+  ListProjectsUseCase,
+  RegisterProjectUseCase,
+} from '../core/use-cases/manage-projects';
+import {
+  ListSessionsUseCase,
+  QueryEventsUseCase,
+} from '../core/use-cases/query-events';
+import { sha256Hex } from '../infrastructure/filesystem';
 import {
   ALL_MIGRATIONS,
   SqlitePersistence,
 } from '../infrastructure/persistence';
+import { WatcherCoordinator } from './watcher-coordinator';
 import { MAIN_WINDOW_SECURITY_PREFERENCES } from './window';
 
 export interface MainRuntimeContext {
   readonly persistence: SqlitePersistence;
   readonly getSystemHealth: GetSystemHealthUseCase;
+  readonly listProjects: ListProjectsUseCase;
+  readonly registerProject: RegisterProjectUseCase;
+  readonly ingestEvents: IngestEventsUseCase;
+  readonly listSessions: ListSessionsUseCase;
+  readonly queryEvents: QueryEventsUseCase;
+  readonly watchers: WatcherCoordinator;
   readonly shutdown: () => void;
 }
 
@@ -21,7 +38,9 @@ export function resolveDataDirectory(): string {
   return join(app.getPath('userData'), 'data');
 }
 
-export function bootstrapMainRuntime(): MainRuntimeContext {
+export function bootstrapMainRuntime(
+  options: { readonly enableWatchers?: boolean } = {},
+): MainRuntimeContext {
   const dataDir = resolveDataDirectory();
   const dbPath = join(dataDir, 'agent-control.sqlite');
 
@@ -44,14 +63,41 @@ export function bootstrapMainRuntime(): MainRuntimeContext {
     },
   });
 
+  const listProjects = new ListProjectsUseCase(persistence.projects);
+  const registerProject = new RegisterProjectUseCase(
+    persistence.projects,
+    sha256Hex,
+  );
+  const ingestEvents = new IngestEventsUseCase(persistence, sha256Hex);
+  const listSessions = new ListSessionsUseCase(persistence.sessions);
+  const queryEvents = new QueryEventsUseCase(persistence.events);
+  const watchers = new WatcherCoordinator(ingestEvents);
+
+  if (options.enableWatchers !== false) {
+    for (const project of listProjects.execute()) {
+      watchers.watchProject(project);
+    }
+  }
+
   let closed = false;
   const shutdown = (): void => {
     if (closed) {
       return;
     }
     closed = true;
+    watchers.stopAll();
     persistence.close();
   };
 
-  return { persistence, getSystemHealth, shutdown };
+  return {
+    persistence,
+    getSystemHealth,
+    listProjects,
+    registerProject,
+    ingestEvents,
+    listSessions,
+    queryEvents,
+    watchers,
+    shutdown,
+  };
 }

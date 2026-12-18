@@ -290,7 +290,7 @@ export class LocalFileObserver {
         continue;
       }
 
-      if (!stats || !stats.isFile()) {
+      if (!stats?.isFile()) {
         if (previous) {
           this.#knownFiles.delete(relPosix);
           deleted.push({ path: relPosix, previous });
