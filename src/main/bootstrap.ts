@@ -5,6 +5,7 @@ import {
   ALL_MIGRATIONS,
   SqlitePersistence,
 } from '../infrastructure/persistence';
+import { MAIN_WINDOW_SECURITY_PREFERENCES } from './window';
 
 export interface MainRuntimeContext {
   readonly persistence: SqlitePersistence;
@@ -37,6 +38,10 @@ export function bootstrapMainRuntime(): MainRuntimeContext {
     platform: process.platform,
     electronVersion: process.versions.electron ?? 'unknown',
     nodeVersion: process.versions.node ?? 'unknown',
+    ipc: {
+      contextIsolated: MAIN_WINDOW_SECURITY_PREFERENCES.contextIsolation,
+      sandboxed: MAIN_WINDOW_SECURITY_PREFERENCES.sandbox,
+    },
   });
 
   let closed = false;

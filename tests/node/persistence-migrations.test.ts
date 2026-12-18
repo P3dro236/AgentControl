@@ -6,6 +6,7 @@ import type { MigrationDefinition } from '../../src/core/ports/persistence-port'
 import {
   ALL_MIGRATIONS,
   MigrationIntegrityError,
+  SqliteDatabase,
   SqlitePersistence,
 } from '../../src/infrastructure/persistence';
 import { computeMigrationChecksum } from '../../src/infrastructure/persistence/migration-runner';
@@ -28,11 +29,17 @@ afterEach(() => {
 });
 
 describe('SqlitePersistence e MigrationRunner', () => {
-  it('cria banco em disco com WAL ativo e aplica migracoes de forma idempotente', () => {
+  it('cria banco em disco com WAL ativo, foreign_keys ON e aplica migracoes de forma idempotente', () => {
     const dbPath = createTempDbPath();
     const persistence = new SqlitePersistence(dbPath);
 
     try {
+      // getHealth antes de migrate nao deve falhar nem criar schema_migrations.
+      const beforeMigrate = persistence.getHealth();
+      expect(beforeMigrate.healthy).toBe(false);
+      expect(beforeMigrate.schemaVersion).toBe(0);
+      expect(persistence.getAppliedMigrations()).toEqual([]);
+
       const firstRun = persistence.migrate(ALL_MIGRATIONS);
       expect(firstRun).toHaveLength(1);
       expect(firstRun[0]?.version).toBe(1);
@@ -52,6 +59,15 @@ describe('SqlitePersistence e MigrationRunner', () => {
     } finally {
       persistence.close();
     }
+
+    // Verifica foreign_keys ON e erro ao usar apos close().
+    const rawDb = new SqliteDatabase(dbPath);
+    const fkRow = rawDb.connection.prepare('PRAGMA foreign_keys;').get() as {
+      foreign_keys?: number;
+    };
+    expect(fkRow.foreign_keys).toBe(1);
+    rawDb.close();
+    expect(() => rawDb.getJournalMode()).toThrow();
   });
 
   it('normaliza CRLF e LF para gerar o mesmo checksum SHA-256 entre Windows e Linux', () => {
@@ -61,6 +77,47 @@ describe('SqlitePersistence e MigrationRunner', () => {
     expect(computeMigrationChecksum(windowsSql)).toBe(
       computeMigrationChecksum(unixSql),
     );
+  });
+
+  it('rejeita definicoes invalidas, migracao ausente no codigo e migracao fora de ordem', () => {
+    const persistence = new SqlitePersistence(':memory:');
+    try {
+      expect(() =>
+        persistence.migrate([{ version: 0, name: 'bad', sql: 'SELECT 1;' }]),
+      ).toThrow(MigrationIntegrityError);
+      expect(() =>
+        persistence.migrate([
+          { version: 1, name: 'a', sql: 'SELECT 1;' },
+          { version: 1, name: 'b', sql: 'SELECT 1;' },
+        ]),
+      ).toThrow(MigrationIntegrityError);
+      expect(() =>
+        persistence.migrate([{ version: 1, name: '  ', sql: 'SELECT 1;' }]),
+      ).toThrow(MigrationIntegrityError);
+      expect(() =>
+        persistence.migrate([{ version: 1, name: 'a', sql: '   ' }]),
+      ).toThrow(MigrationIntegrityError);
+
+      const v2: MigrationDefinition = {
+        version: 2,
+        name: '0002_only',
+        sql: 'CREATE TABLE t2 (id TEXT PRIMARY KEY);',
+      };
+      persistence.migrate([v2]);
+
+      // Migracao aplicada ausente no codigo.
+      expect(() => persistence.migrate([])).toThrow(MigrationIntegrityError);
+
+      // Migracao pendente com versao menor que a maior aplicada (v1 < v2).
+      expect(() =>
+        persistence.migrate([
+          { version: 1, name: '0001_late', sql: 'CREATE TABLE t1 (id TEXT);' },
+          v2,
+        ]),
+      ).toThrow(MigrationIntegrityError);
+    } finally {
+      persistence.close();
+    }
   });
 
   it('executa rollback atomico quando uma migracao falha no meio', () => {
@@ -79,10 +136,8 @@ describe('SqlitePersistence e MigrationRunner', () => {
 
     try {
       expect(() => persistence.migrate(migrations)).toThrow();
-      const applied = persistence.getAppliedMigrations();
-      expect(applied.map((item) => item.version)).toEqual([1]);
+      expect(persistence.getAppliedMigrations()).toEqual([]);
 
-      // Uma nova migracao v2 valida deve conseguir criar partial_table sem conflito.
       persistence.migrate([
         ...ALL_MIGRATIONS,
         {
@@ -122,11 +177,13 @@ describe('SqlitePersistence e MigrationRunner', () => {
     }
   });
 
-  it('persiste e consulta projetos com queries parametrizadas e unicidade de root_path', () => {
+  it('persiste, atualiza (upsert), valida campos obrigatorios e protege contra SQL injection', () => {
     const persistence = new SqlitePersistence(':memory:');
     persistence.migrate(ALL_MIGRATIONS);
 
     try {
+      expect(persistence.projects.findById('inexistente')).toBeNull();
+
       const injectionName = "demo'; DROP TABLE projects; --";
       persistence.projects.save({
         id: 'proj-1',
@@ -137,10 +194,45 @@ describe('SqlitePersistence e MigrationRunner', () => {
         updatedAt: '2026-12-18T00:00:00.000Z',
       });
 
-      const found = persistence.projects.findById('proj-1');
-      expect(found?.name).toBe(injectionName);
+      expect(persistence.projects.findById('proj-1')?.name).toBe(injectionName);
+
+      // Upsert em ON CONFLICT(id).
+      persistence.projects.save({
+        id: 'proj-1',
+        name: 'demo-atualizado',
+        rootPath: '/workspace/demo',
+        memoryLocation: 'central',
+        createdAt: '2026-12-18T00:00:00.000Z',
+        updatedAt: '2026-12-18T01:00:00.000Z',
+      });
+      const updated = persistence.projects.findById('proj-1');
+      expect(updated?.name).toBe('demo-atualizado');
+      expect(updated?.memoryLocation).toBe('central');
       expect(persistence.projects.listAll()).toHaveLength(1);
 
+      // Campos obrigatorios vazios (incluindo timestamps).
+      expect(() =>
+        persistence.projects.save({
+          id: 'proj-bad',
+          name: 'ok',
+          rootPath: '/ok',
+          memoryLocation: 'project',
+          createdAt: '  ',
+          updatedAt: '2026-12-18T00:00:00.000Z',
+        }),
+      ).toThrow();
+      expect(() =>
+        persistence.projects.save({
+          id: 'proj-bad-2',
+          name: 'ok',
+          rootPath: '/ok-2',
+          memoryLocation: 'project',
+          createdAt: '2026-12-18T00:00:00.000Z',
+          updatedAt: '',
+        }),
+      ).toThrow();
+
+      // Unicidade de root_path.
       expect(() =>
         persistence.projects.save({
           id: 'proj-2',

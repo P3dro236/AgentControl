@@ -75,6 +75,8 @@ export class SqliteProjectRepository implements ProjectRepositoryPort {
     assertNonEmpty(project.id, 'id');
     assertNonEmpty(project.name, 'name');
     assertNonEmpty(project.rootPath, 'rootPath');
+    assertNonEmpty(project.createdAt, 'createdAt');
+    assertNonEmpty(project.updatedAt, 'updatedAt');
 
     if (!isMemoryLocation(project.memoryLocation)) {
       throw new Error('Localizacao de memoria invalida para o projeto.');

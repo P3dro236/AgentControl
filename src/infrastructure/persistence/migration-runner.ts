@@ -95,8 +95,20 @@ export class MigrationRunner {
     `);
   }
 
+  #hasMigrationsTable(): boolean {
+    const row = this.#db.connection
+      .prepare(
+        "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations';",
+      )
+      .get();
+    return row !== undefined;
+  }
+
   getAppliedMigrations(): readonly AppliedMigration[] {
-    this.#ensureMigrationsTable();
+    if (!this.#hasMigrationsTable()) {
+      return [];
+    }
+
     const rows = this.#db.connection
       .prepare(
         'SELECT version, name, checksum, applied_at FROM schema_migrations ORDER BY version ASC;',
@@ -114,47 +126,59 @@ export class MigrationRunner {
 
   run(migrations: readonly MigrationDefinition[]): readonly AppliedMigration[] {
     validateDefinitions(migrations);
-    this.#ensureMigrationsTable();
 
-    const applied = this.getAppliedMigrations();
     const definitionsByVersion = new Map<number, MigrationDefinition>();
     for (const migration of migrations) {
       definitionsByVersion.set(migration.version, migration);
     }
 
-    const appliedByVersion = new Map<number, AppliedMigration>();
-    for (const record of applied) {
-      const definition = definitionsByVersion.get(record.version);
-      if (!definition) {
-        throw new MigrationIntegrityError(
-          `Migracao aplicada v${record.version} (${record.name}) nao existe mais no codigo.`,
-        );
+    return this.#db.runInTransaction(() => {
+      this.#ensureMigrationsTable();
+
+      const applied = this.getAppliedMigrations();
+      const appliedByVersion = new Map<number, AppliedMigration>();
+      let maxAppliedVersion = 0;
+
+      for (const record of applied) {
+        const definition = definitionsByVersion.get(record.version);
+        if (!definition) {
+          throw new MigrationIntegrityError(
+            `Migracao aplicada v${record.version} (${record.name}) nao existe mais no codigo.`,
+          );
+        }
+
+        const expectedChecksum = computeMigrationChecksum(definition.sql);
+        if (record.checksum !== expectedChecksum) {
+          throw new MigrationIntegrityError(
+            `Checksum divergente na migracao v${record.version} (${record.name}).`,
+          );
+        }
+
+        appliedByVersion.set(record.version, record);
+        if (record.version > maxAppliedVersion) {
+          maxAppliedVersion = record.version;
+        }
       }
 
-      const expectedChecksum = computeMigrationChecksum(definition.sql);
-      if (record.checksum !== expectedChecksum) {
-        throw new MigrationIntegrityError(
-          `Checksum divergente na migracao v${record.version} (${record.name}).`,
-        );
-      }
+      const insertStatement = this.#db.connection.prepare(
+        'INSERT INTO schema_migrations (version, name, checksum, applied_at) VALUES (?, ?, ?, ?);',
+      );
 
-      appliedByVersion.set(record.version, record);
-    }
+      const newlyApplied: AppliedMigration[] = [];
+      for (const migration of migrations) {
+        if (appliedByVersion.has(migration.version)) {
+          continue;
+        }
 
-    const insertStatement = this.#db.connection.prepare(
-      'INSERT INTO schema_migrations (version, name, checksum, applied_at) VALUES (?, ?, ?, ?);',
-    );
+        if (migration.version < maxAppliedVersion) {
+          throw new MigrationIntegrityError(
+            `Migracao pendente v${migration.version} (${migration.name}) esta fora de ordem em relacao a v${maxAppliedVersion}.`,
+          );
+        }
 
-    const newlyApplied: AppliedMigration[] = [];
-    for (const migration of migrations) {
-      if (appliedByVersion.has(migration.version)) {
-        continue;
-      }
+        const checksum = computeMigrationChecksum(migration.sql);
+        const appliedAt = this.#now().toISOString();
 
-      const checksum = computeMigrationChecksum(migration.sql);
-      const appliedAt = this.#now().toISOString();
-
-      this.#db.runInTransaction(() => {
         this.#db.connection.exec(migration.sql);
         insertStatement.run(
           migration.version,
@@ -162,16 +186,16 @@ export class MigrationRunner {
           checksum,
           appliedAt,
         );
-      });
 
-      newlyApplied.push({
-        version: migration.version,
-        name: migration.name,
-        checksum,
-        appliedAt,
-      });
-    }
+        newlyApplied.push({
+          version: migration.version,
+          name: migration.name,
+          checksum,
+          appliedAt,
+        });
+      }
 
-    return newlyApplied;
+      return newlyApplied;
+    });
   }
 }

@@ -1,23 +1,99 @@
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { BrowserWindow } from 'electron';
 import { isTrustedSenderUrl, parseAllowedDevOrigin } from './ipc-handlers';
 
-export interface MainWindowOptions {
-  readonly show: boolean;
+export const MAIN_WINDOW_SECURITY_PREFERENCES = {
+  contextIsolation: true,
+  sandbox: true,
+  nodeIntegration: false,
+  webSecurity: true,
+} as const;
+
+export interface ResolvedDevRenderer {
   readonly rendererUrl?: string;
+  readonly allowedDevOrigin?: string;
 }
 
-function resolvePreloadPath(): string {
-  const cjsPath = join(__dirname, '../preload/index.cjs');
+export function resolveDevRendererUrl(
+  rawUrl: string | undefined,
+  isPackaged: boolean,
+): ResolvedDevRenderer {
+  if (isPackaged) {
+    return {};
+  }
+
+  const allowedDevOrigin = parseAllowedDevOrigin(rawUrl);
+  if (!allowedDevOrigin || !rawUrl) {
+    return {};
+  }
+
+  return { rendererUrl: rawUrl, allowedDevOrigin };
+}
+
+export function resolveRendererHtmlPath(baseDir: string = __dirname): string {
+  return resolve(baseDir, '../renderer/index.html');
+}
+
+export function resolveRendererFileUrl(baseDir: string = __dirname): string {
+  return pathToFileURL(resolveRendererHtmlPath(baseDir)).href;
+}
+
+export function buildContentSecurityPolicy(allowedDevOrigin?: string): string {
+  if (allowedDevOrigin) {
+    return [
+      "default-src 'self'",
+      `script-src 'self' 'unsafe-inline' ${allowedDevOrigin}`,
+      "style-src 'self' 'unsafe-inline'",
+      "img-src 'self' data:",
+      `connect-src 'self' ${allowedDevOrigin} ws://localhost:* ws://127.0.0.1:*`,
+      "object-src 'none'",
+      "base-uri 'none'",
+      "form-action 'none'",
+      "frame-ancestors 'none'",
+    ].join('; ');
+  }
+
+  return [
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self'",
+    "img-src 'self' data:",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    "frame-ancestors 'none'",
+  ].join('; ');
+}
+
+function resolvePreloadPath(baseDir: string = __dirname): string {
+  const cjsPath = join(baseDir, '../preload/index.cjs');
   if (existsSync(cjsPath)) {
     return cjsPath;
   }
-  return join(__dirname, '../preload/index.js');
+  return join(baseDir, '../preload/index.js');
 }
 
+export interface MainWindowOptions {
+  readonly show: boolean;
+  readonly isPackaged: boolean;
+  readonly rendererUrl?: string;
+  readonly baseDir?: string;
+  readonly onLoadError?: (error: unknown) => void;
+}
+
+const registeredCspSessions = new WeakSet<object>();
+
 export function createMainWindow(options: MainWindowOptions): BrowserWindow {
-  const allowedDevOrigin = parseAllowedDevOrigin(options.rendererUrl);
+  const baseDir = options.baseDir ?? __dirname;
+  const rendererHtmlPath = resolveRendererHtmlPath(baseDir);
+  const allowedFileUrl = resolveRendererFileUrl(baseDir);
+  const { rendererUrl, allowedDevOrigin } = resolveDevRendererUrl(
+    options.rendererUrl,
+    options.isPackaged,
+  );
+  const cspHeader = buildContentSecurityPolicy(allowedDevOrigin);
 
   const window = new BrowserWindow({
     width: 1280,
@@ -29,28 +105,53 @@ export function createMainWindow(options: MainWindowOptions): BrowserWindow {
     title: 'Agent Control',
     autoHideMenuBar: true,
     webPreferences: {
-      preload: resolvePreloadPath(),
-      contextIsolation: true,
-      sandbox: true,
-      nodeIntegration: false,
-      webSecurity: true,
+      preload: resolvePreloadPath(baseDir),
+      ...MAIN_WINDOW_SECURITY_PREFERENCES,
       spellcheck: false,
     },
   });
 
+  const windowSession = window.webContents.session;
+  if (!registeredCspSessions.has(windowSession)) {
+    registeredCspSessions.add(windowSession);
+    windowSession.webRequest.onHeadersReceived(
+      { urls: ['http://*/*', 'https://*/*'] },
+      (details, callback) => {
+        callback({
+          responseHeaders: {
+            ...details.responseHeaders,
+            'Content-Security-Policy': [cspHeader],
+          },
+        });
+      },
+    );
+  }
+
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
 
   window.webContents.on('will-navigate', (event, targetUrl) => {
-    if (!isTrustedSenderUrl(targetUrl, allowedDevOrigin)) {
+    if (
+      !isTrustedSenderUrl(targetUrl, {
+        allowedFileUrl,
+        allowedDevOrigin,
+      })
+    ) {
       event.preventDefault();
     }
   });
 
-  if (options.rendererUrl) {
-    void window.loadURL(options.rendererUrl);
-  } else {
-    void window.loadFile(join(__dirname, '../renderer/index.html'));
-  }
+  const handleLoadError =
+    options.onLoadError ??
+    ((error: unknown) => {
+      const detail = error instanceof Error ? error.message : String(error);
+      process.stderr.write(`AGENT_CONTROL_WINDOW_LOAD_ERROR: ${detail}\n`);
+    });
+
+  const loadPromise = rendererUrl
+    ? window.loadURL(rendererUrl)
+    : window.loadFile(rendererHtmlPath);
+
+  loadPromise.catch(handleLoadError);
 
   return window;
 }

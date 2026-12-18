@@ -5,6 +5,12 @@ import type { IpcResult, SystemStatus } from '../shared/ipc/contracts';
 
 const LOCALHOST_HOSTS = new Set(['localhost', '127.0.0.1']);
 
+export interface TrustedOriginPolicy {
+  readonly allowedFileUrl?: string;
+  readonly allowedDevOrigin?: string;
+  readonly platform?: string;
+}
+
 export function parseAllowedDevOrigin(
   rendererUrl?: string,
 ): string | undefined {
@@ -23,31 +29,59 @@ export function parseAllowedDevOrigin(
   }
 }
 
+function normalizeFilePathname(pathname: string, platform: string): string {
+  const decoded = decodeURIComponent(pathname);
+  return platform === 'win32' ? decoded.toLowerCase() : decoded;
+}
+
 export function isTrustedSenderUrl(
   senderUrl: string | undefined,
-  allowedDevOrigin?: string,
+  policy: TrustedOriginPolicy = {},
 ): boolean {
   if (!senderUrl) {
     return false;
   }
 
+  const platform = policy.platform ?? process.platform;
+
   try {
     const parsed = new URL(senderUrl);
-    if (parsed.protocol === 'file:') {
+
+    if (parsed.protocol === 'file:' && policy.allowedFileUrl) {
+      const allowed = new URL(policy.allowedFileUrl);
+      if (allowed.protocol !== 'file:') {
+        return false;
+      }
+      return (
+        normalizeFilePathname(parsed.pathname, platform) ===
+        normalizeFilePathname(allowed.pathname, platform)
+      );
+    }
+
+    if (policy.allowedDevOrigin && parsed.origin === policy.allowedDevOrigin) {
       return true;
     }
-    if (allowedDevOrigin && parsed.origin === allowedDevOrigin) {
-      return true;
-    }
+
     return false;
   } catch {
     return false;
   }
 }
 
-export interface SystemStatusHandlerOptions {
-  readonly allowedDevOrigin?: string;
+export interface SenderFrameInfo {
+  readonly url: string;
+  readonly parent: unknown;
+}
+
+export interface SystemStatusHandlerOptions extends TrustedOriginPolicy {
   readonly onFirstStatusServed?: (status: SystemStatus) => void;
+  readonly onError?: (channel: string, error: unknown) => void;
+}
+
+function defaultErrorLogger(channel: string, error: unknown): void {
+  const detail =
+    error instanceof Error ? (error.stack ?? error.message) : String(error);
+  process.stderr.write(`[IPC:${channel}] ${detail}\n`);
 }
 
 export function createSystemStatusHandler(
@@ -55,17 +89,22 @@ export function createSystemStatusHandler(
   options: SystemStatusHandlerOptions = {},
 ) {
   let notified = false;
+  const logError = options.onError ?? defaultErrorLogger;
 
   return (
-    senderUrl: string | undefined,
+    senderFrame: SenderFrameInfo | null | undefined,
     args: readonly unknown[],
   ): IpcResult<SystemStatus> => {
-    if (!isTrustedSenderUrl(senderUrl, options.allowedDevOrigin)) {
+    if (
+      !senderFrame ||
+      senderFrame.parent !== null ||
+      !isTrustedSenderUrl(senderFrame.url, options)
+    ) {
       return {
         ok: false,
         error: {
           code: 'UNAUTHORIZED_SENDER',
-          message: 'Origem IPC nao autorizada.',
+          message: 'Origem IPC não autorizada.',
         },
       };
     }
@@ -75,7 +114,7 @@ export function createSystemStatusHandler(
         ok: false,
         error: {
           code: 'INVALID_ARGUMENTS',
-          message: 'Este canal nao aceita argumentos.',
+          message: 'Este canal não aceita argumentos.',
         },
       };
     }
@@ -87,7 +126,8 @@ export function createSystemStatusHandler(
         options.onFirstStatusServed(status);
       }
       return { ok: true, data: status };
-    } catch {
+    } catch (error) {
+      logError(IPC_CHANNELS.SYSTEM_GET_STATUS, error);
       return {
         ok: false,
         error: {
@@ -106,6 +146,6 @@ export function registerIpcHandlers(
   const handleSystemStatus = createSystemStatusHandler(useCase, options);
 
   ipcMain.handle(IPC_CHANNELS.SYSTEM_GET_STATUS, (event, ...args) => {
-    return handleSystemStatus(event.senderFrame?.url, args);
+    return handleSystemStatus(event.senderFrame, args);
   });
 }

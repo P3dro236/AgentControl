@@ -17,7 +17,7 @@ function createStubPersistence(healthy: boolean): PersistencePort {
 }
 
 describe('GetSystemHealthUseCase', () => {
-  it('retorna resumo de saude estruturado quando a persistencia esta saudavel', () => {
+  it('retorna resumo de saude estruturado com metadados reais de IPC', () => {
     const fixedDate = new Date('2026-12-18T01:30:00.000Z');
     const useCase = new GetSystemHealthUseCase(
       createStubPersistence(true),
@@ -26,6 +26,7 @@ describe('GetSystemHealthUseCase', () => {
         platform: 'win32',
         electronVersion: '45.8.2',
         nodeVersion: '24.22.3',
+        ipc: { contextIsolated: true, sandboxed: true },
       },
       () => fixedDate,
     );
@@ -52,16 +53,18 @@ describe('GetSystemHealthUseCase', () => {
     });
   });
 
-  it('propaga estado degradado quando nenhuma migracao foi aplicada', () => {
+  it('reflete estado degradado e flags de IPC desativadas sem hardcode', () => {
     const useCase = new GetSystemHealthUseCase(createStubPersistence(false), {
       appVersion: '0.1.0',
       platform: 'linux',
       electronVersion: '45.8.2',
       nodeVersion: '24.22.3',
+      ipc: { contextIsolated: true, sandboxed: false },
     });
 
     const result = useCase.execute();
     expect(result.persistence.healthy).toBe(false);
     expect(result.persistence.schemaVersion).toBe(0);
+    expect(result.ipc).toEqual({ contextIsolated: true, sandboxed: false });
   });
 });

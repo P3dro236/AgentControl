@@ -1,4 +1,7 @@
 import type { ProjectRecord } from '../domain/project';
+import type { DatabaseHealth } from '../domain/system-status';
+
+export type { DatabaseHealth };
 
 export interface MigrationDefinition {
   readonly version: number;
@@ -11,14 +14,6 @@ export interface AppliedMigration {
   readonly name: string;
   readonly checksum: string;
   readonly appliedAt: string;
-}
-
-export interface DatabaseHealth {
-  readonly engine: 'node:sqlite';
-  readonly journalMode: string;
-  readonly schemaVersion: number;
-  readonly appliedMigrations: number;
-  readonly healthy: boolean;
 }
 
 export interface PersistencePort {

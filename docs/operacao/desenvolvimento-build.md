@@ -13,12 +13,14 @@ npm run build
 ```
 Requisito inicial: clonar e executar `npm run build`. Não declarar scripts antes de existirem no package.json.
 
-## Scripts planejados
+## Scripts disponíveis
 - `npm run dev`
 - `npm run typecheck`
 - `npm run lint`
+- `npm run format`
 - `npm run test`
 - `npm run build`
+- `npm run preview`
 
 ## Plataformas
 Windows e Linux desde a arquitetura inicial. Validar caminhos, watchers, terminal, encerramento de processos e credential store em ambos.

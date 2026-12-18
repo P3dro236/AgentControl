@@ -1,4 +1,4 @@
-import type { SystemStatus } from '../../shared/ipc/contracts';
+import type { SystemStatus } from '../domain/system-status';
 import type { PersistencePort } from '../ports/persistence-port';
 
 export interface RuntimeMetadata {
@@ -6,6 +6,10 @@ export interface RuntimeMetadata {
   readonly platform: string;
   readonly electronVersion: string;
   readonly nodeVersion: string;
+  readonly ipc: {
+    readonly contextIsolated: boolean;
+    readonly sandboxed: boolean;
+  };
 }
 
 export class GetSystemHealthUseCase {
@@ -35,8 +39,8 @@ export class GetSystemHealthUseCase {
       },
       persistence,
       ipc: {
-        contextIsolated: true,
-        sandboxed: true,
+        contextIsolated: this.#runtime.ipc.contextIsolated,
+        sandboxed: this.#runtime.ipc.sandboxed,
       },
       checkedAt: this.#now().toISOString(),
     };
