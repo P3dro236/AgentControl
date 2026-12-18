@@ -1,9 +1,12 @@
+import { randomBytes } from 'node:crypto';
 import {
   closeSync,
   constants as fsConstants,
   lstatSync,
   openSync,
   realpathSync,
+  renameSync,
+  unlinkSync,
   writeSync,
 } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -150,13 +153,17 @@ export function writeSafeExportFile(
     );
   }
 
+  const tempFile = join(
+    realParent,
+    `.${basename(resolvedDest)}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`,
+  );
   let fd: number;
   try {
     fd = openSync(
-      targetFile,
+      tempFile,
       fsConstants.O_WRONLY |
         fsConstants.O_CREAT |
-        fsConstants.O_TRUNC |
+        fsConstants.O_EXCL |
         NOFOLLOW_FLAG,
       0o600,
     );
@@ -173,8 +180,31 @@ export function writeSafeExportFile(
 
   try {
     writeFn(fd);
-  } finally {
-    closeSync(fd);
+  } catch (error) {
+    try {
+      closeSync(fd);
+    } catch {
+      // Ignora erro de fechamento durante cleanup.
+    }
+    try {
+      unlinkSync(tempFile);
+    } catch {
+      // Ignora erro de remoção de temporário.
+    }
+    throw error;
+  }
+
+  closeSync(fd);
+  try {
+    assertNoSymlinkIfExists(targetFile);
+    renameSync(tempFile, targetFile);
+  } catch (error) {
+    try {
+      unlinkSync(tempFile);
+    } catch {
+      // Ignora erro de remoção de temporário.
+    }
+    throw error;
   }
 
   return realpathSync.native(targetFile);

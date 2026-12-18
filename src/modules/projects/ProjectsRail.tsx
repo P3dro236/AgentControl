@@ -28,6 +28,11 @@ export function ProjectsRail({
   const [manualOpen, setManualOpen] = useState(false);
   const [manualPath, setManualPath] = useState('');
   const [sessionFilter, setSessionFilter] = useState('');
+  const [prevProjectId, setPrevProjectId] = useState(selectedProjectId);
+  if (prevProjectId !== selectedProjectId) {
+    setPrevProjectId(selectedProjectId);
+    setSessionFilter('');
+  }
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();

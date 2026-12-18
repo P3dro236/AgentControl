@@ -10,9 +10,7 @@ import {
 import {
   ACTOR_KINDS,
   type ActorKind,
-  type CanonicalEvent,
   EVENT_FIDELITIES,
-  type EventActor,
   type EventFidelity,
   HARNESS_SOURCES,
   type HarnessSourceId,
@@ -24,6 +22,7 @@ import type {
   QueryAnalyticsFactsOptions,
   QueryAnalyticsFactsResult,
 } from '../../core/ports/history-repository-port';
+import { mapPersistedEventRow, type RawEventRow } from './event-row-mapper';
 import type { SqliteDatabase } from './sqlite-database';
 
 const HARNESS_SET = new Set<string>(HARNESS_SOURCES);
@@ -52,30 +51,6 @@ interface RawAnalyticsRow {
   readonly tool_completed_at?: unknown;
   readonly file_path?: unknown;
   readonly failure_detail?: unknown;
-}
-
-interface RawEventRow {
-  readonly rowid_seq?: unknown;
-  readonly id?: unknown;
-  readonly dedup_key?: unknown;
-  readonly schema_version?: unknown;
-  readonly project_id?: unknown;
-  readonly session_id?: unknown;
-  readonly harness?: unknown;
-  readonly adapter_version?: unknown;
-  readonly original_event_type?: unknown;
-  readonly source_path?: unknown;
-  readonly occurred_at?: unknown;
-  readonly received_at?: unknown;
-  readonly sequence?: unknown;
-  readonly correlation_id?: unknown;
-  readonly causation_id?: unknown;
-  readonly actor_id?: unknown;
-  readonly actor_label?: unknown;
-  readonly actor_kind?: unknown;
-  readonly type?: unknown;
-  readonly data_json?: unknown;
-  readonly fidelity?: unknown;
 }
 
 function readOptionalText(value: unknown): string | undefined {
@@ -139,89 +114,6 @@ function mapAnalyticsRow(row: RawAnalyticsRow): AnalyticsEventFact {
   };
 }
 
-function mapPersistedEventRow(row: RawEventRow): PersistedEvent {
-  if (
-    typeof row.rowid_seq !== 'number' ||
-    typeof row.id !== 'string' ||
-    typeof row.dedup_key !== 'string' ||
-    row.schema_version !== 1 ||
-    typeof row.project_id !== 'string' ||
-    typeof row.harness !== 'string' ||
-    !HARNESS_SET.has(row.harness) ||
-    typeof row.adapter_version !== 'string' ||
-    typeof row.occurred_at !== 'string' ||
-    typeof row.received_at !== 'string' ||
-    typeof row.type !== 'string' ||
-    typeof row.data_json !== 'string' ||
-    typeof row.fidelity !== 'string' ||
-    !FIDELITY_SET.has(row.fidelity)
-  ) {
-    throw new Error('Registro invalido encontrado na tabela events.');
-  }
-
-  let data: Record<string, unknown> = {};
-  try {
-    const parsed: unknown = JSON.parse(row.data_json);
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      data = parsed as Record<string, unknown>;
-    }
-  } catch {
-    data = {};
-  }
-
-  let actor: EventActor | undefined;
-  if (
-    typeof row.actor_kind === 'string' &&
-    ACTOR_KIND_SET.has(row.actor_kind)
-  ) {
-    actor = {
-      kind: row.actor_kind as ActorKind,
-      ...(typeof row.actor_id === 'string' ? { id: row.actor_id } : {}),
-      ...(typeof row.actor_label === 'string'
-        ? { label: row.actor_label }
-        : {}),
-    };
-  }
-
-  const event: CanonicalEvent = {
-    id: row.id,
-    schemaVersion: 1,
-    source: {
-      harness: row.harness as HarnessSourceId,
-      adapterVersion: row.adapter_version,
-      ...(typeof row.original_event_type === 'string'
-        ? { originalEventType: row.original_event_type }
-        : {}),
-      ...(typeof row.source_path === 'string'
-        ? { sourcePath: row.source_path }
-        : {}),
-    },
-    projectId: row.project_id,
-    ...(typeof row.session_id === 'string'
-      ? { sessionId: row.session_id }
-      : {}),
-    occurredAt: row.occurred_at,
-    receivedAt: row.received_at,
-    ...(typeof row.sequence === 'number' ? { sequence: row.sequence } : {}),
-    ...(typeof row.correlation_id === 'string'
-      ? { correlationId: row.correlation_id }
-      : {}),
-    ...(typeof row.causation_id === 'string'
-      ? { causationId: row.causation_id }
-      : {}),
-    ...(actor ? { actor } : {}),
-    type: row.type,
-    data,
-    fidelity: row.fidelity as EventFidelity,
-  };
-
-  return {
-    rowSeq: row.rowid_seq,
-    dedupKey: row.dedup_key,
-    event,
-  };
-}
-
 function readCount(row: unknown): number {
   if (
     row &&
@@ -251,12 +143,36 @@ export class SqliteHistoryRepository implements HistoryRepositoryPort {
     );
     const clauses = ['project_id = ?'];
     const params: SQLInputValue[] = [projectId];
+
     if (options.sessionId !== undefined) {
       clauses.push('session_id = ?');
       params.push(options.sessionId);
+    } else if (options.fromIso !== undefined || options.toIso !== undefined) {
+      const sessionDateClauses = ['project_id = ?'];
+      const dateParams: SQLInputValue[] = [projectId];
+      const unassignedClauses = ['session_id IS NULL'];
+      const unassignedParams: SQLInputValue[] = [];
+      if (options.fromIso !== undefined) {
+        sessionDateClauses.push('last_event_at >= ?');
+        dateParams.push(options.fromIso);
+        unassignedClauses.push('occurred_at >= ?');
+        unassignedParams.push(options.fromIso);
+      }
+      if (options.toIso !== undefined) {
+        sessionDateClauses.push('first_event_at <= ?');
+        dateParams.push(options.toIso);
+        unassignedClauses.push('occurred_at <= ?');
+        unassignedParams.push(options.toIso);
+      }
+      clauses.push(
+        `(session_id IN (SELECT id FROM sessions WHERE ${sessionDateClauses.join(' AND ')}) OR (${unassignedClauses.join(' AND ')}))`,
+      );
+      params.push(...dateParams, ...unassignedParams);
     }
     params.push(maxEvents + 1);
 
+    // Seleciona os eventos mais recentes para que o truncamento preserve sessões atuais,
+    // revertendo depois em memória para manter a ordem cronológica ascendente esperada.
     const sql = `
       SELECT
         rowid_seq,
@@ -270,22 +186,22 @@ export class SqliteHistoryRepository implements HistoryRepositoryPort {
         actor_kind,
         type,
         fidelity,
-        CASE WHEN type LIKE 'tool.%' AND json_type(data_json, '$.toolName') = 'text'
+        CASE WHEN type LIKE 'tool.%' AND json_valid(data_json) = 1 AND json_type(data_json, '$.toolName') = 'text'
           THEN SUBSTR(json_extract(data_json, '$.toolName'), 1, 128)
           ELSE NULL END AS tool_name,
-        CASE WHEN type LIKE 'tool.%' AND json_type(data_json, '$.invocationId') = 'text'
+        CASE WHEN type LIKE 'tool.%' AND json_valid(data_json) = 1 AND json_type(data_json, '$.invocationId') = 'text'
           THEN SUBSTR(json_extract(data_json, '$.invocationId'), 1, 160)
           ELSE NULL END AS invocation_id,
-        CASE WHEN type LIKE 'tool.%' AND json_type(data_json, '$.startedAt') = 'text'
+        CASE WHEN type LIKE 'tool.%' AND json_valid(data_json) = 1 AND json_type(data_json, '$.startedAt') = 'text'
           THEN SUBSTR(json_extract(data_json, '$.startedAt'), 1, 64)
           ELSE NULL END AS tool_started_at,
-        CASE WHEN type LIKE 'tool.%' AND json_type(data_json, '$.completedAt') = 'text'
+        CASE WHEN type LIKE 'tool.%' AND json_valid(data_json) = 1 AND json_type(data_json, '$.completedAt') = 'text'
           THEN SUBSTR(json_extract(data_json, '$.completedAt'), 1, 64)
           ELSE NULL END AS tool_completed_at,
-        CASE WHEN type LIKE 'file.%' AND json_type(data_json, '$.path') = 'text'
+        CASE WHEN type LIKE 'file.%' AND json_valid(data_json) = 1 AND json_type(data_json, '$.path') = 'text'
           THEN SUBSTR(json_extract(data_json, '$.path'), 1, 512)
           ELSE NULL END AS file_path,
-        CASE WHEN type IN ('session.failed', 'agent.failed', 'tool.failed', 'adapter.diagnostic')
+        CASE WHEN type IN ('session.failed', 'agent.failed', 'tool.failed', 'adapter.diagnostic') AND json_valid(data_json) = 1
           THEN SUBSTR(
             COALESCE(
               CASE WHEN json_type(data_json, '$.message') = 'text' THEN json_extract(data_json, '$.message') ELSE NULL END,
@@ -299,7 +215,7 @@ export class SqliteHistoryRepository implements HistoryRepositoryPort {
           ELSE NULL END AS failure_detail
       FROM events
       WHERE ${clauses.join(' AND ')}
-      ORDER BY occurred_at ASC, rowid_seq ASC
+      ORDER BY occurred_at DESC, rowid_seq DESC
       LIMIT ?;
     `;
 
@@ -307,9 +223,10 @@ export class SqliteHistoryRepository implements HistoryRepositoryPort {
       .prepare(sql)
       .all(...params) as RawAnalyticsRow[];
     const isTruncated = rows.length > maxEvents;
-    const bounded = isTruncated ? rows.slice(0, maxEvents) : rows;
+    const boundedNewestFirst = isTruncated ? rows.slice(0, maxEvents) : rows;
+    boundedNewestFirst.reverse();
     return {
-      facts: bounded.map(mapAnalyticsRow),
+      facts: boundedNewestFirst.map(mapAnalyticsRow),
       isTruncated,
     };
   }
@@ -358,7 +275,7 @@ export class SqliteHistoryRepository implements HistoryRepositoryPort {
 
     if (filter.toolName !== undefined && filter.toolName.trim().length > 0) {
       clauses.push(
-        "json_type(data_json, '$.toolName') = 'text' AND json_extract(data_json, '$.toolName') = ?",
+        "json_valid(data_json) = 1 AND json_type(data_json, '$.toolName') = 'text' AND json_extract(data_json, '$.toolName') = ?",
       );
       params.push(filter.toolName.trim());
     }
@@ -414,7 +331,9 @@ export class SqliteHistoryRepository implements HistoryRepositoryPort {
       limit,
       offset,
       hasMore: offset + rows.length < totalMatching,
-      events: rows.map(mapPersistedEventRow),
+      events: rows.map((row) =>
+        mapPersistedEventRow(row, { tolerateInvalidJson: true }),
+      ),
     };
   }
 
@@ -500,7 +419,9 @@ export class SqliteHistoryRepository implements HistoryRepositoryPort {
       if (rows.length === 0) {
         break;
       }
-      const mapped = rows.map(mapPersistedEventRow);
+      const mapped = rows.map((row) =>
+        mapPersistedEventRow(row, { tolerateInvalidJson: true }),
+      );
       yield mapped;
       const last = mapped.at(-1);
       if (!last || rows.length < safePage) {

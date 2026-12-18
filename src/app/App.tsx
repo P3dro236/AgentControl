@@ -293,13 +293,9 @@ export function App() {
   const handleSessionDeleted = useCallback(
     (sessionId: string) => {
       setSessions((prev) => prev.filter((s) => s.id !== sessionId));
-      setSelectedSessionId((current) => {
-        if (current === sessionId) {
-          setGraph(null);
-          return null;
-        }
-        return current;
-      });
+      setSelectedSessionId((current) =>
+        current === sessionId ? null : current,
+      );
       if (selectedProjectId) {
         void loadProjectDetails(selectedProjectId);
       }

@@ -1,4 +1,11 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -13,6 +20,7 @@ import {
   exportProjectHistoryJsonToPath,
   inspectSqliteStorageBytes,
   SafeExportError,
+  writeSafeExportFile,
 } from '../../src/infrastructure/filesystem';
 import {
   ALL_MIGRATIONS,
@@ -179,7 +187,7 @@ describe('history analytics volume, search, streaming export, and deletion', () 
       expect(runCmd?.avgDurationMs).toBe(100);
       expect(elapsedMs).toBeLessThan(2_000);
 
-      // 2. Truncation ceiling
+      // 2. Truncation ceiling preserves NEWEST events and date filter eliminates truncation
       const truncatedUc = new GetProjectHistoryOverviewUseCase(
         persistence.projects,
         persistence.sessions,
@@ -189,6 +197,23 @@ describe('history analytics volume, search, streaming export, and deletion', () 
       const truncated = truncatedUc.execute({ projectId: project.id });
       expect(truncated.isTruncated).toBe(true);
       expect(truncated.analyzedEventCount).toBe(1_000);
+      const newestSession = truncated.sessions.find(
+        (s) => s.session.id === 'sess-059',
+      );
+      expect(newestSession?.toolInvocationCount).toBe(100);
+      const oldestSession = truncated.sessions.find(
+        (s) => s.session.id === 'sess-000',
+      );
+      expect(oldestSession?.eventsOmittedByTruncation).toBe(true);
+
+      // Date filter for a tight recent window eliminates truncation
+      const recentWindow = truncatedUc.execute({
+        projectId: project.id,
+        fromDate: '2026-12-10T00:57:00.000Z',
+        toDate: '2026-12-10T01:05:00.000Z',
+      });
+      expect(recentWindow.isTruncated).toBe(false);
+      expect(recentWindow.matchingSessionCount).toBe(3);
 
       // 3. Search with literal `_` and `%` (must NOT match runXcommand or non-100%)
       const searchUc = new SearchHistoryEventsUseCase(
@@ -257,6 +282,19 @@ describe('history analytics volume, search, streaming export, and deletion', () 
           eventBatches: [],
         }),
       ).toThrow(SafeExportError);
+
+      // Atomic export preserves existing file on write failure and cleans temp file
+      const atomicPath = join(dir, 'atomic.json');
+      writeFileSync(atomicPath, '{"keep":true}', 'utf8');
+      expect(() =>
+        writeSafeExportFile(atomicPath, '.json', () => {
+          throw new Error('ENOSPC simulated');
+        }),
+      ).toThrow('ENOSPC simulated');
+      expect(readFileSync(atomicPath, 'utf8')).toBe('{"keep":true}');
+      expect(readdirSync(dir).filter((f) => f.endsWith('.tmp'))).toHaveLength(
+        0,
+      );
 
       // 7. Atomic session delete removes all 200 events with zero orphans
       const deleteUc = new DeleteHistorySessionUseCase(

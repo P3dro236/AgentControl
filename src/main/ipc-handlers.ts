@@ -2728,6 +2728,12 @@ export function registerIpcHandlers(
         if (typeof projectId === 'symbol') {
           return invalidArgsResult('projectId inválido.');
         }
+        if (projectId && !findProjectById(projectId)) {
+          return errorResult(
+            'PROJECT_NOT_FOUND',
+            'Projeto informado não foi encontrado.',
+          );
+        }
         return { ok: true, data: history.getStorageInfo(projectId) };
       },
     );
@@ -2773,6 +2779,12 @@ export function registerIpcHandlers(
               candidateSessionId: payload.candidateSessionId,
             }).markdownReport;
           } else {
+            if (
+              payload.filter !== undefined &&
+              !isPlainObject(payload.filter)
+            ) {
+              return invalidArgsResult('Filtro de relatório inválido.');
+            }
             const rawFilter = isPlainObject(payload.filter)
               ? payload.filter
               : {};

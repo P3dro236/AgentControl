@@ -7,6 +7,8 @@ import type {
 
 export interface QueryAnalyticsFactsOptions {
   readonly sessionId?: string;
+  readonly fromIso?: string;
+  readonly toIso?: string;
   readonly maxEvents?: number;
 }
 

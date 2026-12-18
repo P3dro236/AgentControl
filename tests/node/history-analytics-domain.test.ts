@@ -4,6 +4,7 @@ import {
   buildProjectAnalyticsOverview,
   compareSessionExecutions,
   computeSessionDuration,
+  formatDurationMs,
   normalizeHistoryDateRange,
   toAnalyticsEventFact,
 } from '../../src/core/domain/history-analytics';
@@ -97,6 +98,8 @@ describe('history-analytics domain', () => {
     expect(normalizeHistoryDateRange('2026-02-30')).toMatchObject({
       ok: false,
     });
+    expect(formatDurationMs(59_960)).toBe('1m 0s');
+    expect(formatDurationMs(119_600)).toBe('2m 0s');
   });
 
   it('correlates tools without fabricating 0ms latency when startedAt is missing', () => {

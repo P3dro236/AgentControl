@@ -68,7 +68,11 @@ export class GetProjectHistoryOverviewUseCase {
     const sessions = this.#sessions.listByProject(project.id);
     const { facts, isTruncated } = this.#history.queryProjectAnalyticsFacts(
       project.id,
-      { maxEvents: this.#maxEvents },
+      {
+        maxEvents: this.#maxEvents,
+        ...(range.fromIso ? { fromIso: range.fromIso } : {}),
+        ...(range.toIso ? { toIso: range.toIso } : {}),
+      },
     );
 
     return buildProjectAnalyticsOverview({
