@@ -26,14 +26,14 @@ Prioridade: validar funcionamento real antes de investir no acabamento visual.
 **Saída:** captura real, sem eventos inventados.
 
 ## Fase 3 — Fluxograma
-- [ ] Grafo de agentes/subagentes.
-- [ ] Mensagens direcionais de ida e volta.
-- [ ] Nós auxiliares de ferramentas.
-- [ ] Persistência visual após conclusão.
-- [ ] Painel lateral de inspeção.
-- [ ] Protótipos de múltiplos layouts selecionáveis.
-- [ ] Canvas escurecido + histórico no estado vazio.
-- [ ] Árvore de arquivos e diffs.
+- [x] Grafo de agentes/subagentes.
+- [x] Mensagens direcionais de ida e volta.
+- [x] Nós auxiliares de ferramentas.
+- [x] Persistência visual após conclusão.
+- [x] Painel lateral de inspeção.
+- [x] Protótipos de múltiplos layouts selecionáveis.
+- [x] Canvas escurecido + histórico no estado vazio.
+- [x] Árvore de arquivos e diffs.
 **Saída:** execução compreensível visualmente.
 
 ## Fase 4 — Memória

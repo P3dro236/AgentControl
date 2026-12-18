@@ -32,6 +32,7 @@ Este documento registra **somente** decisões visuais já confirmadas na documen
 - **Tipografia base:** pilha UI sans (`'Inter', 'Segoe UI', system-ui, sans-serif`) + monospace tabular (`'JetBrains Mono', 'Cascadia Mono', ui-monospace, monospace` com `font-variant-numeric: tabular-nums`).
 - **Escala de espaçamento:** ritmo `4px` / `8px` (`--space-1: 4px`, `--space-2: 8px`, `--space-3: 12px`, `--space-4: 16px`, `--space-6: 24px`, `--space-8: 32px`), raio `--radius-sm: 4px`.
 - **Transição base:** `--transition-fast: 140ms ease-out` (desativada sob `prefers-reduced-motion: reduce`).
+- **Canvas esquemático (Fase 3):** grid mineral sutil (`24px`), estado vazio escurecido (`#0A0B0A`), nós vetoriais SVG com borda `1px`–`1.75px`, animação `graphDashFlow` (`stroke-dashoffset`) apenas em sessões `active` e desativada sob `prefers-reduced-motion: reduce`, e linhas de diff unificado sem gradientes (adição em `#ECECE7` 8%, remoção em `#D96B43` 14%).
 
 ## Pendente (Não Definido Ainda)
 

@@ -2,6 +2,12 @@
 
 Registro cronológico conciso de acontecimentos e marcos técnicos relevantes do projeto. **Não** transforme este arquivo em transcrição integral de conversas.
 
+## 2026-12-18 — Integração Fase 2 na `main` e Conclusão da Fase 3 (Fluxograma)
+- `feat/phase-2-antigravity` integrada em `main` via fast-forward (`e6216c8`, local, sem `push`); criada branch `feat/phase-3-flowchart`.
+- Documentados `ADR-0007` (canvas SVG/React sem dependências + 3 layouts) e `ADR-0008` (árvore sob demanda + diffs honestos via Git `HEAD`); implementados `projectSessionGraph`, `computeUnifiedTextDiff`, `GetSessionGraphUseCase`, `SqlitePreferencesRepository`, `project-files-inspector.ts`, 5 canais IPC (total 16), `SessionGraphCanvas`, `GraphInspectorPanel`, `ProjectFilesPanel`, sessões selecionáveis e barra de status técnica (zero novas dependências).
+- Code Review independente em 3 rodadas: Rodada 1 (`REPROVADO`: 2 `ALTO`, 8 `MÉDIO`, 4 `BAIXO` corrigidos em `e5012a1`); Rodada 2 (`REPROVADO`: 1 `ALTO` `truncated` compartilhado + 1 `BAIXO` corrigidos em `929b16c`); Rodada 3 emitiu **`APROVADO`** (`0` crítico, `0` alto, `0` médio, `0` baixo).
+- Validações verdes: `lint` (98 arquivos, 0 erros/warnings), `typecheck`, `test` (16 arquivos, 69/69), `build` e smoke test Electron (`AGENT_CONTROL_SMOKE_OK schemaVersion=3`).
+
 ## 2026-12-18 — Integração Fase 1 na `main` e Conclusão da Fase 2 (Antigravity)
 - `feat/phase-1-event-core` integrada em `main` via fast-forward (`3f52f34`, local, sem `push`); criada branch `feat/phase-2-antigravity`.
 - Documentado `ADR-0006` (modelo híbrido Lifecycle Hooks `.agents/hooks.json` + leitura incremental de `transcript.jsonl`), implementados contratos de integração, migração `0003_project_integrations`, adaptador `AntigravityAdapter`, `registerAuthorizedHandler` + 5 canais IPC `integrations:antigravity:*`, painel `AntigravityPanel` (`unslop`) e 3 fixtures reais anonimizadas (zero novas dependências).

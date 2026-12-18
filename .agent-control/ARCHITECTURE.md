@@ -35,7 +35,7 @@ docs/
 | Runtime desktop multiplataforma | **Confirmada** | Electron `^45` + `electron-vite` `^6` (Vite `^8`), IPC tipado via `contextBridge` ([ADR-0004](../docs/decisoes/ADR-0004-runtime-desktop-e-ipc.md)) |
 | Bundler, linter, formatador e test runner | **Confirmada** | Vite / `electron-vite`, Biome `^2.6`, Vitest `^5.1` + Testing Library |
 | Banco local (eventos e índices) | **Confirmada** | SQLite nativo via `node:sqlite` (`DatabaseSync`, `WAL`, migrações SHA-256 — [ADR-0005](../docs/decisoes/ADR-0005-persistencia-sqlite-local.md)) |
-| Biblioteca de grafo e layouts | **Pendente** | A definir após prova técnica (Fase 3) |
+| Biblioteca de grafo e layouts | **Confirmada** | Canvas SVG + React sem dependências externas + 3 layouts determinísticos (`hierarchy`, `swimlanes`, `radial` — [ADR-0007](../docs/decisoes/ADR-0007-motor-de-grafo-e-layouts.md)) |
 
 ## Módulos Previstos e Responsabilidades
 
@@ -47,7 +47,7 @@ docs/
 | **Adapters** | Tradução de formatos específicos de cada harness para eventos canônicos *(ativo — F2, `AntigravityAdapter`)* |
 | **Event Core** | Validação runtime, correlação, deduplicação e roteamento |
 | **File Observer** | Observação de mudanças no filesystem independentemente do harness |
-| **Session Graph** | Projeção de eventos canônicos em nós e arestas |
+| **Session Graph** | Projeção de eventos canônicos em nós e arestas *(ativo — F3, `projectSessionGraph`)* |
 | **History/Analytics** | Consulta histórica, métricas (duração, falhas, ferramentas) e comparação |
 | **Context Manager** | Estrutura Markdown, onboarding e verificação de consistência |
 | **Skills Manager** | Biblioteca global/projeto, editor visual/Raw, conflitos e terminal real |
@@ -88,6 +88,7 @@ Contrato conceitual `HarnessAdapter` ([docs/integracoes/adaptadores.md](../docs/
 - Mostrar alterações (incluindo remoção da regra diagnóstica), preservar backup `.bak` original e exigir autorização explícita (`authorized === true`) antes de modificar arquivos do harness; nunca alterar permissões ou políticas do harness.
 - Perfis de detalhe ativos para o Antigravity: `Essencial` (0 tokens extras), `Detalhado` (0 tokens extras) e `Diagnóstico` (aviso explícito de possível aumento de tokens ao ativar a regra opcional `.agents/rules/agent-control-observability.md`).
 - Canais IPC ativos da Fase 2 (`registerAuthorizedHandler` em `src/main/ipc-handlers.ts`): `integrations:antigravity:status`, `integrations:antigravity:preview`, `integrations:antigravity:configure`, `integrations:antigravity:sync`, `integrations:antigravity:uninstall`.
+- Canais IPC ativos da Fase 3 (total de 16 canais seguros): `sessions:get-graph`, `preferences:get-graph-layout`, `preferences:set-graph-layout`, `files:list-tree`, `files:get-diff`.
 
 ## Modelo Canônico de Eventos (Conceitual)
 
@@ -122,12 +123,12 @@ Conforme [docs/produto/pending.md](../docs/produto/pending.md) e auditoria docum
 1. ~~Runtime desktop, comunicação IPC segura e empacotamento multiplataforma.~~ *(Resolvido: ADR-0004)*
 2. ~~Bundler, linter, formatador e framework de testes.~~ *(Resolvido: Vite, Biome, Vitest)*
 3. ~~Tecnologia do banco local para eventos e índices.~~ *(Resolvido: ADR-0005)*
-4. Biblioteca de grafo e algoritmos de layout.
+4. ~~Biblioteca de grafo e algoritmos de layout.~~ *(Resolvido: ADR-0007)*
 5. ~~Formato e mecanismo real de log/configuração do Antigravity.~~ *(Resolvido: ADR-0006)*
 6. ~~Mecanismo para detecção de sessões em andamento (e marcação de observação tardia).~~ *(Resolvido para Antigravity: `discoverProjectTranscripts` + `observedLate`)*
 7. Correlação de delegação quando faltarem IDs nativos.
 8. Política técnica de compactação/limite de histórico mantendo retenção indefinida por padrão.
-9. Estratégia de diff (incluindo origem da versão anterior sem cópias indiscriminadas, binários, arquivos grandes e removidos).
+9. ~~Estratégia de diff (incluindo origem da versão anterior sem cópias indiscriminadas, binários, arquivos grandes e removidos).~~ *(Resolvido: ADR-0008)*
 10. Mecanismo exato de captura com UI fechada (processo em segundo plano/bandeja vs. retomada incremental por cursor após reabertura).
 11. Lista e atualização de modelos padrão por provedor de IA.
 12. Caminhos padrão da pasta central de memória e skills globais em Windows e Linux.

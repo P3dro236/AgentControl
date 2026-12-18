@@ -22,7 +22,8 @@ Este documento registra **somente** decisões de experiência, navegação e flu
 - Animações indicam atividade, encaminhamento e retorno.
 - O grafo **permanece** após a conclusão da execução.
 - Seleção de agente abre **painel lateral** com detalhes, mensagens, ferramentas, arquivos e histórico disponíveis.
-- **Configurabilidade:** prototipar múltiplos layouts sobre o mesmo modelo de dados; o usuário escolhe a visualização nas configurações.
+- **Configurabilidade:** 3 layouts implementados sobre o mesmo `SessionGraphModel` (`hierarchy`, `swimlanes`, `radial` — [ADR-0007](../../docs/decisoes/ADR-0007-motor-de-grafo-e-layouts.md)); selecionáveis na barra do canvas ou em **Configurações** (`RightDrawer`) e persistidos em `app_preferences`.
+- **Palco em abas (Fase 3):** `Fluxograma` (padrão, com inspetor lateral contextual), `Arquivos e Diffs` (árvore + alterações `harness`/`filesystem` + diff unificado via Git `HEAD`) e `Integração e Eventos` (`AntigravityPanel` + lista bruta), acompanhados de barra de status técnica persistente no rodapé.
 
 ### Estados da Tela Principal
 - **Ativo:** canvas atualizado em tempo real.

@@ -7,12 +7,12 @@ Lista viva de investigações, pendências, implementações planejadas, problem
 - [x] Escolher **runtime desktop** multiplataforma (Windows e Linux), estratégia de IPC seguro UI/processo local e empacotamento *(Electron + `electron-vite` — ADR-0004)*.
 - [x] Escolher **bundler**, linter, formatador e framework de testes para o projeto React + TypeScript *(Vite, Biome, Vitest)*.
 - [x] Escolher **banco de dados local** para eventos, sessões e índices *(SQLite via `node:sqlite` — ADR-0005)*.
-- [ ] Avaliar **biblioteca de grafo** e algoritmos de layout para múltiplos modos selecionáveis.
+- [x] Avaliar **biblioteca de grafo** e algoritmos de layout para múltiplos modos selecionáveis *(ADR-0007: SVG/React sem dependências + `hierarchy`, `swimlanes`, `radial`)*.
 - [x] Investigar o **formato e mecanismo real de log/configuração do Antigravity** *(ADR-0006: Lifecycle Hooks + `transcript.jsonl`)*.
 - [x] Definir estratégia para **detecção de sessões em andamento** e sinalização de observação tardia *(descoberta passiva em `brain/` + `observedLate`)*.
 - [ ] Definir estratégia de **correlação de delegação** quando faltarem IDs nativos.
 - [ ] Definir **política técnica de compactação/limite** de histórico preservando retenção indefinida por padrão.
-- [ ] Definir **estratégia de diff** (origem da versão anterior sem cópias indiscriminadas, além de binários, arquivos grandes e removidos).
+- [x] Definir **estratégia de diff** *(ADR-0008: Git `HEAD` via `execFileSync`, `256 KB`, binário, removido, indisponibilidade explícita sem cópias indiscriminadas)*.
 - [ ] Definir como será obtida a **lista e atualização de modelos padrão** por provedor de IA.
 - [ ] Definir **caminhos padrão** para pasta central de memória e skills globais em Windows e Linux.
 
@@ -28,6 +28,8 @@ Lista viva de investigações, pendências, implementações planejadas, problem
 - [ ] Usar `StringDecoder('utf8')` em `reconstructPendingTools` (`src/adapters/harness/antigravity/antigravity-adapter.ts`) para caracteres multi-byte na fronteira de 64 KB *(achado `BAIXO` do Code Review da Fase 2)*.
 - [ ] Aplicar `trimNonEmpty` em `toolCall.name`/`id` em `hook-parser.ts` e ampliar testes explícitos dos perfis `detailed`/`diagnostic` no parser e `ON DELETE CASCADE` em `project_integrations` *(sugestões não bloqueantes da Fase 2)*.
 - [ ] Ampliar testes unitários de `LocalFileObserver` (symlinks/diretórios) e `WatcherCoordinator`.
+- [ ] Fatiar subfunções em `projectSessionGraph` e `inspectProjectFileDiff`; avaliar migração futura de `execFileSync`/`readFileSync` para APIs assíncronas *(sugestões não bloqueantes do Code Review da Fase 3)*.
+- [ ] Ampliar testes de `project-files-inspector` (symlinks, repo Git sem `HEAD`), paginação `> 5.000` eventos em `GetSessionGraphUseCase` e teste explícito de `senderFrame: null` nos 5 canais IPC da Fase 3.
 - [ ] Decidir o modelo de **captura com UI fechada** (processo em segundo plano/bandeja vs. gravação contínua pelo harness com retomada por cursor).
 - [ ] Alinhar se o `Credential store` deve ser entregue na Fase 5 (Skills) ou Fase 6 (IA) em [docs/produto/roadmap.md](../docs/produto/roadmap.md).
 - [ ] Alinhar o template `.agent-control/` (9 arquivos em [docs/arquitetura/contexto-operacional.md](../docs/arquitetura/contexto-operacional.md) vs. 11 arquivos usados neste repositório) antes da Fase 4.
@@ -55,9 +57,15 @@ Lista viva de investigações, pendências, implementações planejadas, problem
 - [x] 5 canais IPC seguros (`integrations:antigravity:*`) + `AntigravityPanel` com autorização em duas etapas e aviso de tokens em `Diagnóstico`.
 - [x] Fixtures reais anonimizadas e testes E2E (54/54 testes passando, smoke test Electron `schemaVersion=3`, Code Review `APROVADO`).
 
+### Fase 3 — Fluxograma *(concluída)*
+- [x] Registrar `ADR-0007` (motor SVG/React + 3 layouts) e `ADR-0008` (árvore de arquivos e diffs honestos via Git `HEAD`).
+- [x] Projeção pura `projectSessionGraph` (agentes/subagentes, ida e volta, ferramentas agrupadas, fases, persistência pós-conclusão sem replay animado, dados incompletos) e diff unificado limitado (`computeUnifiedTextDiff`).
+- [x] `GetSessionGraphUseCase` com paginação até `5.000` eventos e `order: 'desc'` para os 200 eventos `file.*` mais recentes por tipo; `SqlitePreferencesRepository` sobre `app_preferences`.
+- [x] `project-files-inspector` (árvore sob demanda com `entriesTruncated`/`depthTruncated` e diffs Git `HEAD` com `--show-toplevel`, `blob`, `256 KB`, binário, removido e indisponibilidade explícita) + 5 canais IPC seguros.
+- [x] `SessionGraphCanvas` (3 layouts com separação `22px`, canvas escurecido no estado vazio), `GraphInspectorPanel` (expandir/resumir comando, `<details>` para entrada/saída, `Ver diff`), `ProjectFilesPanel` (`harness` vs `filesystem`), sessões selecionáveis e barra de status técnica (`69/69` testes, smoke test `schemaVersion=3`, Code Review `APROVADO` na Rodada 3).
+
 ### Fases Seguintes (Visão Macro)
-- [ ] **Fase 3 — Fluxograma *(próxima)*:** grafo de agentes/subagentes, mensagens direcionais, nós de ferramentas, persistência pós-conclusão, painel lateral, layouts selecionáveis, estado vazio e árvore/diffs.
-- [ ] **Fase 4 — Memória:** estrutura local/central, contexto global/projeto, prompt de onboarding, detecção de arquivos mínimos, editor visual/Raw e validação de consistência.
+- [ ] **Fase 4 — Memória *(próxima)*:** estrutura local/central, contexto global/projeto, prompt de onboarding, detecção de arquivos mínimos, editor visual/Raw e validação de consistência.
 - [ ] **Fase 5 — Skills:** biblioteca e escopos, editor estilo VS Code, CRUD, importação/exportação, terminal real (`npx skills add`), movimentação e conflitos, credential store.
 - [ ] **Fase 6 — IA:** provedores/modelos configuráveis, questionário adaptativo (3–10 perguntas), geração Markdown com revisão, edição assistida e transparência do escopo enviado.
 - [ ] **Fase 7 — Histórico e métricas:** duração, falhas, ferramentas, comparação de execuções, relatórios, pesquisa/filtros e testes de volume.
