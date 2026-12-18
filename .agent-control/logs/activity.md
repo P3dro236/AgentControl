@@ -2,6 +2,12 @@
 
 Registro cronológico conciso de acontecimentos e marcos técnicos relevantes do projeto. **Não** transforme este arquivo em transcrição integral de conversas.
 
+## 2026-12-18 — Integração Fase 4 na `main` e Conclusão da Fase 5 (Skills)
+- `feat/phase-4-memory` integrada em `main` via fast-forward (`b861457`, local, sem `push`); criada branch `feat/phase-5-skills`.
+- Documentado `ADR-0010` (caminhos `<dataDir>/skills/global/` e `<project.rootPath>/.agents/skills/`, terminal real via `shell: true` e Credential Store `safeStorage` write-only); implementados domínio de skills/credenciais, `MarkdownSkillsStore`, `SkillsTerminalRunner`, `SafeStorageCredentialStore`, 17 canais IPC invoke + 1 push (`skills:terminal:event`, total 39 invoke + 1 push), compartilhamento de `MarkdownEditorPane`, `SkillsWorkspacePanel`, `SkillsTerminalPanel` e `CredentialsSection` (zero novas dependências, `schemaVersion = 3`).
+- Code Review independente em 2 rodadas: Rodada 1 (`REPROVADO`: 2 `ALTO`, 8 `MÉDIO`, 9 `BAIXO` — todos corrigidos em `c8b0105`, incluindo mudança para `spawn(..., { shell: true })` para eliminar race do PowerShell CLR e suportar `@scope/pkg`); Rodada 2 emitiu **`APROVADO`** (`0` crítico, `0` alto, `0` médio, `2` baixo não bloqueantes registrados em `TODO.md`).
+- Validações verdes: `lint` (122 arquivos, 0 erros/warnings), `typecheck`, `test` (23 arquivos, 104/104, incluindo autoconsistência em `.agent-control/` com 0 divergências), `build` e smoke test Electron (`AGENT_CONTROL_SMOKE_OK schemaVersion=3`).
+
 ## 2026-12-18 — Integração Fase 3 na `main` e Conclusão da Fase 4 (Memória)
 - `feat/phase-3-flowchart` integrada em `main` via fast-forward (`0b9af23`, local, sem `push`); criada branch `feat/phase-4-memory`.
 - Documentado `ADR-0009` (caminhos `<dataDir>/memory/`, template 7 mínimos + 4 complementares, editor Visual/Raw seguro e consistência somente leitura); implementados `context-memory.ts`, `UpdateProjectMemoryLocationUseCase`, `markdown-parser.ts`, `MarkdownMemoryStore` (`O_NOFOLLOW`, `StringDecoder` 4 KB, `too_large`, `createOnly`, sem inventar `.md`), 6 canais IPC (`context:*`, total 22), `MarkdownRenderer`, `MarkdownEditorPane` e `MemoryWorkspacePanel` (zero novas dependências, `schemaVersion = 3`).

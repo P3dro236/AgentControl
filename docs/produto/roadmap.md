@@ -46,12 +46,12 @@ Prioridade: validar funcionamento real antes de investir no acabamento visual.
 **Saída:** memória persistente usada por agentes.
 
 ## Fase 5 — Skills
-- [ ] Biblioteca e escopos.
-- [ ] Editor estilo VS Code, preview e Raw.
-- [ ] CRUD, importação/exportação.
-- [ ] Terminal real e `npx skills add`.
-- [ ] Movimentação entre escopos e detecção de conflitos.
-- [ ] Credential store.
+- [x] Biblioteca e escopos.
+- [x] Editor estilo VS Code, preview e Raw.
+- [x] CRUD, importação/exportação.
+- [x] Terminal real e `npx skills add`.
+- [x] Movimentação entre escopos e detecção de conflitos.
+- [x] Credential store.
 **Saída:** skills administradas localmente.
 
 ## Fase 6 — IA

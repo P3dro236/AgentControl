@@ -50,7 +50,7 @@ docs/
 | **Session Graph** | Projeção de eventos canônicos em nós e arestas *(ativo — F3, `projectSessionGraph`)* |
 | **History/Analytics** | Consulta histórica, métricas (duração, falhas, ferramentas) e comparação |
 | **Context Manager** | Estrutura Markdown, onboarding e verificação de consistência *(ativo — F4, `MarkdownMemoryStore`)* |
-| **Skills Manager** | Biblioteca global/projeto, editor visual/Raw, conflitos e terminal real |
+| **Skills Manager** | Biblioteca global/projeto, editor visual/Raw e terminal real *(ativo — F5, `MarkdownSkillsStore` + `SkillsTerminalRunner`)* |
 | **AI Gateway** | Comunicação opcional com provedores externos de IA |
 | **Persistence** | Armazenamento transacional local de índices, sessões e eventos |
 
@@ -90,6 +90,7 @@ Contrato conceitual `HarnessAdapter` ([docs/integracoes/adaptadores.md](../docs/
 - Canais IPC ativos da Fase 2 (`registerAuthorizedHandler` em `src/main/ipc-handlers.ts`): `integrations:antigravity:status`, `integrations:antigravity:preview`, `integrations:antigravity:configure`, `integrations:antigravity:sync`, `integrations:antigravity:uninstall`.
 - Canais IPC ativos da Fase 3 (total de 16 canais seguros): `sessions:get-graph`, `preferences:get-graph-layout`, `preferences:set-graph-layout`, `files:list-tree`, `files:get-diff`.
 - Canais IPC ativos da Fase 4 (total de 22 canais seguros): `context:get-status`, `context:set-location`, `context:init-structure`, `context:read-file`, `context:write-file`, `context:validate-consistency`.
+- Canais IPC ativos da Fase 5 (total de 39 invoke + 1 push): `skills:{list,read,create,write,duplicate,delete,transfer,import,export}`, `skills:terminal:{run,write-stdin,cancel,get-state}` (+ push `skills:terminal:event`), `credentials:{status,list,set,delete}` (write-only, sem `credentials:get`).
 
 ## Modelo Canônico de Eventos (Conceitual)
 
@@ -132,4 +133,4 @@ Conforme [docs/produto/pending.md](../docs/produto/pending.md) e auditoria docum
 9. ~~Estratégia de diff (incluindo origem da versão anterior sem cópias indiscriminadas, binários, arquivos grandes e removidos).~~ *(Resolvido: ADR-0008)*
 10. Mecanismo exato de captura com UI fechada (processo em segundo plano/bandeja vs. retomada incremental por cursor após reabertura).
 11. Lista e atualização de modelos padrão por provedor de IA.
-12. ~~Caminhos padrão da pasta central de memória~~ *(Resolvido: `<dataDir>/memory/` em ADR-0009; skills globais pendente para a Fase 5)*.
+12. ~~Caminhos padrão da pasta central de memória e skills globais em Windows e Linux.~~ *(Resolvido: `<dataDir>/memory/` em ADR-0009; `<dataDir>/skills/global/` e `<project.rootPath>/.agents/skills/` em ADR-0010).*

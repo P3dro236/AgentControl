@@ -23,7 +23,7 @@ Este documento registra **somente** decisões de experiência, navegação e flu
 - O grafo **permanece** após a conclusão da execução.
 - Seleção de agente abre **painel lateral** com detalhes, mensagens, ferramentas, arquivos e histórico disponíveis.
 - **Configurabilidade:** 3 layouts implementados sobre o mesmo `SessionGraphModel` (`hierarchy`, `swimlanes`, `radial` — [ADR-0007](../../docs/decisoes/ADR-0007-motor-de-grafo-e-layouts.md)); selecionáveis na barra do canvas ou em **Configurações** (`RightDrawer`) e persistidos em `app_preferences`.
-- **Palco em abas (Fase 4):** `Fluxograma` (padrão, com inspetor lateral contextual), `Arquivos e Diffs` (árvore + alterações `harness`/`filesystem` + diff unificado via Git `HEAD`), `Memória` (workbench de memória operacional mantido montado via `.memory-tab-host[hidden]` após a primeira visita para preservar rascunhos) e `Integração e Eventos` (`AntigravityPanel` + lista bruta), acompanhados de barra de status técnica persistente no rodapé.
+- **Palco em abas (Fase 5):** `Fluxograma` (padrão), `Arquivos e Diffs`, `Memória`, `Skills` (ambas mantidas montadas via `.memory-tab-host[hidden]` após a primeira visita para preservar rascunhos) e `Integração e Eventos`, acompanhados de barra de status técnica persistente no rodapé (`Fase 5`).
 
 ### Estados da Tela Principal
 - **Ativo:** canvas atualizado em tempo real.
@@ -42,7 +42,7 @@ Este documento registra **somente** decisões de experiência, navegação e flu
 - **Modo Raw** acessível pelo menu de três pontos (`⋯`).
 - **Copiar** sempre retorna **Markdown bruto**.
 - Suporte a salvar (`Ctrl+S`), desfazer/refazer (pilha de 100 estados por aba), confirmação inline ao fechar aba suja, edição inline de títulos/parágrafos, toggle de checkboxes e preservação de abas/rascunhos entre contextos (LRU de 10 contextos).
-- **Terminal real** integrado para skills (ex.: `npx skills add`), exibindo o comando completo e deixando claro que a execução é local e responsabilidade do usuário.
+- **Terminal real** integrado para skills (ex.: `npx skills add`), exibindo o comando completo, `cwd` e aviso explícito de que a execução é local sem sandbox própria e responsabilidade do usuário, com streaming ao vivo, envio de stdin e cancelamento ([ADR-0010](../../docs/decisoes/ADR-0010-biblioteca-de-skills-terminal-e-credenciais.md)).
 
 ### Fluxos de IA e Onboarding
 - **Criação de skill por IA:** descrição livre → questionário adaptativo de 3 a 10 perguntas → classificação → geração Markdown → preview/edição → confirmação → gravação.

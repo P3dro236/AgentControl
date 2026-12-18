@@ -1,15 +1,27 @@
 # Estado Atual do Projeto — Agent Control
 
 **Última atualização:** 2026-12-18  
-**Fase atual do roadmap:** **Fase 4 — Memória concluída** (pronto para iniciar a **Fase 5 — Skills**).
+**Fase atual do roadmap:** **Fase 5 — Skills concluída** (pronto para iniciar a **Fase 6 — IA**).
 
-> **Separação rigorosa:** fundação desktop (Fase 0), núcleo de eventos/file watcher (Fase 1), integração **Antigravity** (Fase 2), **fluxograma visual interativo + árvore de arquivos e diffs** (Fase 3) e **memória operacional em Markdown** (Fase 4) estão implementados e validados. Skills, IA, histórico analítico e adaptadores Claude Code/Codex pertencem às Fases 5–8 e **ainda não estão implementados**.
+> **Separação rigorosa:** fundação desktop (Fase 0), núcleo de eventos/file watcher (Fase 1), integração **Antigravity** (Fase 2), **fluxograma visual interativo + árvore de arquivos e diffs** (Fase 3), **memória operacional em Markdown** (Fase 4) e **biblioteca de skills, terminal real e Credential Store** (Fase 5) estão implementados e validados. IA, histórico analítico e adaptadores Claude Code/Codex pertencem às Fases 6–8 e **ainda não estão implementados**.
 
 ## Inspeção Real do Repositório
 
-- **Branch `main`:** integrada via fast-forward com a Fase 3 (`0b9af23`, local, sem `push`).
-- **Branch atual de trabalho:** `feat/phase-4-memory` (commits incrementais da Fase 4, local, sem `push`).
-- **Dependências:** nenhuma nova dependência adicionada nas Fases 1–4 (`react` e `react-dom` apenas).
+- **Branch `main`:** integrada via fast-forward com a Fase 4 (`b861457`, local, sem `push`).
+- **Branch atual de trabalho:** `feat/phase-5-skills` (commits incrementais da Fase 5, local, sem `push`).
+- **Dependências:** nenhuma nova dependência adicionada nas Fases 1–5 (`react` e `react-dom` apenas).
+- **Implementado na Fase 5 (`src/`):**
+  - `src/core/domain/skills.ts`, `src/core/domain/credentials.ts` & `src/core/ports/credential-store-port.ts`: domínio puro de skills (10 categorias padrão + personalizadas, `slugifySkillSegment`, `extractSkillMetadataFromMarkdown`, `buildInitialSkillMarkdown`, `detectSkillConflicts` para `slug_duplicate_same_scope` e `cross_scope_duplicate`, `buildNpxSkillsAddCommand` e tipos canônicos do terminal), validação de credenciais (rejeitando `__proto__`, `constructor`, `prototype`) e porta `CredentialStorePort` (com `readSecretInternal` exclusivo do `main`). `modules.ts` atualizado com `skills-manager` ativo.
+  - `src/shared/utils/ansi.ts`: `stripAnsiSequences` sem caracteres de controle literais em regex.
+  - `src/infrastructure/filesystem/markdown-skills-store.ts`: `MarkdownSkillsStore` (`<dataDir>/skills/global/` e `<project.rootPath>/.agents/skills/`), layout canônico `<categoryFolder>/<skillSlug>/SKILL.md` + descoberta de skills planas (`npx skills add`), CRUD completo, `O_NOFOLLOW`, `O_EXCL`, exclusão segura (`unlinkSync` + `rmdirSync` em pastas vazias), `transferSkill` (`copy`/`move` recusando `NON_EMPTY_SKILL_DIR`), importação/exportação com bloqueio de `.git` (inclusive pós-`realpathSync.native`), extensão `.MD` case-insensitive e limite `512 KB`.
+  - `src/infrastructure/process/skills-terminal-runner.ts`: `SkillsTerminalRunner` usando `spawn(command, [], { shell: true, windowsHide: true, detached: !isWin })` (`cmd.exe` no Windows / `/bin/sh` no POSIX), `cwd` resolvido apenas no `main`, linha única sem `\0`/`\r`/`\n`, listener `child.stdin.on('error')` anti-`EPIPE`, `finalized` idempotente, `#stopReason` (`user`/`timeout`/`shutdown`), `taskkill.exe /T /F` antes de `child.kill()` no Windows (fallback `2000 ms`), `SIGKILL` fallback no POSIX, buffer circular `400` chunks / `256 KB` com throttle de `40 ms` e `stopAll()` no desligamento.
+  - `src/infrastructure/credentials/credential-store.ts`: `SafeStorageCredentialStore` sobre `electron.safeStorage` (recusando `basic_text` e `unknown`, `getSelectedStorageBackend` isolado), cofre em `<dataDir>/credentials/credentials.vault.json` (`0o600`, `O_NOFOLLOW`, leitura limitada a `1 MB` com `Object.create(null)`, escrita atômica `.tmp` + `renameSync`) e referências apenas não-secretas em `app_preferences` (`schemaVersion = 3`).
+  - `src/main/` & `src/preload/`: 39 canais IPC invoke + 1 canal push (`skills:terminal:event` / `onSkillsTerminalEvent` sem vazar `IpcRendererEvent`, 40 métodos no bridge). `skills:import`/`skills:export` usam diálogos nativos no `main`; `skills:delete` e `skills:terminal:run` exigem `confirmed === true`; `credentials:*` é estritamente **write-only** (sem canal `credentials:get`) com `safeCredLogger` sem vazamento de segredos. `readErrorCode` e `resolveScopedProject` unificados em `ipc-handlers.ts`.
+  - `src/shared/components/MarkdownEditorPane.tsx`: editor estilo VS Code compartilhado entre Memória (Fase 4) e Skills (Fase 5).
+  - `src/modules/skills/SkillsWorkspacePanel.tsx`, `SkillsTerminalPanel.tsx` & `src/modules/settings/CredentialsSection.tsx`: biblioteca agrupada por categoria com alertas de conflito, ações inline (`Nova skill`, `Importar`, `Duplicar`, `Exportar`, `Copiar/Mover escopo`, `Excluir`), `handleCloseTab` funcional + `effectiveActivePath` derivado, terminal acoplado com construtor `npx skills add`, aviso explícito de privilégios locais, `mergeMonotonicSnapshot`, auto-scroll por `lastSeq`, seção `Credenciais (SO)` no `RightDrawer` (limpando `secretInput` ao fechar), aba `Skills` mantida montada em `MonitoringStage.tsx` e tag `Fase 5`.
+- **Testes automatizados (`tests/`):** 23 arquivos, **104 testes** passando (incluindo autoconsistência na própria pasta `.agent-control/` do Agent Control com `onboardingCompleted === true` e `0` divergências).
+- **Smoke test Electron:** `AGENT_CONTROL_SMOKE_OK schemaVersion=3`, exit code `0` (Windows).
+- **Code Review independente (Fase 5):** Rodada 1 (`REPROVADO`: 2 `ALTO`, 8 `MÉDIO`, 9 `BAIXO` — todos corrigidos em `c8b0105`); Rodada 2 (**`APROVADO`**: `0` crítico, `0` alto, `0` médio, `2` baixo não bloqueantes registrados em `TODO.md`).
 - **Implementado na Fase 4 (`src/`):**
   - `src/core/domain/context-memory.ts`: domínio puro com escopos `project` e `global`, 7 arquivos mínimos (`REQUIRED_PROJECT_MEMORY_FILES`), 4 complementares (`OPTIONAL_PROJECT_MEMORY_FILES`), 3 recomendados globais (`GLOBAL_RECOMMENDED_MEMORY_FILES`), status de slot (`present`, `empty`, `missing`, `too_large`), `truncated` opcional, geradores de prompt (`buildProjectOnboardingPrompt`, `buildGlobalOnboardingPrompt`, `buildConsistencyReconciliationPrompt`) e analisador somente leitura `analyzeMemoryConsistency` (4 categorias: `broken_path`, `divergent_command`, `dependency_mismatch`, `code_incompatibility`). `modules.ts` atualizado com `context-manager` ativo.
   - `src/core/use-cases/manage-projects.ts`: adicionado `UpdateProjectMemoryLocationUseCase` (reutiliza `projects.memory_location`, schema permanece `v3`).
@@ -41,9 +53,10 @@
    - Fase 1: unificar convenção de `index` em `IncrementalIngestResult.rejected`; ampliar testes de `file-observer` e `watcher-coordinator`.
    - Fase 2: usar `StringDecoder('utf8')` em `reconstructPendingTools`; aplicar `trimNonEmpty` em `toolCall.name`/`id`; ampliar testes explícitos dos perfis `detailed`/`diagnostic`.
    - Fase 3: fatiar subfunções em `projectSessionGraph` e `inspectProjectFileDiff`; considerar migração futura de `execFileSync`/`readFileSync` para APIs assíncronas; ampliar testes de symlinks, repo sem `HEAD` e paginação `> 5.000` eventos.
-   - Fase 4: desabilitar `Abrir no editor` na view de consistência também para arquivos `too_large` (`> 512 KB`); checar `contextVersionRef` nos callbacks de `copyToClipboard` antes de chamar `setFeedback`; ampliar testes de symlink de diretório e troca de projeto durante `save`/`reload` em voo.
+   - Fase 4: ampliar testes de symlink de diretório e troca de projeto durante `save`/`reload` em voo *(os 2 achados `BAIXO` de `MemoryWorkspacePanel.tsx` foram corrigidos na Fase 5)*.
+   - Fase 5: evitar sobrescrever `#killTimer` em chamadas repetidas de `cancel()` em `skills-terminal-runner.ts`; em `SkillsTerminalPanel.tsx`, ignorar resposta tardia de `getSkillsTerminalState` se `prev.sessionId !== null` e diferente; modularizar futuramente `src/main/ipc-handlers.ts` por domínio; ampliar testes de `EPIPE` em stdin fechado e truncamento `> 256 KB` / `> 400 chunks`.
 
 ## Próxima Tarefa Recomendada
 
-1. Integrar `feat/phase-4-memory` em `main` via fast-forward (quando aprovado pelo mantenedor).
-2. Iniciar a **Fase 5 — Skills** (`feat/phase-5-skills`): biblioteca global e por projeto, editor estilo VS Code reutilizando o `MarkdownRenderer`/editor da Fase 4, CRUD, importação/exportação, terminal real e `npx skills add`, movimentação entre escopos e detecção de conflitos.
+1. Integrar `feat/phase-5-skills` em `main` via fast-forward (quando aprovado pelo mantenedor).
+2. Iniciar a **Fase 6 — IA** (`feat/phase-6-ai`): provedores/modelos configuráveis consumindo `CredentialStorePort.readSecretInternal` exclusivamente no processo principal, questionário adaptativo de 3–10 perguntas na criação de skills, geração Markdown com revisão, edição assistida sem questionário e transparência obrigatória do escopo enviado.

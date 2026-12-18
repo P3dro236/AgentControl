@@ -38,7 +38,7 @@ Também mantém o compromisso de **zero novas dependências npm** (`node-pty` ex
 
 ### 6. Credential Store nativo do SO (`electron.safeStorage`)
 - Usa `electron.safeStorage` (DPAPI no Windows; Secret Service / KWallet no Linux).
-- Só é considerado disponível quando `isEncryptionAvailable() === true` **e** `getSelectedStorageBackend() !== 'basic_text'` (recusando armazenamento sem cofre nativo real).
+- Só é considerado disponível quando `isEncryptionAvailable() === true` **e** `getSelectedStorageBackend()` não é `'basic_text'` nem `'unknown'` (recusando armazenamento sem cofre nativo real).
 - Os blobs criptografados (base64) ficam em `<dataDir>/credentials/credentials.vault.json` (modo `0o600`, `O_NOFOLLOW`, gravação atômica via `.tmp` + `renameSync`).
 - A tabela `app_preferences` (`credentials.references`) guarda **apenas referências** (`key`, `label`, `updatedAt`), mantendo `schemaVersion = 3` sem segredos ou ciphertext no SQLite.
 - Interface IPC **write-only** (`credentials:status`, `credentials:list`, `credentials:set`, `credentials:delete` — **sem** canal `credentials:get`). `readSecretInternal` existe apenas no processo principal para uso futuro do AI Gateway na Fase 6. Segredos nunca são registrados em logs.
