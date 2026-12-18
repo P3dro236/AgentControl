@@ -17,12 +17,12 @@ Prioridade: validar funcionamento real antes de investir no acabamento visual.
 **Saída:** eventos reais persistidos e consultáveis.
 
 ## Fase 2 — Antigravity
-- [ ] Investigar mecanismo de logs/configuração suportado.
-- [ ] Configuração assistida e autorização explícita.
-- [ ] Prompt/configuração para logs estruturados.
-- [ ] Níveis de detalhe e aviso sobre possível custo em tokens.
-- [ ] Sessões em andamento, quando tecnicamente possível.
-- [ ] Fixtures reais anonimizadas e teste ponta a ponta.
+- [x] Investigar mecanismo de logs/configuração suportado.
+- [x] Configuração assistida e autorização explícita.
+- [x] Prompt/configuração para logs estruturados.
+- [x] Níveis de detalhe e aviso sobre possível custo em tokens.
+- [x] Sessões em andamento, quando tecnicamente possível.
+- [x] Fixtures reais anonimizadas e teste ponta a ponta.
 **Saída:** captura real, sem eventos inventados.
 
 ## Fase 3 — Fluxograma

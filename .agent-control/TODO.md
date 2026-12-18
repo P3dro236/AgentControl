@@ -8,8 +8,8 @@ Lista viva de investigações, pendências, implementações planejadas, problem
 - [x] Escolher **bundler**, linter, formatador e framework de testes para o projeto React + TypeScript *(Vite, Biome, Vitest)*.
 - [x] Escolher **banco de dados local** para eventos, sessões e índices *(SQLite via `node:sqlite` — ADR-0005)*.
 - [ ] Avaliar **biblioteca de grafo** e algoritmos de layout para múltiplos modos selecionáveis.
-- [ ] Investigar o **formato e mecanismo real de log/configuração do Antigravity** (validação prática antes de congelar o adaptador).
-- [ ] Definir estratégia para **detecção de sessões em andamento** e sinalização de observação tardia.
+- [x] Investigar o **formato e mecanismo real de log/configuração do Antigravity** *(ADR-0006: Lifecycle Hooks + `transcript.jsonl`)*.
+- [x] Definir estratégia para **detecção de sessões em andamento** e sinalização de observação tardia *(descoberta passiva em `brain/` + `observedLate`)*.
 - [ ] Definir estratégia de **correlação de delegação** quando faltarem IDs nativos.
 - [ ] Definir **política técnica de compactação/limite** de histórico preservando retenção indefinida por padrão.
 - [ ] Definir **estratégia de diff** (origem da versão anterior sem cópias indiscriminadas, além de binários, arquivos grandes e removidos).
@@ -23,8 +23,11 @@ Lista viva de investigações, pendências, implementações planejadas, problem
 - [ ] Definir e adicionar arquivo `LICENSE` na raiz após confirmação da licença pelo mantenedor.
 - [ ] Validar build e smoke test do Electron em **Linux** (além do Windows já validado).
 - [x] Comparar `parsed.hostname` (case-insensitive) em `isTrustedSenderUrl` para URLs `file://` *(concluído na Fase 1)*.
-- [ ] Extrair helper `registerAuthorizedHandler` em `src/main/ipc-handlers.ts` e unificar `index` em `IncrementalIngestResult.rejected` *(achados `BAIXO` não bloqueantes do Code Review da Fase 1)*.
-- [ ] Ampliar testes unitários de `LocalFileObserver` (symlinks/diretórios), `WatcherCoordinator`, novos canais IPC e race condition em `app-shell.test.tsx`.
+- [x] Extrair helper `registerAuthorizedHandler` em `src/main/ipc-handlers.ts` *(concluído na Fase 2 — `129aa28`)*.
+- [ ] Unificar `index` em `IncrementalIngestResult.rejected` para `batchResult.rejected` *(achado `BAIXO` da Fase 1)*.
+- [ ] Usar `StringDecoder('utf8')` em `reconstructPendingTools` (`src/adapters/harness/antigravity/antigravity-adapter.ts`) para caracteres multi-byte na fronteira de 64 KB *(achado `BAIXO` do Code Review da Fase 2)*.
+- [ ] Aplicar `trimNonEmpty` em `toolCall.name`/`id` em `hook-parser.ts` e ampliar testes explícitos dos perfis `detailed`/`diagnostic` no parser e `ON DELETE CASCADE` em `project_integrations` *(sugestões não bloqueantes da Fase 2)*.
+- [ ] Ampliar testes unitários de `LocalFileObserver` (symlinks/diretórios) e `WatcherCoordinator`.
 - [ ] Decidir o modelo de **captura com UI fechada** (processo em segundo plano/bandeja vs. gravação contínua pelo harness com retomada por cursor).
 - [ ] Alinhar se o `Credential store` deve ser entregue na Fase 5 (Skills) ou Fase 6 (IA) em [docs/produto/roadmap.md](../docs/produto/roadmap.md).
 - [ ] Alinhar o template `.agent-control/` (9 arquivos em [docs/arquitetura/contexto-operacional.md](../docs/arquitetura/contexto-operacional.md) vs. 11 arquivos usados neste repositório) antes da Fase 4.
@@ -45,9 +48,15 @@ Lista viva de investigações, pendências, implementações planejadas, problem
 - [x] Registro de projetos e rastreamento de sessões (incluindo `observedLate` e eventos fora de ordem).
 - [x] File watcher local multiplataforma (`LocalFileObserver`) e painel de consulta de eventos persistidos.
 
+### Fase 2 — Antigravity *(concluída)*
+- [x] Investigar e registrar mecanismo real em `ADR-0006` (Lifecycle Hooks `.agents/hooks.json` + leitura incremental de `transcript.jsonl`).
+- [x] Contratos de integração (`HarnessAdapterPort`, `DETAIL_PROFILES`), migração `0003_project_integrations` e `SqliteIntegrationRepository`.
+- [x] Adaptador híbrido `AntigravityAdapter` com autorização explícita, backup `.bak` preservado, deduplicação híbrida `tool.*`, reconstrução de `pendingTools` pós-restart, proteção contra symlinks e metacaracteres de shell, e descarte de tokens.
+- [x] 5 canais IPC seguros (`integrations:antigravity:*`) + `AntigravityPanel` com autorização em duas etapas e aviso de tokens em `Diagnóstico`.
+- [x] Fixtures reais anonimizadas e testes E2E (54/54 testes passando, smoke test Electron `schemaVersion=3`, Code Review `APROVADO`).
+
 ### Fases Seguintes (Visão Macro)
-- [ ] **Fase 2 — Antigravity *(próxima)*:** mecanismo real de log, configuração assistida/autorizada, perfis de detalhe, sessões em andamento, fixtures anonimizadas e teste E2E.
-- [ ] **Fase 3 — Fluxograma:** grafo de agentes/subagentes, mensagens direcionais, nós de ferramentas, persistência pós-conclusão, painel lateral, layouts selecionáveis, estado vazio e árvore/diffs.
+- [ ] **Fase 3 — Fluxograma *(próxima)*:** grafo de agentes/subagentes, mensagens direcionais, nós de ferramentas, persistência pós-conclusão, painel lateral, layouts selecionáveis, estado vazio e árvore/diffs.
 - [ ] **Fase 4 — Memória:** estrutura local/central, contexto global/projeto, prompt de onboarding, detecção de arquivos mínimos, editor visual/Raw e validação de consistência.
 - [ ] **Fase 5 — Skills:** biblioteca e escopos, editor estilo VS Code, CRUD, importação/exportação, terminal real (`npx skills add`), movimentação e conflitos, credential store.
 - [ ] **Fase 6 — IA:** provedores/modelos configuráveis, questionário adaptativo (3–10 perguntas), geração Markdown com revisão, edição assistida e transparência do escopo enviado.

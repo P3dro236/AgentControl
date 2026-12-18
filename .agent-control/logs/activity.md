@@ -2,6 +2,13 @@
 
 Registro cronológico conciso de acontecimentos e marcos técnicos relevantes do projeto. **Não** transforme este arquivo em transcrição integral de conversas.
 
+## 2026-12-18 — Integração Fase 1 na `main` e Conclusão da Fase 2 (Antigravity)
+- `feat/phase-1-event-core` integrada em `main` via fast-forward (`3f52f34`, local, sem `push`); criada branch `feat/phase-2-antigravity`.
+- Documentado `ADR-0006` (modelo híbrido Lifecycle Hooks `.agents/hooks.json` + leitura incremental de `transcript.jsonl`), implementados contratos de integração, migração `0003_project_integrations`, adaptador `AntigravityAdapter`, `registerAuthorizedHandler` + 5 canais IPC `integrations:antigravity:*`, painel `AntigravityPanel` (`unslop`) e 3 fixtures reais anonimizadas (zero novas dependências).
+- Endurecimento proativo de segurança commitado em `5e82166` (restrição de `transcriptPath` aos diretórios `brain/` e bloqueio de symlinks quebrados).
+- Code Review independente em 2 rodadas: Rodada 1 apontou 3 `ALTO`, 6 `MÉDIO` e 4 `BAIXO` (todos corrigidos em `2db5454`, incluindo deduplicação híbrida `tool.*`, reconstrução de `pendingTools` pós-restart e correção de `busy` travado em `AntigravityPanel`); Rodada 2 emitiu veredito **`APROVADO`** (`0` crítico, `0` alto, `0` médio, `1` baixo não bloqueante).
+- Validações verdes: `lint` (85 arquivos, 0 erros), `typecheck`, `test` (12 arquivos, 54/54), `build` e smoke test Electron (`AGENT_CONTROL_SMOKE_OK schemaVersion=3`).
+
 ## 2026-12-18 — Integração Fase 0 na `main` e Conclusão da Fase 1 (Core de Eventos)
 - `feat/phase-0-foundation` integrada em `main` via fast-forward (`3515e78`, local, sem `push`); criada branch `feat/phase-1-event-core`.
 - Implementados contrato canônico `CanonicalEvent`, validação runtime, filtro de privacidade, deduplicação determinística, migração SQLite `0002_event_core`, ingestor JSONL incremental por cursor, `LocalFileObserver`, `WatcherCoordinator`, 6 canais IPC e UI de consulta de eventos persistidos (zero novas dependências).

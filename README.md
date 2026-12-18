@@ -2,7 +2,7 @@
 
 Aplicativo desktop, local e open source para observar agentes de programação, visualizar fluxos entre agentes e ferramentas, manter memória operacional em Markdown e gerenciar skills.
 
-> **Estado:** Fase 1 (Core de eventos) concluída. O aplicativo desktop compila e inicia localmente com contrato canônico (`CanonicalEvent`), validação runtime, filtro de privacidade, deduplicação determinística, migrações SQLite `v1 → v2` (`projects`, `sessions`, `events`, `ingestion_cursors`), ingestão JSONL incremental por cursor, file watcher local e painel de consulta de eventos persistidos. A integração com o **Antigravity** começa na Fase 2 ([docs/produto/roadmap.md](docs/produto/roadmap.md)).
+> **Estado:** Fase 2 (Antigravity) concluída. O aplicativo desktop compila e inicia localmente com contrato canônico (`CanonicalEvent`), validação runtime, filtro de privacidade, deduplicação determinística, migrações SQLite `v1 → v3` (`projects`, `sessions`, `events`, `ingestion_cursors`, `project_integrations`), ingestão JSONL incremental por cursor, file watcher local, adaptador **Antigravity** (Lifecycle Hooks `.agents/hooks.json` + leitura incremental de `transcript.jsonl`, configuração assistida com autorização explícita e backup `.bak`, perfis `Essencial`/`Detalhado`/`Diagnóstico` com aviso de tokens) e painel de consulta de eventos persistidos. O fluxograma visual entra na Fase 3 ([docs/produto/roadmap.md](docs/produto/roadmap.md)).
 
 ## Objetivos
 - Monitorar harnesses locais, começando pelo Antigravity.

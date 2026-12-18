@@ -42,9 +42,9 @@ docs/
 | Módulo | Responsabilidade |
 |---|---|
 | **Projects** | Registro, descoberta e configuração por projeto |
-| **Integration Manager** | Instalação/configuração autorizada de adaptadores, backup e diagnóstico |
-| **Ingestion** | Leitura incremental de fontes locais com controle de cursor |
-| **Adapters** | Tradução de formatos específicos de cada harness para eventos canônicos |
+| **Integration Manager** | Instalação/configuração autorizada de adaptadores, backup e diagnóstico *(ativo — F2)* |
+| **Ingestion** | Leitura incremental de fontes locais com controle de cursor *(ativo — F1)* |
+| **Adapters** | Tradução de formatos específicos de cada harness para eventos canônicos *(ativo — F2, `AntigravityAdapter`)* |
 | **Event Core** | Validação runtime, correlação, deduplicação e roteamento |
 | **File Observer** | Observação de mudanças no filesystem independentemente do harness |
 | **Session Graph** | Projeção de eventos canônicos em nós e arestas |
@@ -83,10 +83,11 @@ Contrato conceitual `HarnessAdapter` ([docs/integracoes/adaptadores.md](../docs/
 - `uninstall?(): Promise<void>`
 
 **Ordem e regras:**
-- **Antigravity** é a primeira integração (Fase 2); **Claude Code** e **Codex** ficam para a Fase 8.
+- **Antigravity** é a primeira integração (**implementada na Fase 2**, [ADR-0006](../docs/decisoes/ADR-0006-integracao-antigravity.md)); **Claude Code** e **Codex** ficam para a Fase 8.
 - Declarar explicitamente capacidades suportadas vs. indisponíveis; nunca simular.
-- Mostrar alterações, fazer backup quando aplicável e pedir autorização antes de modificar arquivos do harness; nunca alterar permissões ou políticas do harness.
-- Perfis de detalhe previstos para o Antigravity (sujeitos a validação real): `Essencial`, `Detalhado` e `Diagnóstico` (com aviso de possível aumento de tokens no harness).
+- Mostrar alterações (incluindo remoção da regra diagnóstica), preservar backup `.bak` original e exigir autorização explícita (`authorized === true`) antes de modificar arquivos do harness; nunca alterar permissões ou políticas do harness.
+- Perfis de detalhe ativos para o Antigravity: `Essencial` (0 tokens extras), `Detalhado` (0 tokens extras) e `Diagnóstico` (aviso explícito de possível aumento de tokens ao ativar a regra opcional `.agents/rules/agent-control-observability.md`).
+- Canais IPC ativos da Fase 2 (`registerAuthorizedHandler` em `src/main/ipc-handlers.ts`): `integrations:antigravity:status`, `integrations:antigravity:preview`, `integrations:antigravity:configure`, `integrations:antigravity:sync`, `integrations:antigravity:uninstall`.
 
 ## Modelo Canônico de Eventos (Conceitual)
 
@@ -104,7 +105,7 @@ Contrato em [docs/arquitetura/modelo-de-eventos.md](../docs/arquitetura/modelo-d
 | Dado | Armazenamento |
 |---|---|
 | Projetos e preferências | Índice local |
-| Sessões e eventos | Banco local a definir |
+| Sessões e eventos | SQLite (`node:sqlite`, migrações `0001`–`0003`: `projects`, `sessions`, `events`, `ingestion_cursors`, `project_integrations`) |
 | Mensagens | Local, conforme verbosidade e filtros |
 | Mudanças de arquivo | Metadados e hashes (evitar cópias indiscriminadas) |
 | Contexto e skills | Arquivos Markdown |
@@ -118,12 +119,12 @@ Contrato em [docs/arquitetura/modelo-de-eventos.md](../docs/arquitetura/modelo-d
 
 Conforme [docs/produto/pending.md](../docs/produto/pending.md) e auditoria documental:
 
-1. Runtime desktop, comunicação IPC segura e empacotamento multiplataforma.
-2. Bundler, linter, formatador e framework de testes.
-3. Tecnologia do banco local para eventos e índices.
+1. ~~Runtime desktop, comunicação IPC segura e empacotamento multiplataforma.~~ *(Resolvido: ADR-0004)*
+2. ~~Bundler, linter, formatador e framework de testes.~~ *(Resolvido: Vite, Biome, Vitest)*
+3. ~~Tecnologia do banco local para eventos e índices.~~ *(Resolvido: ADR-0005)*
 4. Biblioteca de grafo e algoritmos de layout.
-5. Formato e mecanismo real de log/configuração do Antigravity.
-6. Mecanismo para detecção de sessões em andamento (e marcação de observação tardia).
+5. ~~Formato e mecanismo real de log/configuração do Antigravity.~~ *(Resolvido: ADR-0006)*
+6. ~~Mecanismo para detecção de sessões em andamento (e marcação de observação tardia).~~ *(Resolvido para Antigravity: `discoverProjectTranscripts` + `observedLate`)*
 7. Correlação de delegação quando faltarem IDs nativos.
 8. Política técnica de compactação/limite de histórico mantendo retenção indefinida por padrão.
 9. Estratégia de diff (incluindo origem da versão anterior sem cópias indiscriminadas, binários, arquivos grandes e removidos).
