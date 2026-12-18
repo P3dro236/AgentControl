@@ -49,7 +49,7 @@ docs/
 | **File Observer** | Observação de mudanças no filesystem independentemente do harness |
 | **Session Graph** | Projeção de eventos canônicos em nós e arestas *(ativo — F3, `projectSessionGraph`)* |
 | **History/Analytics** | Consulta histórica, métricas (duração, falhas, ferramentas) e comparação |
-| **Context Manager** | Estrutura Markdown, onboarding e verificação de consistência |
+| **Context Manager** | Estrutura Markdown, onboarding e verificação de consistência *(ativo — F4, `MarkdownMemoryStore`)* |
 | **Skills Manager** | Biblioteca global/projeto, editor visual/Raw, conflitos e terminal real |
 | **AI Gateway** | Comunicação opcional com provedores externos de IA |
 | **Persistence** | Armazenamento transacional local de índices, sessões e eventos |
@@ -89,6 +89,7 @@ Contrato conceitual `HarnessAdapter` ([docs/integracoes/adaptadores.md](../docs/
 - Perfis de detalhe ativos para o Antigravity: `Essencial` (0 tokens extras), `Detalhado` (0 tokens extras) e `Diagnóstico` (aviso explícito de possível aumento de tokens ao ativar a regra opcional `.agents/rules/agent-control-observability.md`).
 - Canais IPC ativos da Fase 2 (`registerAuthorizedHandler` em `src/main/ipc-handlers.ts`): `integrations:antigravity:status`, `integrations:antigravity:preview`, `integrations:antigravity:configure`, `integrations:antigravity:sync`, `integrations:antigravity:uninstall`.
 - Canais IPC ativos da Fase 3 (total de 16 canais seguros): `sessions:get-graph`, `preferences:get-graph-layout`, `preferences:set-graph-layout`, `files:list-tree`, `files:get-diff`.
+- Canais IPC ativos da Fase 4 (total de 22 canais seguros): `context:get-status`, `context:set-location`, `context:init-structure`, `context:read-file`, `context:write-file`, `context:validate-consistency`.
 
 ## Modelo Canônico de Eventos (Conceitual)
 
@@ -131,4 +132,4 @@ Conforme [docs/produto/pending.md](../docs/produto/pending.md) e auditoria docum
 9. ~~Estratégia de diff (incluindo origem da versão anterior sem cópias indiscriminadas, binários, arquivos grandes e removidos).~~ *(Resolvido: ADR-0008)*
 10. Mecanismo exato de captura com UI fechada (processo em segundo plano/bandeja vs. retomada incremental por cursor após reabertura).
 11. Lista e atualização de modelos padrão por provedor de IA.
-12. Caminhos padrão da pasta central de memória e skills globais em Windows e Linux.
+12. ~~Caminhos padrão da pasta central de memória~~ *(Resolvido: `<dataDir>/memory/` em ADR-0009; skills globais pendente para a Fase 5)*.

@@ -37,12 +37,12 @@ Prioridade: validar funcionamento real antes de investir no acabamento visual.
 **Saída:** execução compreensível visualmente.
 
 ## Fase 4 — Memória
-- [ ] Estrutura de diretórios local ou central.
-- [ ] Contexto global e por projeto.
-- [ ] Prompt de onboarding que analisa projeto existente.
-- [ ] Harness confirma mudanças e escreve Markdown.
-- [ ] Detecção dos arquivos mínimos.
-- [ ] Editor visual/Raw e validação de consistência.
+- [x] Estrutura de diretórios local ou central.
+- [x] Contexto global e por projeto.
+- [x] Prompt de onboarding que analisa projeto existente.
+- [x] Harness confirma mudanças e escreve Markdown.
+- [x] Detecção dos arquivos mínimos.
+- [x] Editor visual/Raw e validação de consistência.
 **Saída:** memória persistente usada por agentes.
 
 ## Fase 5 — Skills

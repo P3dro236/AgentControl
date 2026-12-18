@@ -23,7 +23,7 @@ Este documento registra **somente** decisões de experiência, navegação e flu
 - O grafo **permanece** após a conclusão da execução.
 - Seleção de agente abre **painel lateral** com detalhes, mensagens, ferramentas, arquivos e histórico disponíveis.
 - **Configurabilidade:** 3 layouts implementados sobre o mesmo `SessionGraphModel` (`hierarchy`, `swimlanes`, `radial` — [ADR-0007](../../docs/decisoes/ADR-0007-motor-de-grafo-e-layouts.md)); selecionáveis na barra do canvas ou em **Configurações** (`RightDrawer`) e persistidos em `app_preferences`.
-- **Palco em abas (Fase 3):** `Fluxograma` (padrão, com inspetor lateral contextual), `Arquivos e Diffs` (árvore + alterações `harness`/`filesystem` + diff unificado via Git `HEAD`) e `Integração e Eventos` (`AntigravityPanel` + lista bruta), acompanhados de barra de status técnica persistente no rodapé.
+- **Palco em abas (Fase 4):** `Fluxograma` (padrão, com inspetor lateral contextual), `Arquivos e Diffs` (árvore + alterações `harness`/`filesystem` + diff unificado via Git `HEAD`), `Memória` (workbench de memória operacional mantido montado via `.memory-tab-host[hidden]` após a primeira visita para preservar rascunhos) e `Integração e Eventos` (`AntigravityPanel` + lista bruta), acompanhados de barra de status técnica persistente no rodapé.
 
 ### Estados da Tela Principal
 - **Ativo:** canvas atualizado em tempo real.
@@ -38,10 +38,10 @@ Este documento registra **somente** decisões de experiência, navegação e flu
 
 ### Editor de Memória e Skills
 - Inspirado no **VS Code**: árvore à esquerda, abas e editor central.
-- **Preview visual por padrão** (sem mostrar marcadores Markdown brutos).
-- **Modo Raw** acessível pelo menu de três pontos.
+- **Preview visual por padrão** ao abrir arquivos existentes (sem mostrar marcadores Markdown brutos); arquivos novos vazios criados via **Novo arquivo** abrem diretamente em **Modo Raw** para edição imediata ([ADR-0009](../../docs/decisoes/ADR-0009-memoria-operacional-editor-e-consistencia.md)).
+- **Modo Raw** acessível pelo menu de três pontos (`⋯`).
 - **Copiar** sempre retorna **Markdown bruto**.
-- Suporte a salvar e desfazer/refazer.
+- Suporte a salvar (`Ctrl+S`), desfazer/refazer (pilha de 100 estados por aba), confirmação inline ao fechar aba suja, edição inline de títulos/parágrafos, toggle de checkboxes e preservação de abas/rascunhos entre contextos (LRU de 10 contextos).
 - **Terminal real** integrado para skills (ex.: `npx skills add`), exibindo o comando completo e deixando claro que a execução é local e responsabilidade do usuário.
 
 ### Fluxos de IA e Onboarding

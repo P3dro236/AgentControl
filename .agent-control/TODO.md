@@ -14,7 +14,7 @@ Lista viva de investigações, pendências, implementações planejadas, problem
 - [ ] Definir **política técnica de compactação/limite** de histórico preservando retenção indefinida por padrão.
 - [x] Definir **estratégia de diff** *(ADR-0008: Git `HEAD` via `execFileSync`, `256 KB`, binário, removido, indisponibilidade explícita sem cópias indiscriminadas)*.
 - [ ] Definir como será obtida a **lista e atualização de modelos padrão** por provedor de IA.
-- [ ] Definir **caminhos padrão** para pasta central de memória e skills globais em Windows e Linux.
+- [x] Definir **caminhos padrão** para pasta central de memória *(ADR-0009: `<dataDir>/memory/global/` e `<dataDir>/memory/projects/<projectId>/`; skills globais fica para a Fase 5)*.
 
 ## 2. Pendências Técnicas e de Repositório
 
@@ -30,9 +30,11 @@ Lista viva de investigações, pendências, implementações planejadas, problem
 - [ ] Ampliar testes unitários de `LocalFileObserver` (symlinks/diretórios) e `WatcherCoordinator`.
 - [ ] Fatiar subfunções em `projectSessionGraph` e `inspectProjectFileDiff`; avaliar migração futura de `execFileSync`/`readFileSync` para APIs assíncronas *(sugestões não bloqueantes do Code Review da Fase 3)*.
 - [ ] Ampliar testes de `project-files-inspector` (symlinks, repo Git sem `HEAD`), paginação `> 5.000` eventos em `GetSessionGraphUseCase` e teste explícito de `senderFrame: null` nos 5 canais IPC da Fase 3.
+- [ ] Desabilitar `Abrir no editor` na view de consistência também para arquivos `too_large` (`> 512 KB`) e checar `contextVersionRef` nos callbacks de `copyToClipboard` em `src/modules/context/MemoryWorkspacePanel.tsx` *(2 achados `BAIXO` não bloqueantes do Code Review da Fase 4 — Rodada 2)*.
+- [ ] Ampliar testes de symlink de diretório (`design/` e `.agent-control/`) e troca de projeto/escopo durante `save`/`reload` em voo na UI *(riscos residuais menores da Fase 4)*.
 - [ ] Decidir o modelo de **captura com UI fechada** (processo em segundo plano/bandeja vs. gravação contínua pelo harness com retomada por cursor).
 - [ ] Alinhar se o `Credential store` deve ser entregue na Fase 5 (Skills) ou Fase 6 (IA) em [docs/produto/roadmap.md](../docs/produto/roadmap.md).
-- [ ] Alinhar o template `.agent-control/` (9 arquivos em [docs/arquitetura/contexto-operacional.md](../docs/arquitetura/contexto-operacional.md) vs. 11 arquivos usados neste repositório) antes da Fase 4.
+- [x] Alinhar o template `.agent-control/` (9 arquivos em [docs/arquitetura/contexto-operacional.md](../docs/arquitetura/contexto-operacional.md) vs. 11 arquivos usados neste repositório) antes da Fase 4 *(ADR-0009: 7 mínimos obrigatórios + 4 complementares/condicionais)*.
 
 ## 3. Próximas Implementações (Roadmap)
 
@@ -64,9 +66,14 @@ Lista viva de investigações, pendências, implementações planejadas, problem
 - [x] `project-files-inspector` (árvore sob demanda com `entriesTruncated`/`depthTruncated` e diffs Git `HEAD` com `--show-toplevel`, `blob`, `256 KB`, binário, removido e indisponibilidade explícita) + 5 canais IPC seguros.
 - [x] `SessionGraphCanvas` (3 layouts com separação `22px`, canvas escurecido no estado vazio), `GraphInspectorPanel` (expandir/resumir comando, `<details>` para entrada/saída, `Ver diff`), `ProjectFilesPanel` (`harness` vs `filesystem`), sessões selecionáveis e barra de status técnica (`69/69` testes, smoke test `schemaVersion=3`, Code Review `APROVADO` na Rodada 3).
 
+### Fase 4 — Memória *(concluída)*
+- [x] Registrar `ADR-0009` (caminhos `<dataDir>/memory/`, template 7+4, editor Visual/Raw seguro e consistência somente leitura).
+- [x] Domínio puro (`src/core/domain/context-memory.ts`), `UpdateProjectMemoryLocationUseCase`, parser Markdown seguro (`src/shared/utils/markdown-parser.ts`) com `sanitizeHref` allowlist.
+- [x] `MarkdownMemoryStore` (`src/infrastructure/filesystem/markdown-memory-store.ts`) com `initializeStructure` (somente diretórios), `openNoFollow`, `probeSlotStatus` (`StringDecoder('utf8')` 4 KB, `too_large`), `createOnly` (`O_EXCL`), `512 KB`, bloqueio de symlinks/reservados Windows e `validateProjectConsistency`.
+- [x] 6 canais IPC seguros (`context:*`, total 22 canais) + preload tipado + `MarkdownRenderer`, `MarkdownEditorPane` (Visual/Raw, menu `⋯`, `Copiar` bruto, `Desfazer`/`Refazer`, `Ctrl+S`) e `MemoryWorkspacePanel` (`contextVersionRef`, `pendingOps`, `tabsByContextRef` LRU 10, preservação de rascunhos em `MonitoringStage`, `84/84` testes, smoke test `schemaVersion=3`, Code Review `APROVADO` na Rodada 2).
+
 ### Fases Seguintes (Visão Macro)
-- [ ] **Fase 4 — Memória *(próxima)*:** estrutura local/central, contexto global/projeto, prompt de onboarding, detecção de arquivos mínimos, editor visual/Raw e validação de consistência.
-- [ ] **Fase 5 — Skills:** biblioteca e escopos, editor estilo VS Code, CRUD, importação/exportação, terminal real (`npx skills add`), movimentação e conflitos, credential store.
+- [ ] **Fase 5 — Skills *(próxima)*:** biblioteca e escopos, editor estilo VS Code, CRUD, importação/exportação, terminal real (`npx skills add`), movimentação e conflitos, credential store.
 - [ ] **Fase 6 — IA:** provedores/modelos configuráveis, questionário adaptativo (3–10 perguntas), geração Markdown com revisão, edição assistida e transparência do escopo enviado.
 - [ ] **Fase 7 — Histórico e métricas:** duração, falhas, ferramentas, comparação de execuções, relatórios, pesquisa/filtros e testes de volume.
 - [ ] **Fase 8 — Expansão:** adaptadores Claude Code e Codex, polimento visual, acessibilidade, movimento reduzido e releases/instaladores Windows/Linux.
