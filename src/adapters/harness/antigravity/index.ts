@@ -1,9 +1,25 @@
 import type { HarnessAdapterDescriptor } from '../../../core/ports/adapter-port';
-import { UNAVAILABLE_HARNESS_CAPABILITIES } from '../shared';
+import { ANTIGRAVITY_CAPABILITIES } from './session-discovery';
+
+export {
+  AntigravityAdapter,
+  type AntigravityAdapterOptions,
+} from './antigravity-adapter';
+export { parseAntigravityHookRecord } from './hook-parser';
+export {
+  ANTIGRAVITY_CAPABILITIES,
+  detectAntigravityInstallation,
+  discoverProjectTranscripts,
+  textReferencesProjectRoot,
+} from './session-discovery';
+export {
+  createTranscriptCorrelationState,
+  parseAntigravityTranscriptRecord,
+} from './transcript-parser';
 
 export const antigravityAdapterDescriptor: HarnessAdapterDescriptor = {
   id: 'antigravity',
   displayName: 'Antigravity',
   plannedPhase: 2,
-  capabilities: UNAVAILABLE_HARNESS_CAPABILITIES,
+  capabilities: ANTIGRAVITY_CAPABILITIES,
 };

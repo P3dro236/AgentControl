@@ -1,0 +1,288 @@
+import {
+  copyFileSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import {
+  type ConfigurationFilePreview,
+  type ConfigurationPreview,
+  DETAIL_PROFILE_SPECS,
+  type DetailProfile,
+} from '../../../core/domain/integration';
+import type { ProjectRecord } from '../../../core/domain/project';
+import {
+  buildCollectorScriptContent,
+  buildDiagnosticRuleContent,
+  buildStructuredPrompt,
+} from './collector-template';
+
+export const HOOK_ENTRY_KEY = 'agent-control-observer';
+const SAFE_PROJECT_ID_REGEX = /^[a-zA-Z0-9_-]+$/;
+const SHELL_META_REGEX = /["'`$&|;<>\n\r]/;
+
+export interface AntigravityPaths {
+  readonly agentsDir: string;
+  readonly hooksJsonPath: string;
+  readonly hooksBackupPath: string;
+  readonly rulesDir: string;
+  readonly diagnosticRulePath: string;
+  readonly collectorScriptPath: string;
+  readonly streamFilePath: string;
+}
+
+export function resolveAntigravityProjectPaths(
+  project: ProjectRecord,
+  dataDir: string,
+): AntigravityPaths {
+  if (!SAFE_PROJECT_ID_REGEX.test(project.id)) {
+    throw new Error('Identificador de projeto inválido para configuração.');
+  }
+
+  const rootAbs = resolve(project.rootPath);
+  const dataAbs = resolve(dataDir);
+  const agentsDir = join(rootAbs, '.agents');
+  const rulesDir = join(agentsDir, 'rules');
+
+  return {
+    agentsDir,
+    hooksJsonPath: join(agentsDir, 'hooks.json'),
+    hooksBackupPath: join(agentsDir, 'hooks.json.bak'),
+    rulesDir,
+    diagnosticRulePath: join(rulesDir, 'agent-control-observability.md'),
+    collectorScriptPath: join(
+      dataAbs,
+      'hooks',
+      `antigravity-collector-${project.id}.mjs`,
+    ),
+    streamFilePath: join(
+      dataAbs,
+      'streams',
+      project.id,
+      'antigravity-hooks.jsonl',
+    ),
+  };
+}
+
+function assertNotSymlinkIfExists(targetPath: string): void {
+  if (!existsSync(targetPath)) {
+    return;
+  }
+  const stats = lstatSync(targetPath);
+  if (stats.isSymbolicLink()) {
+    throw new Error(
+      `Operação bloqueada: caminho é um link simbólico (${targetPath}).`,
+    );
+  }
+}
+
+function buildHookCommand(collectorScriptPath: string): string {
+  const posixPath = collectorScriptPath.replace(/\\/g, '/');
+  if (SHELL_META_REGEX.test(posixPath)) {
+    throw new Error(
+      'Caminho do script coletor contém caracteres inválidos para shell.',
+    );
+  }
+  return `node "${posixPath}"`;
+}
+
+function buildObserverHookConfig(
+  command: string,
+  detailProfile: DetailProfile,
+): Record<string, unknown> {
+  const handler = { type: 'command', command, timeout: 10 };
+  const base: Record<string, unknown> = {
+    enabled: true,
+    SessionStart: [handler],
+    PreToolUse: [{ matcher: '*', hooks: [handler] }],
+    PostToolUse: [{ matcher: '*', hooks: [handler] }],
+    Stop: [handler],
+  };
+
+  if (detailProfile === 'diagnostic') {
+    base.PreInvocation = [handler];
+    base.PostInvocation = [handler];
+  }
+
+  return base;
+}
+
+function readExistingHooksObject(
+  hooksJsonPath: string,
+): Record<string, unknown> {
+  if (!existsSync(hooksJsonPath)) {
+    return {};
+  }
+  assertNotSymlinkIfExists(hooksJsonPath);
+  const raw = readFileSync(hooksJsonPath, 'utf8').trim();
+  if (raw.length === 0) {
+    return {};
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error(
+      'Arquivo .agents/hooks.json existente contém JSON inválido. Corrija-o antes de prosseguir.',
+    );
+  }
+
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    throw new Error(
+      'Arquivo .agents/hooks.json existente deve conter um objeto JSON na raiz.',
+    );
+  }
+
+  return { ...(parsed as Record<string, unknown>) };
+}
+
+export function previewAntigravityConfiguration(
+  project: ProjectRecord,
+  dataDir: string,
+  detailProfile: DetailProfile,
+  enableDiagnosticRule: boolean,
+): ConfigurationPreview {
+  const paths = resolveAntigravityProjectPaths(project, dataDir);
+  assertNotSymlinkIfExists(paths.agentsDir);
+  assertNotSymlinkIfExists(paths.hooksJsonPath);
+
+  const command = buildHookCommand(paths.collectorScriptPath);
+  const existingHooks = readExistingHooksObject(paths.hooksJsonPath);
+  const mergedHooks: Record<string, unknown> = {
+    ...existingHooks,
+    [HOOK_ENTRY_KEY]: buildObserverHookConfig(command, detailProfile),
+  };
+
+  const hooksExists = existsSync(paths.hooksJsonPath);
+  const files: ConfigurationFilePreview[] = [
+    {
+      path: paths.hooksJsonPath,
+      action: hooksExists ? 'update' : 'create',
+      ...(hooksExists ? { backupPath: paths.hooksBackupPath } : {}),
+      previewContent: `${JSON.stringify(mergedHooks, null, 2)}\n`,
+      description: hooksExists
+        ? 'Adiciona/atualiza apenas a chave "agent-control-observer" preservando os demais hooks (com backup .bak).'
+        : 'Cria configuração de Lifecycle Hooks do Antigravity para captura estruturada passiva.',
+    },
+    {
+      path: paths.collectorScriptPath,
+      action: existsSync(paths.collectorScriptPath) ? 'update' : 'create',
+      previewContent: buildCollectorScriptContent(paths.streamFilePath),
+      description:
+        'Script coletor Node fail-open que grava eventos no diretório local do Agent Control (sem poluir o repositório).',
+    },
+  ];
+
+  const includeRule = detailProfile === 'diagnostic' && enableDiagnosticRule;
+  if (includeRule) {
+    files.push({
+      path: paths.diagnosticRulePath,
+      action: existsSync(paths.diagnosticRulePath) ? 'update' : 'create',
+      previewContent: buildDiagnosticRuleContent(project.name),
+      description:
+        'Regra opcional de observabilidade estruturada (consome parte do orçamento de regras de 20.000 tokens).',
+    });
+  }
+
+  const profileSpec = DETAIL_PROFILE_SPECS.find((p) => p.id === detailProfile);
+  const mayIncreaseTokens =
+    includeRule || Boolean(profileSpec?.mayIncreaseTokens);
+
+  return {
+    harness: 'antigravity',
+    projectId: project.id,
+    detailProfile,
+    enableDiagnosticRule: includeRule,
+    mayIncreaseTokens,
+    ...(profileSpec?.tokenWarning
+      ? { tokenWarning: profileSpec.tokenWarning }
+      : {}),
+    files,
+    structuredPrompt: buildStructuredPrompt(
+      project.name,
+      project.rootPath,
+      paths.streamFilePath,
+    ),
+  };
+}
+
+export function applyAntigravityConfiguration(
+  project: ProjectRecord,
+  dataDir: string,
+  detailProfile: DetailProfile,
+  enableDiagnosticRule: boolean,
+): ConfigurationPreview {
+  const paths = resolveAntigravityProjectPaths(project, dataDir);
+  assertNotSymlinkIfExists(paths.agentsDir);
+  assertNotSymlinkIfExists(paths.hooksJsonPath);
+  assertNotSymlinkIfExists(paths.hooksBackupPath);
+  assertNotSymlinkIfExists(paths.rulesDir);
+  assertNotSymlinkIfExists(paths.diagnosticRulePath);
+  assertNotSymlinkIfExists(paths.collectorScriptPath);
+
+  const preview = previewAntigravityConfiguration(
+    project,
+    dataDir,
+    detailProfile,
+    enableDiagnosticRule,
+  );
+
+  mkdirSync(dirname(paths.collectorScriptPath), { recursive: true });
+  mkdirSync(dirname(paths.streamFilePath), { recursive: true });
+  mkdirSync(paths.agentsDir, { recursive: true });
+
+  if (existsSync(paths.hooksJsonPath)) {
+    copyFileSync(paths.hooksJsonPath, paths.hooksBackupPath);
+  }
+
+  for (const file of preview.files) {
+    mkdirSync(dirname(file.path), { recursive: true });
+    assertNotSymlinkIfExists(file.path);
+    writeFileSync(file.path, file.previewContent, 'utf8');
+  }
+
+  if (!preview.enableDiagnosticRule && existsSync(paths.diagnosticRulePath)) {
+    assertNotSymlinkIfExists(paths.diagnosticRulePath);
+    unlinkSync(paths.diagnosticRulePath);
+  }
+
+  return preview;
+}
+
+export function uninstallAntigravityConfiguration(
+  project: ProjectRecord,
+  dataDir: string,
+): void {
+  const paths = resolveAntigravityProjectPaths(project, dataDir);
+  assertNotSymlinkIfExists(paths.agentsDir);
+  assertNotSymlinkIfExists(paths.hooksJsonPath);
+  assertNotSymlinkIfExists(paths.rulesDir);
+  assertNotSymlinkIfExists(paths.diagnosticRulePath);
+  assertNotSymlinkIfExists(paths.collectorScriptPath);
+
+  if (existsSync(paths.hooksJsonPath)) {
+    const existing = readExistingHooksObject(paths.hooksJsonPath);
+    if (HOOK_ENTRY_KEY in existing) {
+      copyFileSync(paths.hooksJsonPath, paths.hooksBackupPath);
+      delete existing[HOOK_ENTRY_KEY];
+      writeFileSync(
+        paths.hooksJsonPath,
+        `${JSON.stringify(existing, null, 2)}\n`,
+        'utf8',
+      );
+    }
+  }
+
+  if (existsSync(paths.diagnosticRulePath)) {
+    unlinkSync(paths.diagnosticRulePath);
+  }
+
+  if (existsSync(paths.collectorScriptPath)) {
+    unlinkSync(paths.collectorScriptPath);
+  }
+}

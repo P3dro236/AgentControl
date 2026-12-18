@@ -1,0 +1,2 @@
+{"step_index":10,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-18T11:00:00Z","model":"gemini-4-flash","input_tokens":500,"cache_read_tokens":9000,"output_tokens":120,"tool_calls":[{"name":"read_file","args":{"Path":"\"/workspace/demo-app/README.md\""}}]}
+{"step_index":11,"source":"MODEL","type":"GENERIC","status":"DONE","created_at":"2026-12-18T11:00:01Z","content":"Created At: 2026-12-18T11:00:00Z\nCompleted At: 2026-12-18T11:00:01Z\nShowing lines 1-5."}
