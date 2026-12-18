@@ -2,7 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   buildSkillGenerationPrompt,
   buildSkillQuestionnairePrompt,
+  createAiRequestId,
   getAiProviderSpec,
+  MAX_AI_DOCUMENT_BYTES,
+  utf8ByteLength,
 } from '../../core/domain/ai';
 import {
   STANDARD_SKILL_CATEGORIES,
@@ -141,6 +144,10 @@ export function AiCreateSkillPanel({
 
   const cancelInFlight = () => {
     const reqId = activeRequestIdRef.current;
+    activeRequestIdRef.current = null;
+    if (mountedRef.current) {
+      setSending(false);
+    }
     if (reqId && window.agentControl) {
       void window.agentControl.cancelAiRequest({ requestId: reqId });
     }
@@ -151,7 +158,7 @@ export function AiCreateSkillPanel({
     if (!bridge || !questionsPrompt) {
       return;
     }
-    const requestId = `skill-q-${Date.now()}`;
+    const requestId = createAiRequestId('skill-q');
     activeRequestIdRef.current = requestId;
     setSending(true);
     setErrorMessage(null);
@@ -161,14 +168,21 @@ export function AiCreateSkillPanel({
         description: description.trim(),
         scope: effectiveScope,
         projectName: project?.name ?? null,
+        expectedConfig: {
+          providerId: provider.id,
+          model,
+          credentialKey,
+        },
         confirmed: true,
       });
-      if (!mountedRef.current) {
+      if (!mountedRef.current || activeRequestIdRef.current !== requestId) {
         return;
       }
       if (!res.ok) {
         setErrorMessage(res.error.message);
-        if (res.error.code === 'AI_CANCELED') {
+        if (res.error.code === 'AI_CONFIG_CHANGED') {
+          void refreshConfig();
+        } else if (res.error.code === 'AI_CANCELED') {
           setStep('describe');
         }
         return;
@@ -181,15 +195,15 @@ export function AiCreateSkillPanel({
       setAnswersById(initial);
       setStep('questions');
     } catch {
-      if (mountedRef.current) {
+      if (mountedRef.current && activeRequestIdRef.current === requestId) {
         setErrorMessage('Erro inesperado ao gerar questionário adaptativo.');
       }
     } finally {
       if (activeRequestIdRef.current === requestId) {
         activeRequestIdRef.current = null;
-      }
-      if (mountedRef.current) {
-        setSending(false);
+        if (mountedRef.current) {
+          setSending(false);
+        }
       }
     }
   };
@@ -199,7 +213,7 @@ export function AiCreateSkillPanel({
     if (!bridge || !generationPrompt) {
       return;
     }
-    const requestId = `skill-g-${Date.now()}`;
+    const requestId = createAiRequestId('skill-g');
     activeRequestIdRef.current = requestId;
     setSending(true);
     setErrorMessage(null);
@@ -210,14 +224,21 @@ export function AiCreateSkillPanel({
         scope: effectiveScope,
         answers: orderedAnswers,
         projectName: project?.name ?? null,
+        expectedConfig: {
+          providerId: provider.id,
+          model,
+          credentialKey,
+        },
         confirmed: true,
       });
-      if (!mountedRef.current) {
+      if (!mountedRef.current || activeRequestIdRef.current !== requestId) {
         return;
       }
       if (!res.ok) {
         setErrorMessage(res.error.message);
-        if (res.error.code === 'AI_CANCELED') {
+        if (res.error.code === 'AI_CONFIG_CHANGED') {
+          void refreshConfig();
+        } else if (res.error.code === 'AI_CANCELED') {
           setStep('questions');
         }
         return;
@@ -236,15 +257,15 @@ export function AiCreateSkillPanel({
       setPreviewMode('visual');
       setStep('review');
     } catch {
-      if (mountedRef.current) {
+      if (mountedRef.current && activeRequestIdRef.current === requestId) {
         setErrorMessage('Erro inesperado ao gerar Markdown da skill.');
       }
     } finally {
       if (activeRequestIdRef.current === requestId) {
         activeRequestIdRef.current = null;
-      }
-      if (mountedRef.current) {
-        setSending(false);
+        if (mountedRef.current) {
+          setSending(false);
+        }
       }
     }
   };
@@ -269,6 +290,12 @@ export function AiCreateSkillPanel({
     }
     if (markdownInput.trim().length === 0) {
       setErrorMessage('O conteúdo Markdown da skill não pode ficar vazio.');
+      return;
+    }
+    if (utf8ByteLength(markdownInput) > MAX_AI_DOCUMENT_BYTES) {
+      setErrorMessage(
+        'O conteúdo Markdown da skill excede o limite de 512 KB.',
+      );
       return;
     }
 
@@ -365,6 +392,11 @@ export function AiCreateSkillPanel({
 
       <ol className="ai-wizard-steps tabular" aria-label="Etapas da criação">
         <li
+          aria-current={
+            step === 'describe' || step === 'scope-questions'
+              ? 'step'
+              : undefined
+          }
           className={
             step === 'describe' || step === 'scope-questions'
               ? 'ai-step ai-step--active'
@@ -374,6 +406,11 @@ export function AiCreateSkillPanel({
           1. Descrição e escopo
         </li>
         <li
+          aria-current={
+            step === 'questions' || step === 'scope-generate'
+              ? 'step'
+              : undefined
+          }
           className={
             step === 'questions' || step === 'scope-generate'
               ? 'ai-step ai-step--active'
@@ -383,6 +420,7 @@ export function AiCreateSkillPanel({
           2. Questionário adaptativo
         </li>
         <li
+          aria-current={step === 'review' ? 'step' : undefined}
           className={step === 'review' ? 'ai-step ai-step--active' : 'ai-step'}
         >
           3. Revisão e gravação
@@ -394,7 +432,11 @@ export function AiCreateSkillPanel({
           className="ai-edit-form"
           onSubmit={(e) => {
             e.preventDefault();
-            void refreshConfig().then(() => setStep('scope-questions'));
+            void refreshConfig().then(() => {
+              if (mountedRef.current) {
+                setStep('scope-questions');
+              }
+            });
           }}
         >
           <fieldset
@@ -473,7 +515,11 @@ export function AiCreateSkillPanel({
           className="ai-edit-form"
           onSubmit={(e) => {
             e.preventDefault();
-            void refreshConfig().then(() => setStep('scope-generate'));
+            void refreshConfig().then(() => {
+              if (mountedRef.current) {
+                setStep('scope-generate');
+              }
+            });
           }}
         >
           <p className="memory-field-caption">
@@ -493,7 +539,8 @@ export function AiCreateSkillPanel({
                     <select
                       id={fieldId}
                       className="memory-location-select"
-                      aria-label={q.prompt}
+                      required={q.required}
+                      aria-required={q.required}
                       value={answersById[q.id] ?? ''}
                       onChange={(e) =>
                         setAnswersById((prev) => ({
@@ -513,7 +560,8 @@ export function AiCreateSkillPanel({
                       id={fieldId}
                       type="text"
                       className="memory-new-file-input"
-                      aria-label={q.prompt}
+                      required={q.required}
+                      aria-required={q.required}
                       placeholder={q.placeholder ?? 'Sua resposta'}
                       value={answersById[q.id] ?? ''}
                       onChange={(e) =>

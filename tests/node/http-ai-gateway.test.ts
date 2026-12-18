@@ -310,4 +310,32 @@ describe('HttpAiGateway', () => {
     await expect(promise).rejects.toMatchObject({ code: 'AI_CANCELED' });
     expect(gateway.cancelRequest('req-cancel-1')).toBe(false);
   });
+
+  it('rejects prompt when expectedConfig diverges from stored config (TOCTOU)', async () => {
+    const gateway = new HttpAiGateway({
+      preferences: createMemoryPrefs(),
+      credentialStore: createMemoryCredentials({
+        'gemini-key': 'gem-secret',
+        'openai-key': 'oai-secret',
+      }),
+    });
+    gateway.setConfig({
+      providerId: 'openai',
+      model: 'gpt-5.2',
+      credentialKey: 'openai-key',
+    });
+
+    await expect(
+      gateway.generateSkillQuestions({
+        requestId: 'req-toctou',
+        description: 'Teste',
+        scope: 'global',
+        expectedConfig: {
+          providerId: 'google-gemini',
+          model: 'gemini-4-hydrogen',
+          credentialKey: 'gemini-key',
+        },
+      }),
+    ).rejects.toMatchObject({ code: 'AI_CONFIG_CHANGED' });
+  });
 });

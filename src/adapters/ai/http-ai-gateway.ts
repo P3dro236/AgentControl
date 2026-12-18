@@ -24,6 +24,7 @@ import {
 } from '../../core/domain/ai';
 import { isValidCredentialKey } from '../../core/domain/credentials';
 import type {
+  AiExpectedConfig,
   AiGatewayPort,
   EditMarkdownWithAiInput,
   GenerateSkillMarkdownInput,
@@ -670,12 +671,24 @@ export class HttpAiGateway implements AiGatewayPort {
     readonly requestId: string;
     readonly systemInstruction: string;
     readonly userInput: string;
+    readonly expectedConfig?: AiExpectedConfig;
   }): Promise<{
     readonly text: string;
     readonly providerId: AiProviderId;
     readonly model: string;
   }> {
     const config = this.#readStoredConfig();
+    if (
+      params.expectedConfig &&
+      (params.expectedConfig.providerId !== config.providerId ||
+        params.expectedConfig.model !== config.model ||
+        params.expectedConfig.credentialKey !== config.credentialKey)
+    ) {
+      throw new HttpAiGatewayError(
+        'AI_CONFIG_CHANGED',
+        'A configuração de IA foi alterada após a revisão do escopo. Revise novamente antes de enviar.',
+      );
+    }
     const apiKey = this.#resolveApiKey(config.credentialKey);
     const req = buildProviderGenerationRequest(
       config.providerId,
@@ -761,6 +774,7 @@ export class HttpAiGateway implements AiGatewayPort {
       requestId: input.requestId,
       systemInstruction: prompt.systemInstruction,
       userInput: prompt.userInput,
+      expectedConfig: input.expectedConfig,
     });
     const questions = parseAdaptiveQuestionnaireOutput(result.text);
     return {
@@ -784,6 +798,7 @@ export class HttpAiGateway implements AiGatewayPort {
       requestId: input.requestId,
       systemInstruction: prompt.systemInstruction,
       userInput: prompt.userInput,
+      expectedConfig: input.expectedConfig,
     });
     const parsed = parseGeneratedSkillOutput(result.text);
     return {
@@ -808,6 +823,7 @@ export class HttpAiGateway implements AiGatewayPort {
       requestId: input.requestId,
       systemInstruction: prompt.systemInstruction,
       userInput: prompt.userInput,
+      expectedConfig: input.expectedConfig,
     });
     const parsed = parseMarkdownEditOutput(result.text);
     return {

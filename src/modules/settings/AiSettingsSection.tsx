@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BUILTIN_AI_PROVIDERS,
+  createAiRequestId,
   getAiProviderSpec,
   normalizeOrRejectModelId,
 } from '../../core/domain/ai';
@@ -36,6 +37,30 @@ export function AiSettingsSection({
 
   const reqSeqRef = useRef(0);
   const listReqIdRef = useRef<string | null>(null);
+  const mountedRef = useRef(true);
+
+  const cancelListModels = useCallback(() => {
+    const reqId = listReqIdRef.current;
+    listReqIdRef.current = null;
+    if (reqId && window.agentControl) {
+      void window.agentControl.cancelAiRequest({ requestId: reqId });
+    }
+    if (mountedRef.current) {
+      setListingModels(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      const reqId = listReqIdRef.current;
+      listReqIdRef.current = null;
+      if (reqId && window.agentControl) {
+        void window.agentControl.cancelAiRequest({ requestId: reqId });
+      }
+    };
+  }, []);
 
   const loadSettings = useCallback(async () => {
     const bridge = window.agentControl;
@@ -72,26 +97,32 @@ export function AiSettingsSection({
     if (open) {
       void loadSettings();
     } else {
+      reqSeqRef.current += 1;
+      cancelListModels();
       setConfirmingListModels(false);
     }
-  }, [open, loadSettings]);
+  }, [open, loadSettings, cancelListModels]);
 
   useEffect(() => {
     if (!open || credentialsVersion === 0) {
-      return;
+      return undefined;
     }
     const bridge = window.agentControl;
     if (!bridge) {
-      return;
+      return undefined;
     }
+    let active = true;
     void bridge
       .listCredentials()
       .then((res) => {
-        if (res.ok) {
+        if (active && mountedRef.current && res.ok) {
           setCredentials(res.data);
         }
       })
       .catch(() => undefined);
+    return () => {
+      active = false;
+    };
   }, [open, credentialsVersion]);
 
   const providers = snapshot?.providers ?? BUILTIN_AI_PROVIDERS;
@@ -109,6 +140,7 @@ export function AiSettingsSection({
   );
 
   const handleProviderChange = (nextId: AiProviderId) => {
+    cancelListModels();
     setProviderId(nextId);
     const nextSpec = getAiProviderSpec(nextId);
     setModelInput(nextSpec.defaultModel);
@@ -149,7 +181,8 @@ export function AiSettingsSection({
     if (!bridge || !credentialKey.trim()) {
       return;
     }
-    const requestId = `models-${Date.now()}`;
+    cancelListModels();
+    const requestId = createAiRequestId('models');
     listReqIdRef.current = requestId;
     setListingModels(true);
     setErrorMessage(null);
@@ -161,6 +194,9 @@ export function AiSettingsSection({
         credentialKey: credentialKey.trim(),
         confirmed: true,
       });
+      if (!mountedRef.current || listReqIdRef.current !== requestId) {
+        return;
+      }
       if (!res.ok) {
         setErrorMessage(res.error.message);
         return;
@@ -181,19 +217,21 @@ export function AiSettingsSection({
         `${res.data.models.length} modelos retornados por ${activeSpec.label}.`,
       );
     } catch {
-      setErrorMessage('Erro inesperado ao consultar modelos na API.');
+      if (mountedRef.current && listReqIdRef.current === requestId) {
+        setErrorMessage('Erro inesperado ao consultar modelos na API.');
+      }
     } finally {
-      listReqIdRef.current = null;
-      setListingModels(false);
+      if (listReqIdRef.current === requestId) {
+        listReqIdRef.current = null;
+        if (mountedRef.current) {
+          setListingModels(false);
+        }
+      }
     }
   };
 
   const handleCancelListModels = () => {
-    if (listReqIdRef.current && window.agentControl) {
-      void window.agentControl.cancelAiRequest({
-        requestId: listReqIdRef.current,
-      });
-    }
+    cancelListModels();
     setConfirmingListModels(false);
   };
 
@@ -233,7 +271,7 @@ export function AiSettingsSection({
           </select>
         </label>
 
-        <label className="ai-field">
+        <div className="ai-field">
           <span className="memory-field-caption">Modelo (lista ou manual)</span>
           <select
             className="memory-location-select tabular"
@@ -260,7 +298,7 @@ export function AiSettingsSection({
             onChange={(e) => setModelInput(e.target.value)}
             placeholder={activeSpec.defaultModel}
           />
-        </label>
+        </div>
 
         {!modelValidation.ok && (
           <p className="rail-error" role="alert">

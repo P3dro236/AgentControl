@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   buildMarkdownEditPrompt,
+  createAiRequestId,
   getAiProviderSpec,
 } from '../../core/domain/ai';
 import { computeUnifiedTextDiff } from '../../core/domain/project-files';
@@ -109,7 +110,9 @@ export function AiAssistedEditBar({
         // Mantém configuração carregada anteriormente.
       }
     }
-    setPhase('review-scope');
+    if (mountedRef.current) {
+      setPhase('review-scope');
+    }
   };
 
   const handleConfirmSend = async () => {
@@ -117,7 +120,7 @@ export function AiAssistedEditBar({
     if (!bridge || !promptPackage) {
       return;
     }
-    const requestId = `edit-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const requestId = createAiRequestId('edit');
     activeRequestIdRef.current = requestId;
     setSending(true);
     setErrorMessage(null);
@@ -130,14 +133,25 @@ export function AiAssistedEditBar({
         currentMarkdown,
         instruction: instruction.trim(),
         projectName,
+        expectedConfig: {
+          providerId: provider.id,
+          model,
+          credentialKey,
+        },
         confirmed: true,
       });
-      if (!mountedRef.current) {
+      if (!mountedRef.current || activeRequestIdRef.current !== requestId) {
         return;
       }
       if (!res.ok) {
         setErrorMessage(res.error.message);
-        if (res.error.code === 'AI_CANCELED') {
+        if (res.error.code === 'AI_CONFIG_CHANGED') {
+          void bridge.getAiConfig().then((cfg) => {
+            if (mountedRef.current && cfg.ok) {
+              setConfigSnapshot(cfg.data);
+            }
+          });
+        } else if (res.error.code === 'AI_CANCELED') {
           setPhase('input');
         }
         return;
@@ -149,21 +163,23 @@ export function AiAssistedEditBar({
       setPreviewMode('diff');
       setPhase('review-diff');
     } catch {
-      if (mountedRef.current) {
+      if (mountedRef.current && activeRequestIdRef.current === requestId) {
         setErrorMessage('Erro inesperado ao solicitar edição assistida.');
       }
     } finally {
       if (activeRequestIdRef.current === requestId) {
         activeRequestIdRef.current = null;
-      }
-      if (mountedRef.current) {
-        setSending(false);
+        if (mountedRef.current) {
+          setSending(false);
+        }
       }
     }
   };
 
   const handleCancelScope = () => {
     const reqId = activeRequestIdRef.current;
+    activeRequestIdRef.current = null;
+    setSending(false);
     if (reqId && window.agentControl) {
       void window.agentControl.cancelAiRequest({ requestId: reqId });
     }

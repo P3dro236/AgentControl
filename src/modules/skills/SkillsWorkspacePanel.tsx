@@ -187,6 +187,7 @@ export function SkillsWorkspacePanel({
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: contextKey encapsula escopo e projeto.
   useEffect(() => {
+    const previousContextKey = activeContextKeyRef.current;
     contextVersionRef.current += 1;
     listReqRef.current += 1;
     fileReqRef.current += 1;
@@ -205,6 +206,9 @@ export function SkillsWorkspacePanel({
     setFeedback(null);
     setCreating(false);
     setActiveAction(null);
+    if (previousContextKey !== null && previousContextKey !== contextKey) {
+      setAiCreateOpen(false);
+    }
     setAiEditOpen(false);
 
     void loadLibrary(effectiveScope, project);
@@ -819,10 +823,12 @@ export function SkillsWorkspacePanel({
       updatedAt: doc.updatedAt,
     };
     const targetKey =
-      createdScope === 'global' ? 'global' : `project:${project?.id ?? ''}`;
+      createdScope === 'global'
+        ? 'global'
+        : `project:${doc.projectId ?? project?.id ?? ''}`;
     setAiCreateOpen(false);
     setAiEditOpen(false);
-    if (targetKey !== contextKey) {
+    if (targetKey !== activeContextKeyRef.current) {
       const existing = tabsByContextRef.current.get(targetKey)?.tabs ?? [];
       syncCache(
         targetKey,
@@ -832,7 +838,9 @@ export function SkillsWorkspacePanel({
         ],
         doc.relativePath,
       );
-      setScope(createdScope);
+      if (createdScope === 'global' || doc.projectId === project?.id) {
+        setScope(createdScope);
+      }
       return;
     }
     setTabs((prev) => [

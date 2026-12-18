@@ -23,11 +23,18 @@ export interface ListAiModelsInput {
   readonly credentialKey: string;
 }
 
+export interface AiExpectedConfig {
+  readonly providerId: AiProviderId;
+  readonly model: string;
+  readonly credentialKey: string | null;
+}
+
 export interface GenerateSkillQuestionsInput {
   readonly requestId: string;
   readonly description: string;
   readonly scope: SkillScope;
   readonly projectName?: string | null;
+  readonly expectedConfig?: AiExpectedConfig;
 }
 
 export interface GenerateSkillMarkdownInput {
@@ -36,6 +43,7 @@ export interface GenerateSkillMarkdownInput {
   readonly scope: SkillScope;
   readonly answers: readonly AiQuestionAnswer[];
   readonly projectName?: string | null;
+  readonly expectedConfig?: AiExpectedConfig;
 }
 
 export interface EditMarkdownWithAiInput {
@@ -45,6 +53,7 @@ export interface EditMarkdownWithAiInput {
   readonly currentMarkdown: string;
   readonly instruction: string;
   readonly projectName?: string | null;
+  readonly expectedConfig?: AiExpectedConfig;
 }
 
 export interface AiGatewayPort {

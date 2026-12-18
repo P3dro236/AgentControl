@@ -372,11 +372,18 @@ export interface ListAiModelsPayload {
   readonly confirmed: boolean;
 }
 
+export interface AiExpectedConfigPayload {
+  readonly providerId: AiProviderId;
+  readonly model: string;
+  readonly credentialKey: string | null;
+}
+
 export interface GenerateSkillQuestionsPayload {
   readonly requestId: string;
   readonly description: string;
   readonly scope: SkillScope;
   readonly projectName?: string | null;
+  readonly expectedConfig?: AiExpectedConfigPayload;
   readonly confirmed: boolean;
 }
 
@@ -386,6 +393,7 @@ export interface GenerateSkillMarkdownPayload {
   readonly scope: SkillScope;
   readonly answers: readonly AiQuestionAnswer[];
   readonly projectName?: string | null;
+  readonly expectedConfig?: AiExpectedConfigPayload;
   readonly confirmed: boolean;
 }
 
@@ -396,6 +404,7 @@ export interface EditMarkdownWithAiPayload {
   readonly currentMarkdown: string;
   readonly instruction: string;
   readonly projectName?: string | null;
+  readonly expectedConfig?: AiExpectedConfigPayload;
   readonly confirmed: boolean;
 }
 

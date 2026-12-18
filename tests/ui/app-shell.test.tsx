@@ -2014,7 +2014,7 @@ describe('App shell da Fase 1', () => {
     expect(screen.getByText(/gemini-key \(chave nunca exibida\)/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Confirmar e enviar' }));
 
-    const q1Input = await screen.findByLabelText('Qual objetivo principal?');
+    const q1Input = await screen.findByLabelText(/Qual objetivo principal\?/);
     fireEvent.change(q1Input, { target: { value: 'Evitar perda de dados' } });
     fireEvent.click(
       screen.getByRole('button', {

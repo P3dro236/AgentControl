@@ -52,6 +52,30 @@ describe('ai domain', () => {
       code: 'DEPRECATED_MODEL',
       suggestedReplacement: DEFAULT_GEMINI_MODEL,
     });
+    expect(
+      normalizeOrRejectModelId('google-gemini', 'models/gemini-2.5-flash'),
+    ).toMatchObject({
+      ok: false,
+      code: 'DEPRECATED_MODEL',
+      suggestedReplacement: DEFAULT_GEMINI_MODEL,
+    });
+    expect(
+      normalizeOrRejectModelId('google-gemini', 'models/gemini-4-hydrogen'),
+    ).toEqual({ ok: true, model: 'gemini-4-hydrogen' });
+    expect(normalizeOrRejectModelId('google-gemini', 'models/')).toMatchObject({
+      ok: false,
+      code: 'INVALID_MODEL_ID',
+    });
+    expect(
+      normalizeOrRejectModelId(
+        'google-gemini',
+        'models/models/gemini-2.5-flash',
+      ),
+    ).toMatchObject({
+      ok: false,
+      code: 'DEPRECATED_MODEL',
+      suggestedReplacement: DEFAULT_GEMINI_MODEL,
+    });
   });
 
   it('builds deterministic questionnaire, generation, and edit prompt packages', () => {

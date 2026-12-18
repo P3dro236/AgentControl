@@ -1983,6 +1983,7 @@ export function registerIpcHandlers(
         'DEPRECATED_MODEL',
         'INVALID_CREDENTIAL_KEY',
         'AI_CREDENTIAL_MISSING',
+        'AI_CONFIG_CHANGED',
         'INVALID_REQUEST_ID',
         'DUPLICATE_REQUEST_ID',
         'AI_PROVIDER_HTTP_ERROR',
@@ -2007,6 +2008,36 @@ export function registerIpcHandlers(
         return errorResult(code, message);
       }
       throw error;
+    };
+
+    const parseOptionalExpectedConfig = (
+      value: unknown,
+    ):
+      | {
+          readonly providerId: 'google-gemini' | 'openai' | 'anthropic';
+          readonly model: string;
+          readonly credentialKey: string | null;
+        }
+      | undefined
+      | symbol => {
+      if (value === undefined) {
+        return undefined;
+      }
+      if (
+        !isPlainObject(value) ||
+        !isAiProviderId(value.providerId) ||
+        typeof value.model !== 'string' ||
+        value.model.length > 160 ||
+        (value.credentialKey !== null &&
+          typeof value.credentialKey !== 'string')
+      ) {
+        return Symbol.for('invalid');
+      }
+      return {
+        providerId: value.providerId,
+        model: value.model,
+        credentialKey: value.credentialKey,
+      };
     };
 
     const parseOptionalProjectName = (
@@ -2161,6 +2192,12 @@ export function registerIpcHandlers(
             'Confirmação explícita obrigatória após revisão do escopo enviado.',
           );
         }
+        const expectedConfig = parseOptionalExpectedConfig(
+          payload.expectedConfig,
+        );
+        if (typeof expectedConfig === 'symbol') {
+          return invalidArgsResult('expectedConfig inválido.');
+        }
         try {
           return {
             ok: true,
@@ -2169,6 +2206,7 @@ export function registerIpcHandlers(
               description: payload.description.trim(),
               scope: payload.scope as SkillScope,
               projectName,
+              expectedConfig,
             }),
           };
         } catch (error) {
@@ -2231,6 +2269,12 @@ export function registerIpcHandlers(
             'Confirmação explícita obrigatória após revisão do escopo enviado.',
           );
         }
+        const expectedConfig = parseOptionalExpectedConfig(
+          payload.expectedConfig,
+        );
+        if (typeof expectedConfig === 'symbol') {
+          return invalidArgsResult('expectedConfig inválido.');
+        }
         try {
           return {
             ok: true,
@@ -2240,6 +2284,7 @@ export function registerIpcHandlers(
               scope: payload.scope as SkillScope,
               answers,
               projectName,
+              expectedConfig,
             }),
           };
         } catch (error) {
@@ -2291,6 +2336,12 @@ export function registerIpcHandlers(
             'Confirmação explícita obrigatória após revisão do escopo enviado.',
           );
         }
+        const expectedConfig = parseOptionalExpectedConfig(
+          payload.expectedConfig,
+        );
+        if (typeof expectedConfig === 'symbol') {
+          return invalidArgsResult('expectedConfig inválido.');
+        }
         try {
           return {
             ok: true,
@@ -2301,6 +2352,7 @@ export function registerIpcHandlers(
               currentMarkdown: payload.currentMarkdown,
               instruction: payload.instruction.trim(),
               projectName,
+              expectedConfig,
             }),
           };
         } catch (error) {

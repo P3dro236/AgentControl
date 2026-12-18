@@ -111,9 +111,12 @@ export function getAiProviderSpec(providerId: AiProviderId): AiProviderSpec {
 }
 
 export function isLegacyGeminiModel(modelId: string): boolean {
-  const lower = modelId.trim().toLowerCase();
+  const normalized = modelId
+    .trim()
+    .toLowerCase()
+    .replace(/^(?:models\/)+/, '');
   return LEGACY_GEMINI_MODEL_PREFIXES.some(
-    (prefix) => lower === prefix || lower.startsWith(prefix),
+    (prefix) => normalized === prefix || normalized.startsWith(prefix),
   );
 }
 
@@ -130,7 +133,11 @@ export function normalizeOrRejectModelId(
   providerId: AiProviderId,
   rawModel: string,
 ): ModelIdValidationResult {
-  const trimmed = rawModel.trim();
+  const rawTrimmed = rawModel.trim();
+  const trimmed =
+    providerId === 'google-gemini'
+      ? rawTrimmed.replace(/^models\//i, '')
+      : rawTrimmed;
   if (trimmed.length === 0) {
     return {
       ok: false,
@@ -160,15 +167,26 @@ export function normalizeOrRejectModelId(
         'ID de modelo inválido. Use apenas letras, números, ".", "_", ":", "/" e "-".',
     };
   }
-  if (providerId === 'google-gemini' && isLegacyGeminiModel(trimmed)) {
-    return {
-      ok: false,
-      code: 'DEPRECATED_MODEL',
-      message: `O modelo legado "${trimmed}" foi descontinuado. Utilize "${DEFAULT_GEMINI_MODEL}" ou outro modelo atual.`,
-      suggestedReplacement: DEFAULT_GEMINI_MODEL,
-    };
+  if (providerId === 'google-gemini') {
+    if (isLegacyGeminiModel(trimmed)) {
+      return {
+        ok: false,
+        code: 'DEPRECATED_MODEL',
+        message: `O modelo legado "${trimmed}" foi descontinuado. Utilize "${DEFAULT_GEMINI_MODEL}" ou outro modelo atual.`,
+        suggestedReplacement: DEFAULT_GEMINI_MODEL,
+      };
+    }
+    return { ok: true, model: trimmed };
   }
   return { ok: true, model: trimmed };
+}
+
+let aiRequestSeq = 0;
+
+export function createAiRequestId(prefix: string): string {
+  aiRequestSeq += 1;
+  const rand = Math.random().toString(36).slice(2, 8);
+  return `${prefix}-${Date.now()}-${aiRequestSeq}-${rand}`;
 }
 
 export function isValidAiRequestId(requestId: unknown): requestId is string {
@@ -644,7 +662,8 @@ export function parseGeneratedSkillOutput(
       'A resposta do provedor não contém conteúdo Markdown válido para a skill.',
     );
   }
-  if (utf8ByteLength(markdown) > MAX_AI_DOCUMENT_BYTES) {
+  const normalizedMarkdown = `${markdown}\n`;
+  if (utf8ByteLength(normalizedMarkdown) > MAX_AI_DOCUMENT_BYTES) {
     throw new AiOutputValidationError(
       'SKILL_TOO_LARGE',
       'O Markdown gerado excede o limite de 512 KB.',
@@ -679,7 +698,7 @@ export function parseGeneratedSkillOutput(
     categoryFolder: resolvedCategory.folderSlug,
     isCustomCategory,
     summary,
-    markdown: `${markdown}\n`,
+    markdown: normalizedMarkdown,
   };
 }
 
@@ -693,16 +712,16 @@ export function parseMarkdownEditOutput(rawText: string): ParsedMarkdownEdit {
       'A resposta do provedor não contém o campo "updatedMarkdown" preenchido.',
     );
   }
-  if (utf8ByteLength(updatedMarkdown) > MAX_AI_DOCUMENT_BYTES) {
+  const normalizedMarkdown = updatedMarkdown.endsWith('\n')
+    ? updatedMarkdown
+    : `${updatedMarkdown}\n`;
+  if (utf8ByteLength(normalizedMarkdown) > MAX_AI_DOCUMENT_BYTES) {
     throw new AiOutputValidationError(
       'DOCUMENT_TOO_LARGE',
       'O documento atualizado excede o limite de 512 KB.',
     );
   }
   const rawSummary = typeof obj.summary === 'string' ? obj.summary.trim() : '';
-  const normalizedMarkdown = updatedMarkdown.endsWith('\n')
-    ? updatedMarkdown
-    : `${updatedMarkdown}\n`;
 
   return {
     updatedMarkdown: normalizedMarkdown,
