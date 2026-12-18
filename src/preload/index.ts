@@ -5,17 +5,22 @@ import type {
   AntigravityConfigurePayload,
   AntigravityPreviewPayload,
   AntigravityProjectPayload,
+  CancelAiRequestPayload,
   CancelSkillsTerminalPayload,
   ContextScopePayload,
   CreateSkillPayload,
   DeleteCredentialPayload,
   DeleteSkillPayload,
   DuplicateSkillPayload,
+  EditMarkdownWithAiPayload,
   ExportSkillPayload,
+  GenerateSkillMarkdownPayload,
+  GenerateSkillQuestionsPayload,
   GetProjectFileDiffPayload,
   GetSessionGraphPayload,
   GraphLayoutPreferencePayload,
   ImportSkillPayload,
+  ListAiModelsPayload,
   ListProjectFilesPayload,
   ListSessionsPayload,
   QueryEventsPayload,
@@ -23,6 +28,7 @@ import type {
   ReadSkillPayload,
   RegisterProjectPayload,
   RunSkillsTerminalPayload,
+  SetAiConfigPayload,
   SetContextLocationPayload,
   SetCredentialPayload,
   SkillsScopePayload,
@@ -132,6 +138,19 @@ const agentControlBridge: AgentControlBridge = {
     ipcRenderer.invoke(IPC_CHANNELS.CREDENTIALS_SET, payload),
   deleteCredential: (payload: DeleteCredentialPayload) =>
     ipcRenderer.invoke(IPC_CHANNELS.CREDENTIALS_DELETE, payload),
+  getAiConfig: () => ipcRenderer.invoke(IPC_CHANNELS.AI_GET_CONFIG),
+  setAiConfig: (payload: SetAiConfigPayload) =>
+    ipcRenderer.invoke(IPC_CHANNELS.AI_SET_CONFIG, payload),
+  listAiModels: (payload: ListAiModelsPayload) =>
+    ipcRenderer.invoke(IPC_CHANNELS.AI_LIST_MODELS, payload),
+  generateSkillQuestions: (payload: GenerateSkillQuestionsPayload) =>
+    ipcRenderer.invoke(IPC_CHANNELS.AI_GENERATE_SKILL_QUESTIONS, payload),
+  generateSkillMarkdown: (payload: GenerateSkillMarkdownPayload) =>
+    ipcRenderer.invoke(IPC_CHANNELS.AI_GENERATE_SKILL_MARKDOWN, payload),
+  editMarkdownWithAi: (payload: EditMarkdownWithAiPayload) =>
+    ipcRenderer.invoke(IPC_CHANNELS.AI_EDIT_MARKDOWN, payload),
+  cancelAiRequest: (payload: CancelAiRequestPayload) =>
+    ipcRenderer.invoke(IPC_CHANNELS.AI_CANCEL, payload),
 };
 
 contextBridge.exposeInMainWorld('agentControl', agentControlBridge);

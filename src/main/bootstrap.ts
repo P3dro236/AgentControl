@@ -1,7 +1,9 @@
 import { join } from 'node:path';
 import { app, safeStorage } from 'electron';
+import { HttpAiGateway } from '../adapters/ai';
 import { AntigravityAdapter } from '../adapters/harness/antigravity';
 import type { HarnessAdapterPort } from '../core/ports/adapter-port';
+import type { AiGatewayPort } from '../core/ports/ai-gateway-port';
 import type { CredentialStorePort } from '../core/ports/credential-store-port';
 import { GetSessionGraphUseCase } from '../core/use-cases/get-session-graph';
 import { GetSystemHealthUseCase } from '../core/use-cases/get-system-health';
@@ -42,6 +44,7 @@ export interface MainRuntimeContext {
   readonly skillsStore: MarkdownSkillsStore;
   readonly skillsTerminal: SkillsTerminalRunner;
   readonly credentialStore: CredentialStorePort;
+  readonly aiGateway: AiGatewayPort;
   readonly ingestEvents: IngestEventsUseCase;
   readonly listSessions: ListSessionsUseCase;
   readonly queryEvents: QueryEventsUseCase;
@@ -105,6 +108,10 @@ export function bootstrapMainRuntime(
     backend: safeStorage,
     preferences: persistence.preferences,
   });
+  const aiGateway = new HttpAiGateway({
+    preferences: persistence.preferences,
+    credentialStore,
+  });
   const ingestEvents = new IngestEventsUseCase(persistence, sha256Hex);
   const listSessions = new ListSessionsUseCase(persistence.sessions);
   const queryEvents = new QueryEventsUseCase(persistence.events);
@@ -128,6 +135,7 @@ export function bootstrapMainRuntime(
       return;
     }
     closed = true;
+    aiGateway.cancelAll();
     skillsTerminal.stopAll();
     watchers.stopAll();
     persistence.close();
@@ -143,6 +151,7 @@ export function bootstrapMainRuntime(
     skillsStore,
     skillsTerminal,
     credentialStore,
+    aiGateway,
     ingestEvents,
     listSessions,
     queryEvents,

@@ -870,4 +870,168 @@ describe('IPC handlers (seguranca e validacao)', () => {
       error: { code: 'INVALID_ARGUMENTS' },
     });
   });
+
+  it('valida origem e confirmed:true nos 7 canais IPC de IA', async () => {
+    const aiGateway = {
+      getConfigSnapshot: vi.fn().mockReturnValue({
+        config: {
+          providerId: 'google-gemini',
+          model: 'gemini-4-hydrogen',
+          credentialKey: 'gemini-key',
+          updatedAt: null,
+        },
+        providers: [],
+        discoveredModels: {},
+      }),
+      setConfig: vi.fn().mockReturnValue({
+        providerId: 'google-gemini',
+        model: 'gemini-4-hydrogen',
+        credentialKey: 'gemini-key',
+        updatedAt: '2026-12-18T00:00:00.000Z',
+      }),
+      listRemoteModels: vi.fn().mockResolvedValue({
+        providerId: 'google-gemini',
+        models: ['gemini-4-hydrogen'],
+        fetchedAt: '2026-12-18T00:00:00.000Z',
+      }),
+      generateSkillQuestions: vi.fn().mockResolvedValue({
+        requestId: 'r1',
+        questions: [],
+        providerId: 'google-gemini',
+        model: 'gemini-4-hydrogen',
+      }),
+      generateSkillMarkdown: vi.fn().mockResolvedValue({
+        requestId: 'r2',
+        title: 'S',
+        slug: 's',
+        categoryLabel: 'Workflow',
+        categoryFolder: 'workflow',
+        isCustomCategory: false,
+        summary: 'ok',
+        markdown: '# S\n',
+        providerId: 'google-gemini',
+        model: 'gemini-4-hydrogen',
+      }),
+      editMarkdown: vi.fn().mockResolvedValue({
+        requestId: 'r3',
+        updatedMarkdown: '# S2\n',
+        summary: 'ok',
+        providerId: 'google-gemini',
+        model: 'gemini-4-hydrogen',
+      }),
+      cancelRequest: vi.fn().mockReturnValue(true),
+      cancelAll: vi.fn(),
+    };
+
+    registerIpcHandlers(
+      {
+        getSystemHealth: createUseCase(),
+        aiGateway,
+      },
+      { allowedFileUrl: ALLOWED_FILE_URL, platform: 'win32' },
+    );
+
+    const byChannel = new Map(
+      handleMock.mock.calls.map((c) => [
+        c[0] as string,
+        c[1] as (
+          event: { senderFrame: { url: string; parent: unknown } | null },
+          ...args: unknown[]
+        ) => unknown,
+      ]),
+    );
+    const frame = { senderFrame: { url: ALLOWED_FILE_URL, parent: null } };
+
+    for (const ch of [
+      IPC_CHANNELS.AI_GET_CONFIG,
+      IPC_CHANNELS.AI_SET_CONFIG,
+      IPC_CHANNELS.AI_LIST_MODELS,
+      IPC_CHANNELS.AI_GENERATE_SKILL_QUESTIONS,
+      IPC_CHANNELS.AI_GENERATE_SKILL_MARKDOWN,
+      IPC_CHANNELS.AI_EDIT_MARKDOWN,
+      IPC_CHANNELS.AI_CANCEL,
+    ]) {
+      expect(byChannel.get(ch)?.({ senderFrame: null })).toMatchObject({
+        ok: false,
+        error: { code: 'UNAUTHORIZED_SENDER' },
+      });
+    }
+
+    expect(byChannel.get(IPC_CHANNELS.AI_GET_CONFIG)?.(frame)).toMatchObject({
+      ok: true,
+    });
+    expect(
+      byChannel.get(IPC_CHANNELS.AI_SET_CONFIG)?.(frame, {
+        providerId: 'google-gemini',
+        model: 'gemini-2.5-flash',
+        credentialKey: 'gemini-key',
+      }),
+    ).toMatchObject({ ok: false, error: { code: 'DEPRECATED_MODEL' } });
+
+    await expect(
+      byChannel.get(IPC_CHANNELS.AI_LIST_MODELS)?.(frame, {
+        requestId: 'r-m',
+        providerId: 'google-gemini',
+        credentialKey: 'gemini-key',
+        confirmed: false,
+      }),
+    ).resolves.toMatchObject({
+      ok: false,
+      error: { code: 'CONFIRMATION_REQUIRED' },
+    });
+
+    await expect(
+      byChannel.get(IPC_CHANNELS.AI_GENERATE_SKILL_QUESTIONS)?.(frame, {
+        requestId: 'r-q',
+        description: 'Teste',
+        scope: 'global',
+        confirmed: false,
+      }),
+    ).resolves.toMatchObject({
+      ok: false,
+      error: { code: 'CONFIRMATION_REQUIRED' },
+    });
+
+    await expect(
+      byChannel.get(IPC_CHANNELS.AI_GENERATE_SKILL_MARKDOWN)?.(frame, {
+        requestId: 'r-g',
+        description: 'Teste',
+        scope: 'global',
+        answers: [],
+        confirmed: false,
+      }),
+    ).resolves.toMatchObject({
+      ok: false,
+      error: { code: 'CONFIRMATION_REQUIRED' },
+    });
+
+    await expect(
+      byChannel.get(IPC_CHANNELS.AI_EDIT_MARKDOWN)?.(frame, {
+        requestId: 'r-e',
+        targetKind: 'skill',
+        documentPath: 'workflow/a/SKILL.md',
+        currentMarkdown: '# A\n',
+        instruction: 'Melhorar',
+        confirmed: false,
+      }),
+    ).resolves.toMatchObject({
+      ok: false,
+      error: { code: 'CONFIRMATION_REQUIRED' },
+    });
+
+    await expect(
+      byChannel.get(IPC_CHANNELS.AI_EDIT_MARKDOWN)?.(frame, {
+        requestId: 'r-e2',
+        targetKind: 'skill',
+        documentPath: 'workflow/a/SKILL.md',
+        currentMarkdown: '# A\n',
+        instruction: 'Melhorar',
+        confirmed: true,
+      }),
+    ).resolves.toMatchObject({ ok: true, data: { updatedMarkdown: '# S2\n' } });
+
+    expect(
+      byChannel.get(IPC_CHANNELS.AI_CANCEL)?.(frame, { requestId: 'r-e2' }),
+    ).toMatchObject({ ok: true, data: { canceled: true } });
+  });
 });

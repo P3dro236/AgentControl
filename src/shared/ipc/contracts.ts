@@ -1,4 +1,20 @@
 import type {
+  AiAdaptiveQuestion,
+  AiConfigSnapshot,
+  AiDiscoveredModelsCache,
+  AiGeneratedSkillDraft,
+  AiMarkdownEditResult,
+  AiMarkdownEditTarget,
+  AiOperationKind,
+  AiPromptPackage,
+  AiProviderConfig,
+  AiProviderId,
+  AiProviderSpec,
+  AiQuestionAnswer,
+  AiQuestionnaireResult,
+  AiScopeItem,
+} from '../../core/domain/ai';
+import type {
   ConsistencyCategory,
   ConsistencyFinding,
   ConsistencyReport,
@@ -80,6 +96,20 @@ import type { EventFidelity } from '../../core/events/canonical-event';
 export type {
   AdapterCapabilities,
   AdapterSyncSummary,
+  AiAdaptiveQuestion,
+  AiConfigSnapshot,
+  AiDiscoveredModelsCache,
+  AiGeneratedSkillDraft,
+  AiMarkdownEditResult,
+  AiMarkdownEditTarget,
+  AiOperationKind,
+  AiPromptPackage,
+  AiProviderConfig,
+  AiProviderId,
+  AiProviderSpec,
+  AiQuestionAnswer,
+  AiQuestionnaireResult,
+  AiScopeItem,
   AntigravityIntegrationStatus,
   ConfigurationFilePreview,
   ConfigurationPreview,
@@ -329,6 +359,50 @@ export interface DeleteCredentialPayload {
   readonly key: string;
 }
 
+export interface SetAiConfigPayload {
+  readonly providerId: AiProviderId;
+  readonly model: string;
+  readonly credentialKey: string | null;
+}
+
+export interface ListAiModelsPayload {
+  readonly requestId: string;
+  readonly providerId: AiProviderId;
+  readonly credentialKey: string;
+  readonly confirmed: boolean;
+}
+
+export interface GenerateSkillQuestionsPayload {
+  readonly requestId: string;
+  readonly description: string;
+  readonly scope: SkillScope;
+  readonly projectName?: string | null;
+  readonly confirmed: boolean;
+}
+
+export interface GenerateSkillMarkdownPayload {
+  readonly requestId: string;
+  readonly description: string;
+  readonly scope: SkillScope;
+  readonly answers: readonly AiQuestionAnswer[];
+  readonly projectName?: string | null;
+  readonly confirmed: boolean;
+}
+
+export interface EditMarkdownWithAiPayload {
+  readonly requestId: string;
+  readonly targetKind: AiMarkdownEditTarget;
+  readonly documentPath: string;
+  readonly currentMarkdown: string;
+  readonly instruction: string;
+  readonly projectName?: string | null;
+  readonly confirmed: boolean;
+}
+
+export interface CancelAiRequestPayload {
+  readonly requestId: string;
+}
+
 export interface IpcError {
   readonly code: string;
   readonly message: string;
@@ -439,4 +513,23 @@ export interface AgentControlBridge {
   deleteCredential(
     payload: DeleteCredentialPayload,
   ): Promise<IpcResult<{ readonly removed: boolean }>>;
+  getAiConfig(): Promise<IpcResult<AiConfigSnapshot>>;
+  setAiConfig(
+    payload: SetAiConfigPayload,
+  ): Promise<IpcResult<AiProviderConfig>>;
+  listAiModels(
+    payload: ListAiModelsPayload,
+  ): Promise<IpcResult<AiDiscoveredModelsCache>>;
+  generateSkillQuestions(
+    payload: GenerateSkillQuestionsPayload,
+  ): Promise<IpcResult<AiQuestionnaireResult>>;
+  generateSkillMarkdown(
+    payload: GenerateSkillMarkdownPayload,
+  ): Promise<IpcResult<AiGeneratedSkillDraft>>;
+  editMarkdownWithAi(
+    payload: EditMarkdownWithAiPayload,
+  ): Promise<IpcResult<AiMarkdownEditResult>>;
+  cancelAiRequest(
+    payload: CancelAiRequestPayload,
+  ): Promise<IpcResult<{ readonly canceled: boolean }>>;
 }

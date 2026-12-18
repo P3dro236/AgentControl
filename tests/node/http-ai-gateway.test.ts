@@ -1,0 +1,313 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  HttpAiGateway,
+  HttpAiGatewayError,
+} from '../../src/adapters/ai/http-ai-gateway';
+import type { CredentialStorePort } from '../../src/core/ports/credential-store-port';
+import type { PreferencesRepositoryPort } from '../../src/core/ports/persistence-port';
+
+function createMemoryPrefs(): PreferencesRepositoryPort {
+  const store = new Map<string, string>();
+  return {
+    get: (key) => store.get(key) ?? null,
+    set: (key, value) => {
+      store.set(key, value);
+    },
+  };
+}
+
+function createMemoryCredentials(
+  secrets: Record<string, string>,
+): CredentialStorePort {
+  const map = new Map(Object.entries(secrets));
+  return {
+    getStatus: () => ({
+      available: true,
+      backend: 'dpapi',
+      keysCount: map.size,
+    }),
+    listReferences: () => [],
+    setSecret: () => {
+      throw new Error('not used');
+    },
+    deleteSecret: () => false,
+    readSecretInternal: (key) => map.get(key) ?? null,
+  };
+}
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+describe('HttpAiGateway', () => {
+  it('calls Google Gemini v1/interactions with store:false and parses model_output steps', async () => {
+    const fetchFn = vi.fn().mockResolvedValue(
+      jsonResponse({
+        steps: [
+          { type: 'thought', content: [{ type: 'text', text: 'thinking' }] },
+          {
+            type: 'model_output',
+            content: [
+              {
+                type: 'text',
+                text: JSON.stringify({
+                  questions: [
+                    { id: 'q1', prompt: 'Qual runtime?' },
+                    { id: 'q2', prompt: 'Qual escopo?' },
+                    { id: 'q3', prompt: 'Qual validação?' },
+                  ],
+                }),
+              },
+            ],
+          },
+        ],
+      }),
+    );
+
+    const gateway = new HttpAiGateway({
+      preferences: createMemoryPrefs(),
+      credentialStore: createMemoryCredentials({
+        'gemini-key': 'secret-gem-1',
+      }),
+      fetchFn,
+    });
+    gateway.setConfig({
+      providerId: 'google-gemini',
+      model: 'gemini-4-hydrogen',
+      credentialKey: 'gemini-key',
+    });
+
+    const result = await gateway.generateSkillQuestions({
+      requestId: 'req-gem-1',
+      description: 'Criar skill de revisão SQL.',
+      scope: 'global',
+    });
+
+    expect(result.questions).toHaveLength(3);
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchFn.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(
+      'https://generativelanguage.googleapis.com/v1/interactions',
+    );
+    expect(init.redirect).toBe('error');
+    expect((init.headers as Record<string, string>)['x-goog-api-key']).toBe(
+      'secret-gem-1',
+    );
+    const parsedBody = JSON.parse(String(init.body)) as Record<string, unknown>;
+    expect(parsedBody.store).toBe(false);
+    expect(parsedBody.model).toBe('gemini-4-hydrogen');
+  });
+
+  it('calls OpenAI and Anthropic endpoints and parses their outputs', async () => {
+    const fetchFn = vi
+      .fn()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  title: 'API Lint',
+                  slug: 'api-lint',
+                  category: 'Backend',
+                  summary: 'Valida contratos REST.',
+                  markdown: '# API Lint\n',
+                }),
+              },
+            },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify({
+                summary: 'Atualizou seção.',
+                updatedMarkdown: '# Atualizado\n',
+              }),
+            },
+          ],
+        }),
+      );
+
+    const gateway = new HttpAiGateway({
+      preferences: createMemoryPrefs(),
+      credentialStore: createMemoryCredentials({
+        'openai-key': 'sk-test-openai',
+        'anthropic-key': 'sk-ant-test',
+      }),
+      fetchFn,
+    });
+
+    gateway.setConfig({
+      providerId: 'openai',
+      model: 'gpt-5.2',
+      credentialKey: 'openai-key',
+    });
+    const draft = await gateway.generateSkillMarkdown({
+      requestId: 'req-oai-1',
+      description: 'Lint de API',
+      scope: 'global',
+      answers: [{ questionId: 'q1', prompt: 'Formato?', answer: 'OpenAPI' }],
+    });
+    expect(draft.slug).toBe('api-lint');
+    expect(fetchFn.mock.calls[0]?.[0]).toBe(
+      'https://api.openai.com/v1/chat/completions',
+    );
+
+    gateway.setConfig({
+      providerId: 'anthropic',
+      model: 'claude-sonnet-4-5',
+      credentialKey: 'anthropic-key',
+    });
+    const edit = await gateway.editMarkdown({
+      requestId: 'req-ant-1',
+      targetKind: 'memory',
+      documentPath: 'CURRENT_STATE.md',
+      currentMarkdown: '# Antigo\n',
+      instruction: 'Atualize o título.',
+    });
+    expect(edit.updatedMarkdown).toBe('# Atualizado\n');
+    expect(fetchFn.mock.calls[1]?.[0]).toBe(
+      'https://api.anthropic.com/v1/messages',
+    );
+  });
+
+  it('lists remote models, caches them, and filters legacy Gemini models', async () => {
+    const prefs = createMemoryPrefs();
+    const fetchFn = vi.fn().mockResolvedValue(
+      jsonResponse({
+        models: [
+          { name: 'models/gemini-1.5-pro' },
+          { name: 'models/gemini-2.5-flash' },
+          { name: 'models/gemini-4-argon' },
+          { name: 'models/gemini-4-hydrogen' },
+          { name: 'models/gemini-4-neon' },
+        ],
+      }),
+    );
+
+    const gateway = new HttpAiGateway({
+      preferences: prefs,
+      credentialStore: createMemoryCredentials({ 'gemini-key': 'gem-secret' }),
+      fetchFn,
+    });
+
+    const cached = await gateway.listRemoteModels({
+      requestId: 'req-models-1',
+      providerId: 'google-gemini',
+      credentialKey: 'gemini-key',
+    });
+    expect(cached.models).toEqual(['gemini-4-hydrogen', 'gemini-4-neon']);
+    expect(
+      gateway.getConfigSnapshot().discoveredModels['google-gemini']?.models,
+    ).toEqual(['gemini-4-hydrogen', 'gemini-4-neon']);
+  });
+
+  it('fails with AI_CREDENTIAL_MISSING when credential is absent', async () => {
+    const gateway = new HttpAiGateway({
+      preferences: createMemoryPrefs(),
+      credentialStore: createMemoryCredentials({}),
+    });
+    await expect(
+      gateway.generateSkillQuestions({
+        requestId: 'req-no-cred',
+        description: 'Teste',
+        scope: 'global',
+      }),
+    ).rejects.toMatchObject({ code: 'AI_CREDENTIAL_MISSING' });
+  });
+
+  it('redacts apiKey from HTTP error messages', async () => {
+    const secret = 'super-secret-api-key-999';
+    const fetchFn = vi
+      .fn()
+      .mockResolvedValue(
+        new Response(`Invalid key: ${secret}`, { status: 401 }),
+      );
+    const gateway = new HttpAiGateway({
+      preferences: createMemoryPrefs(),
+      credentialStore: createMemoryCredentials({ 'gemini-key': secret }),
+      fetchFn,
+    });
+    gateway.setConfig({
+      providerId: 'google-gemini',
+      model: 'gemini-4-hydrogen',
+      credentialKey: 'gemini-key',
+    });
+
+    await expect(
+      gateway.generateSkillQuestions({
+        requestId: 'req-err-1',
+        description: 'Teste',
+        scope: 'global',
+      }),
+    ).rejects.toSatisfy((err: unknown) => {
+      expect(err).toBeInstanceOf(HttpAiGatewayError);
+      const msg = (err as Error).message;
+      expect(msg).not.toContain(secret);
+      expect(msg).toContain('[REDACTED]');
+      return true;
+    });
+  });
+
+  it('rejects responses larger than 1 MB', async () => {
+    const oversized = new Uint8Array(1024 * 1024 + 16).fill(65);
+    const fetchFn = vi
+      .fn()
+      .mockResolvedValue(new Response(oversized, { status: 200 }));
+    const gateway = new HttpAiGateway({
+      preferences: createMemoryPrefs(),
+      credentialStore: createMemoryCredentials({ 'gemini-key': 'gem-secret' }),
+      fetchFn,
+    });
+    gateway.setConfig({
+      providerId: 'google-gemini',
+      model: 'gemini-4-hydrogen',
+      credentialKey: 'gemini-key',
+    });
+
+    await expect(
+      gateway.generateSkillQuestions({
+        requestId: 'req-big-1',
+        description: 'Teste',
+        scope: 'global',
+      }),
+    ).rejects.toMatchObject({ code: 'AI_RESPONSE_TOO_LARGE' });
+  });
+
+  it('cancels an in-flight request with AI_CANCELED', async () => {
+    const fetchFn = vi.fn(
+      (_url: string, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+          });
+        }),
+    );
+    const gateway = new HttpAiGateway({
+      preferences: createMemoryPrefs(),
+      credentialStore: createMemoryCredentials({ 'gemini-key': 'gem-secret' }),
+      fetchFn,
+    });
+    gateway.setConfig({
+      providerId: 'google-gemini',
+      model: 'gemini-4-hydrogen',
+      credentialKey: 'gemini-key',
+    });
+
+    const promise = gateway.generateSkillQuestions({
+      requestId: 'req-cancel-1',
+      description: 'Teste',
+      scope: 'global',
+    });
+    expect(gateway.cancelRequest('req-cancel-1')).toBe(true);
+    await expect(promise).rejects.toMatchObject({ code: 'AI_CANCELED' });
+    expect(gateway.cancelRequest('req-cancel-1')).toBe(false);
+  });
+});

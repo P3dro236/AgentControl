@@ -39,6 +39,13 @@ export const IPC_CHANNELS = {
   CREDENTIALS_LIST: 'credentials:list',
   CREDENTIALS_SET: 'credentials:set',
   CREDENTIALS_DELETE: 'credentials:delete',
+  AI_GET_CONFIG: 'ai:get-config',
+  AI_SET_CONFIG: 'ai:set-config',
+  AI_LIST_MODELS: 'ai:list-models',
+  AI_GENERATE_SKILL_QUESTIONS: 'ai:generate-skill-questions',
+  AI_GENERATE_SKILL_MARKDOWN: 'ai:generate-skill-markdown',
+  AI_EDIT_MARKDOWN: 'ai:edit-markdown',
+  AI_CANCEL: 'ai:cancel',
 } as const;
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS];

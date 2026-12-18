@@ -2,6 +2,18 @@ import { realpathSync, statSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 import { type BrowserWindow, dialog, ipcMain } from 'electron';
 import {
+  type AiMarkdownEditTarget,
+  type AiQuestionAnswer,
+  isAiProviderId,
+  isValidAiRequestId,
+  MAX_ADAPTIVE_QUESTIONS,
+  MAX_AI_ANSWER_CHARS,
+  MAX_AI_DESCRIPTION_CHARS,
+  MAX_AI_DOCUMENT_BYTES,
+  MAX_AI_INSTRUCTION_CHARS,
+  normalizeOrRejectModelId,
+} from '../core/domain/ai';
+import {
   type ConsistencyReport,
   MEMORY_SCOPES,
   type MemoryDocument,
@@ -44,6 +56,7 @@ import {
   type EventFidelity,
 } from '../core/events/canonical-event';
 import type { HarnessAdapterPort } from '../core/ports/adapter-port';
+import type { AiGatewayPort } from '../core/ports/ai-gateway-port';
 import type { CredentialStorePort } from '../core/ports/credential-store-port';
 import type { PreferencesRepositoryPort } from '../core/ports/persistence-port';
 import type { GetSessionGraphUseCase } from '../core/use-cases/get-session-graph';
@@ -253,6 +266,7 @@ export interface IpcHandlersDependencies {
   readonly skillsStore?: SkillsStorePort;
   readonly skillsTerminal?: SkillsTerminalPort;
   readonly credentialStore?: CredentialStorePort;
+  readonly aiGateway?: AiGatewayPort;
   readonly listSessions?: ListSessionsUseCase;
   readonly queryEvents?: QueryEventsUseCase;
   readonly getSessionGraph?: GetSessionGraphUseCase;
@@ -1949,6 +1963,370 @@ export function registerIpcHandlers(
         return {
           ok: true,
           data: { removed: credentialStore.deleteSecret(payload.key.trim()) },
+        };
+      },
+    );
+  }
+
+  if (deps.aiGateway) {
+    const aiGateway = deps.aiGateway;
+    const safeAiLogger = (channel: string, error: unknown): void => {
+      const code = readErrorCode(error) ?? 'UNKNOWN';
+      logError(channel, new Error(`AI gateway operation failed (${code})`));
+    };
+
+    const mapAiError = (error: unknown): IpcResult<never> => {
+      const code = readErrorCode(error) ?? 'AI_GATEWAY_ERROR';
+      const safeCodes = new Set([
+        'INVALID_PROVIDER',
+        'INVALID_MODEL_ID',
+        'DEPRECATED_MODEL',
+        'INVALID_CREDENTIAL_KEY',
+        'AI_CREDENTIAL_MISSING',
+        'INVALID_REQUEST_ID',
+        'DUPLICATE_REQUEST_ID',
+        'AI_PROVIDER_HTTP_ERROR',
+        'AI_RESPONSE_TOO_LARGE',
+        'AI_INVALID_RESPONSE',
+        'AI_CANCELED',
+        'AI_TIMEOUT',
+        'AI_NETWORK_ERROR',
+        'INVALID_AI_JSON',
+        'INVALID_QUESTIONNAIRE',
+        'INVALID_QUESTION_COUNT',
+        'INVALID_SKILL_MARKDOWN',
+        'SKILL_TOO_LARGE',
+        'INVALID_EDIT_MARKDOWN',
+        'DOCUMENT_TOO_LARGE',
+      ]);
+      if (safeCodes.has(code)) {
+        const message =
+          error instanceof Error && error.message.trim().length > 0
+            ? error.message
+            : 'Falha na operação de IA.';
+        return errorResult(code, message);
+      }
+      throw error;
+    };
+
+    const parseOptionalProjectName = (
+      value: unknown,
+    ): string | null | undefined | symbol => {
+      if (value === undefined || value === null) {
+        return value;
+      }
+      if (typeof value === 'string' && value.length <= 200) {
+        return value.trim() || null;
+      }
+      return Symbol.for('invalid');
+    };
+
+    registerAuthorizedHandler(
+      IPC_CHANNELS.AI_GET_CONFIG,
+      options,
+      safeAiLogger,
+      'AI_GET_CONFIG_ERROR',
+      'Falha ao ler configuração de IA.',
+      (args) => {
+        if (args.length > 0) {
+          return invalidArgsResult('Este canal não aceita argumentos.');
+        }
+        return { ok: true, data: aiGateway.getConfigSnapshot() };
+      },
+    );
+
+    registerAuthorizedHandler(
+      IPC_CHANNELS.AI_SET_CONFIG,
+      options,
+      safeAiLogger,
+      'AI_SET_CONFIG_ERROR',
+      'Falha ao salvar configuração de IA.',
+      (args) => {
+        const payload = args[0];
+        if (
+          args.length !== 1 ||
+          !isPlainObject(payload) ||
+          !isAiProviderId(payload.providerId) ||
+          typeof payload.model !== 'string' ||
+          (payload.credentialKey !== null &&
+            typeof payload.credentialKey !== 'string')
+        ) {
+          return invalidArgsResult(
+            'Informe provedor, modelo e referência de credencial válidos.',
+          );
+        }
+        const modelCheck = normalizeOrRejectModelId(
+          payload.providerId,
+          payload.model,
+        );
+        if (!modelCheck.ok) {
+          return errorResult(modelCheck.code, modelCheck.message);
+        }
+        if (
+          typeof payload.credentialKey === 'string' &&
+          payload.credentialKey.trim().length > 0 &&
+          !isValidCredentialKey(payload.credentialKey.trim())
+        ) {
+          return invalidArgsResult('Identificador de credencial inválido.');
+        }
+        try {
+          return {
+            ok: true,
+            data: aiGateway.setConfig({
+              providerId: payload.providerId,
+              model: modelCheck.model,
+              credentialKey:
+                payload.credentialKey && payload.credentialKey.trim().length > 0
+                  ? payload.credentialKey.trim()
+                  : null,
+            }),
+          };
+        } catch (error) {
+          return mapAiError(error);
+        }
+      },
+    );
+
+    registerAuthorizedHandler(
+      IPC_CHANNELS.AI_LIST_MODELS,
+      options,
+      safeAiLogger,
+      'AI_LIST_MODELS_ERROR',
+      'Falha ao consultar modelos remotos do provedor.',
+      async (args) => {
+        const payload = args[0];
+        if (
+          args.length !== 1 ||
+          !isPlainObject(payload) ||
+          !isValidAiRequestId(payload.requestId) ||
+          !isAiProviderId(payload.providerId) ||
+          typeof payload.credentialKey !== 'string' ||
+          !isValidCredentialKey(payload.credentialKey.trim())
+        ) {
+          return invalidArgsResult(
+            'Informe requestId, provedor e credencial válidos.',
+          );
+        }
+        if (payload.confirmed !== true) {
+          return errorResult(
+            'CONFIRMATION_REQUIRED',
+            'Confirmação explícita obrigatória antes de consultar a API do provedor.',
+          );
+        }
+        try {
+          return {
+            ok: true,
+            data: await aiGateway.listRemoteModels({
+              requestId: payload.requestId,
+              providerId: payload.providerId,
+              credentialKey: payload.credentialKey.trim(),
+            }),
+          };
+        } catch (error) {
+          return mapAiError(error);
+        }
+      },
+    );
+
+    registerAuthorizedHandler(
+      IPC_CHANNELS.AI_GENERATE_SKILL_QUESTIONS,
+      options,
+      safeAiLogger,
+      'AI_GENERATE_SKILL_QUESTIONS_ERROR',
+      'Falha ao gerar questionário adaptativo.',
+      async (args) => {
+        const payload = args[0];
+        if (
+          args.length !== 1 ||
+          !isPlainObject(payload) ||
+          !isValidAiRequestId(payload.requestId) ||
+          !isBoundedNonEmptyString(
+            payload.description,
+            MAX_AI_DESCRIPTION_CHARS,
+          ) ||
+          typeof payload.scope !== 'string' ||
+          !SKILL_SCOPE_SET.has(payload.scope)
+        ) {
+          return invalidArgsResult(
+            'Informe requestId, descrição (até 8000 caracteres) e escopo válidos.',
+          );
+        }
+        const projectName = parseOptionalProjectName(payload.projectName);
+        if (typeof projectName === 'symbol') {
+          return invalidArgsResult('Nome de projeto inválido.');
+        }
+        if (payload.confirmed !== true) {
+          return errorResult(
+            'CONFIRMATION_REQUIRED',
+            'Confirmação explícita obrigatória após revisão do escopo enviado.',
+          );
+        }
+        try {
+          return {
+            ok: true,
+            data: await aiGateway.generateSkillQuestions({
+              requestId: payload.requestId,
+              description: payload.description.trim(),
+              scope: payload.scope as SkillScope,
+              projectName,
+            }),
+          };
+        } catch (error) {
+          return mapAiError(error);
+        }
+      },
+    );
+
+    registerAuthorizedHandler(
+      IPC_CHANNELS.AI_GENERATE_SKILL_MARKDOWN,
+      options,
+      safeAiLogger,
+      'AI_GENERATE_SKILL_MARKDOWN_ERROR',
+      'Falha ao gerar Markdown da skill.',
+      async (args) => {
+        const payload = args[0];
+        if (
+          args.length !== 1 ||
+          !isPlainObject(payload) ||
+          !isValidAiRequestId(payload.requestId) ||
+          !isBoundedNonEmptyString(
+            payload.description,
+            MAX_AI_DESCRIPTION_CHARS,
+          ) ||
+          typeof payload.scope !== 'string' ||
+          !SKILL_SCOPE_SET.has(payload.scope) ||
+          !Array.isArray(payload.answers) ||
+          payload.answers.length > MAX_ADAPTIVE_QUESTIONS
+        ) {
+          return invalidArgsResult(
+            'Informe requestId, descrição, escopo e respostas válidas.',
+          );
+        }
+        const answers: AiQuestionAnswer[] = [];
+        for (const item of payload.answers) {
+          if (
+            !isPlainObject(item) ||
+            !isBoundedNonEmptyString(item.questionId, 64) ||
+            !isBoundedNonEmptyString(item.prompt, 1_000) ||
+            typeof item.answer !== 'string' ||
+            item.answer.length > MAX_AI_ANSWER_CHARS
+          ) {
+            return invalidArgsResult(
+              'Formato inválido nas respostas do questionário.',
+            );
+          }
+          answers.push({
+            questionId: item.questionId.trim(),
+            prompt: item.prompt.trim(),
+            answer: item.answer.trim(),
+          });
+        }
+        const projectName = parseOptionalProjectName(payload.projectName);
+        if (typeof projectName === 'symbol') {
+          return invalidArgsResult('Nome de projeto inválido.');
+        }
+        if (payload.confirmed !== true) {
+          return errorResult(
+            'CONFIRMATION_REQUIRED',
+            'Confirmação explícita obrigatória após revisão do escopo enviado.',
+          );
+        }
+        try {
+          return {
+            ok: true,
+            data: await aiGateway.generateSkillMarkdown({
+              requestId: payload.requestId,
+              description: payload.description.trim(),
+              scope: payload.scope as SkillScope,
+              answers,
+              projectName,
+            }),
+          };
+        } catch (error) {
+          return mapAiError(error);
+        }
+      },
+    );
+
+    registerAuthorizedHandler(
+      IPC_CHANNELS.AI_EDIT_MARKDOWN,
+      options,
+      safeAiLogger,
+      'AI_EDIT_MARKDOWN_ERROR',
+      'Falha ao propor edição assistida de Markdown.',
+      async (args) => {
+        const payload = args[0];
+        if (
+          args.length !== 1 ||
+          !isPlainObject(payload) ||
+          !isValidAiRequestId(payload.requestId) ||
+          (payload.targetKind !== 'skill' && payload.targetKind !== 'memory') ||
+          !isBoundedNonEmptyString(payload.documentPath, 512) ||
+          typeof payload.currentMarkdown !== 'string' ||
+          !isBoundedNonEmptyString(
+            payload.instruction,
+            MAX_AI_INSTRUCTION_CHARS,
+          )
+        ) {
+          return invalidArgsResult(
+            'Informe requestId, tipo, caminho, conteúdo atual e instrução válidos.',
+          );
+        }
+        if (
+          Buffer.byteLength(payload.currentMarkdown, 'utf8') >
+          MAX_AI_DOCUMENT_BYTES
+        ) {
+          return errorResult(
+            'FILE_TOO_LARGE',
+            'O documento excede o limite de 512 KB para envio à IA.',
+          );
+        }
+        const projectName = parseOptionalProjectName(payload.projectName);
+        if (typeof projectName === 'symbol') {
+          return invalidArgsResult('Nome de projeto inválido.');
+        }
+        if (payload.confirmed !== true) {
+          return errorResult(
+            'CONFIRMATION_REQUIRED',
+            'Confirmação explícita obrigatória após revisão do escopo enviado.',
+          );
+        }
+        try {
+          return {
+            ok: true,
+            data: await aiGateway.editMarkdown({
+              requestId: payload.requestId,
+              targetKind: payload.targetKind as AiMarkdownEditTarget,
+              documentPath: payload.documentPath.trim(),
+              currentMarkdown: payload.currentMarkdown,
+              instruction: payload.instruction.trim(),
+              projectName,
+            }),
+          };
+        } catch (error) {
+          return mapAiError(error);
+        }
+      },
+    );
+
+    registerAuthorizedHandler(
+      IPC_CHANNELS.AI_CANCEL,
+      options,
+      safeAiLogger,
+      'AI_CANCEL_ERROR',
+      'Falha ao cancelar requisição de IA.',
+      (args) => {
+        const payload = args[0];
+        if (
+          args.length !== 1 ||
+          !isPlainObject(payload) ||
+          !isValidAiRequestId(payload.requestId)
+        ) {
+          return invalidArgsResult('Informe requestId válido.');
+        }
+        return {
+          ok: true,
+          data: { canceled: aiGateway.cancelRequest(payload.requestId) },
         };
       },
     );

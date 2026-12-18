@@ -451,6 +451,13 @@ export class SkillsTerminalRunner {
       this.#snapshot.status === 'running' &&
       this.#snapshot.sessionId === sessionId
     ) {
+      if (this.#stopSessionId === sessionId) {
+        return this.#snapshot;
+      }
+      if (this.#killTimer) {
+        clearTimeout(this.#killTimer);
+        this.#killTimer = null;
+      }
       this.#stopSessionId = sessionId;
       this.#stopReason = 'user';
       this.#killTimer = terminateProcessTree(this.#activeChild);

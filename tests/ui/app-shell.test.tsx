@@ -2,6 +2,10 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/app/App';
+import {
+  BUILTIN_AI_PROVIDERS,
+  createDefaultAiConfig,
+} from '../../src/core/domain/ai';
 import type {
   AgentControlBridge,
   IpcResult,
@@ -342,6 +346,89 @@ function createBridge(
     deleteCredential: vi
       .fn()
       .mockResolvedValue({ ok: true, data: { removed: true } }),
+    getAiConfig: vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        config: createDefaultAiConfig(),
+        providers: BUILTIN_AI_PROVIDERS,
+        discoveredModels: {},
+      },
+    }),
+    setAiConfig: vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        providerId: 'google-gemini',
+        model: 'gemini-4-hydrogen',
+        credentialKey: 'gemini-key',
+        updatedAt: '2026-12-18T00:00:00.000Z',
+      },
+    }),
+    listAiModels: vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        providerId: 'google-gemini',
+        models: ['gemini-4-hydrogen', 'gemini-4-neon'],
+        fetchedAt: '2026-12-18T00:00:00.000Z',
+      },
+    }),
+    generateSkillQuestions: vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        requestId: 'req-q-1',
+        providerId: 'google-gemini',
+        model: 'gemini-4-hydrogen',
+        questions: [
+          {
+            id: 'q1',
+            prompt: 'Qual objetivo principal?',
+            kind: 'text',
+            required: true,
+          },
+          {
+            id: 'q2',
+            prompt: 'Qual ambiente?',
+            kind: 'choice',
+            options: ['Node.js', 'Electron'],
+            required: true,
+          },
+          {
+            id: 'q3',
+            prompt: 'Alguma restrição?',
+            kind: 'text',
+            required: false,
+          },
+        ],
+      },
+    }),
+    generateSkillMarkdown: vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        requestId: 'req-g-1',
+        providerId: 'google-gemini',
+        model: 'gemini-4-hydrogen',
+        title: 'Revisão SQL',
+        slug: 'revisao-sql',
+        categoryLabel: 'Backend',
+        categoryFolder: 'backend',
+        isCustomCategory: false,
+        summary: 'Checklist de revisão SQL.',
+        markdown:
+          '---\nname: Revisão SQL\ndescription: Checklist de revisão SQL.\n---\n\n# Revisão SQL\n\nVerifique índices.\n',
+      },
+    }),
+    editMarkdownWithAi: vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        requestId: 'req-e-1',
+        providerId: 'google-gemini',
+        model: 'gemini-4-hydrogen',
+        summary: 'Adicionou nota de verificação.',
+        updatedMarkdown: '# README\n\nVerificado pela IA.\n',
+      },
+    }),
+    cancelAiRequest: vi
+      .fn()
+      .mockResolvedValue({ ok: true, data: { canceled: true } }),
     ...overrides,
   };
 }

@@ -91,6 +91,7 @@ function startApplication(): void {
       skillsStore: activeRuntime.skillsStore,
       skillsTerminal: activeRuntime.skillsTerminal,
       credentialStore: activeRuntime.credentialStore,
+      aiGateway: activeRuntime.aiGateway,
       listSessions: activeRuntime.listSessions,
       queryEvents: activeRuntime.queryEvents,
       getSessionGraph: activeRuntime.getSessionGraph,
