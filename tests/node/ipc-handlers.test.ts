@@ -688,4 +688,158 @@ describe('IPC handlers (seguranca e validacao)', () => {
       }),
     ).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENTS' } });
   });
+
+  it('registra e valida os canais IPC da Fase 5 (skills, terminal e credentials) sem vazar segredos', () => {
+    const project = {
+      id: 'p1',
+      name: 'Demo',
+      rootPath: '/repos/demo',
+      memoryLocation: 'project' as const,
+      createdAt: '2026-12-18T00:00:00.000Z',
+      updatedAt: '2026-12-18T00:00:00.000Z',
+    };
+    const loggedErrors: string[] = [];
+    const skillsStore = {
+      listSkills: vi.fn().mockReturnValue({
+        scope: 'project',
+        rootPath: '/repos/demo/.agents/skills',
+        skills: [],
+        conflicts: [],
+      }),
+      readSkill: vi.fn(),
+      createSkill: vi.fn(),
+      writeSkill: vi.fn(),
+      duplicateSkill: vi.fn(),
+      deleteSkill: vi.fn(),
+      transferSkill: vi.fn(),
+      importSkillFromPath: vi.fn(),
+      exportSkillToPath: vi.fn(),
+      resolveTerminalCwd: vi.fn().mockReturnValue('/repos/demo'),
+    };
+    const skillsTerminal = {
+      getState: vi.fn().mockReturnValue({
+        sessionId: null,
+        status: 'idle',
+        command: '',
+        cwd: '',
+        chunks: [],
+        truncated: false,
+      }),
+      run: vi.fn().mockReturnValue({
+        sessionId: 'term-1',
+        status: 'running',
+        command: 'npx skills add org/repo',
+        cwd: '/repos/demo',
+        chunks: [],
+        truncated: false,
+      }),
+      writeStdin: vi.fn(),
+      cancel: vi.fn().mockReturnValue({
+        sessionId: 'term-1',
+        status: 'canceled',
+        command: '',
+        cwd: '',
+        chunks: [],
+        truncated: false,
+      }),
+    };
+    const secretVal = 'sk-never-log-this-secret';
+    const credentialStore = {
+      getStatus: vi
+        .fn()
+        .mockReturnValue({ available: true, backend: 'dpapi', keysCount: 0 }),
+      listReferences: vi.fn().mockReturnValue([]),
+      setSecret: vi.fn().mockImplementation(() => {
+        throw new Error(`boom ${secretVal}`);
+      }),
+      deleteSecret: vi.fn().mockReturnValue(true),
+      readSecretInternal: vi.fn().mockReturnValue(null),
+    };
+
+    registerIpcHandlers(
+      {
+        getSystemHealth: createUseCase(),
+        findProjectById: (id) => (id === 'p1' ? project : null),
+        skillsStore,
+        skillsTerminal,
+        credentialStore,
+      },
+      {
+        allowedFileUrl: ALLOWED_FILE_URL,
+        platform: 'win32',
+        onError: (_ch, err) => {
+          loggedErrors.push(err instanceof Error ? err.message : String(err));
+        },
+      },
+    );
+
+    const byChannel = new Map(
+      handleMock.mock.calls.map((c) => [
+        c[0] as string,
+        c[1] as (
+          event: { senderFrame: { url: string; parent: unknown } | null },
+          ...args: unknown[]
+        ) => unknown,
+      ]),
+    );
+    const frame = { senderFrame: { url: ALLOWED_FILE_URL, parent: null } };
+
+    for (const ch of [
+      IPC_CHANNELS.SKILLS_LIST,
+      IPC_CHANNELS.SKILLS_DELETE,
+      IPC_CHANNELS.SKILLS_TERMINAL_RUN,
+      IPC_CHANNELS.CREDENTIALS_SET,
+      IPC_CHANNELS.CREDENTIALS_LIST,
+    ]) {
+      expect(byChannel.get(ch)?.({ senderFrame: null })).toMatchObject({
+        ok: false,
+        error: { code: 'UNAUTHORIZED_SENDER' },
+      });
+    }
+
+    expect(
+      byChannel.get(IPC_CHANNELS.SKILLS_DELETE)?.(frame, {
+        scope: 'project',
+        projectId: 'p1',
+        relativePath: 'frontend/a/SKILL.md',
+        confirmed: false,
+      }),
+    ).toMatchObject({ ok: false, error: { code: 'CONFIRMATION_REQUIRED' } });
+
+    expect(
+      byChannel.get(IPC_CHANNELS.SKILLS_TERMINAL_RUN)?.(frame, {
+        scope: 'project',
+        projectId: 'p1',
+        command: 'npx skills add org/repo',
+        confirmed: false,
+      }),
+    ).toMatchObject({ ok: false, error: { code: 'CONFIRMATION_REQUIRED' } });
+
+    expect(
+      byChannel.get(IPC_CHANNELS.SKILLS_TERMINAL_RUN)?.(frame, {
+        scope: 'project',
+        projectId: 'p1',
+        command: 'npx skills add org/repo',
+        confirmed: true,
+      }),
+    ).toMatchObject({ ok: true, data: { sessionId: 'term-1' } });
+
+    const credErr = byChannel.get(IPC_CHANNELS.CREDENTIALS_SET)?.(frame, {
+      key: 'openai-key',
+      label: 'OpenAI',
+      secret: secretVal,
+    });
+    expect(credErr).toMatchObject({
+      ok: false,
+      error: { code: 'CREDENTIALS_SET_ERROR' },
+    });
+    expect(JSON.stringify(credErr)).not.toContain(secretVal);
+    expect(loggedErrors.join('\n')).not.toContain(secretVal);
+
+    expect(
+      byChannel.get(IPC_CHANNELS.CREDENTIALS_DELETE)?.(frame, {
+        key: 'openai-key',
+      }),
+    ).toMatchObject({ ok: true, data: { removed: true } });
+  });
 });

@@ -17,6 +17,13 @@ export {
   validateMarkdownRelativePath,
 } from './markdown-memory-store';
 export {
+  MAX_SKILL_MARKDOWN_BYTES,
+  MarkdownSkillsStore,
+  SkillConflictError,
+  SkillStoreError,
+  validateSkillRelativePath,
+} from './markdown-skills-store';
+export {
   type InspectProjectFileDiffOptions,
   type InspectProjectFileTreeOptions,
   inspectProjectFileDiff,

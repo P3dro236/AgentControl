@@ -1,0 +1,329 @@
+import {
+  closeSync,
+  constants as fsConstants,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import {
+  type CredentialReference,
+  type CredentialStoreStatus,
+  isValidCredentialKey,
+  MAX_CREDENTIAL_LABEL_LENGTH,
+  MAX_CREDENTIAL_SECRET_BYTES,
+} from '../../core/domain/credentials';
+import type {
+  CredentialStorePort,
+  SetCredentialInput,
+} from '../../core/ports/credential-store-port';
+import type { PreferencesRepositoryPort } from '../../core/ports/persistence-port';
+
+const REFERENCES_PREF_KEY = 'credentials.references';
+const NOFOLLOW_FLAG = fsConstants.O_NOFOLLOW ?? 0;
+
+export interface SafeStorageBackend {
+  isEncryptionAvailable(): boolean;
+  getSelectedStorageBackend?(): string;
+  encryptString(plainText: string): Buffer;
+  decryptString(encrypted: Buffer): string;
+}
+
+export class CredentialStoreError extends Error {
+  readonly code: string;
+
+  constructor(code: string, message: string) {
+    super(message);
+    this.name = 'CredentialStoreError';
+    this.code = code;
+  }
+}
+
+function isNodeError(error: unknown): error is NodeJS.ErrnoException {
+  return error instanceof Error && 'code' in error;
+}
+
+function assertNoSymlinkIfExists(targetPath: string): void {
+  try {
+    const stats = lstatSync(targetPath);
+    if (stats.isSymbolicLink()) {
+      throw new CredentialStoreError(
+        'SYMLINK_BLOCKED',
+        'Links simbólicos não são permitidos no cofre de credenciais.',
+      );
+    }
+  } catch (error) {
+    if (isNodeError(error) && error.code === 'ENOENT') {
+      return;
+    }
+    throw error;
+  }
+}
+
+export class SafeStorageCredentialStore implements CredentialStorePort {
+  readonly #backend: SafeStorageBackend;
+  readonly #preferences: PreferencesRepositoryPort;
+  readonly #vaultPath: string;
+  readonly #now: () => Date;
+
+  constructor(params: {
+    readonly dataDir: string;
+    readonly backend: SafeStorageBackend;
+    readonly preferences: PreferencesRepositoryPort;
+    readonly now?: () => Date;
+  }) {
+    this.#backend = params.backend;
+    this.#preferences = params.preferences;
+    this.#vaultPath = join(
+      resolve(params.dataDir),
+      'credentials',
+      'credentials.vault.json',
+    );
+    this.#now = params.now ?? (() => new Date());
+  }
+
+  #inspectBackend(): {
+    readonly available: boolean;
+    readonly backend: string;
+    readonly reason?: string;
+  } {
+    let available = false;
+    let backendName = 'unavailable';
+    try {
+      available = this.#backend.isEncryptionAvailable();
+      backendName = this.#backend.getSelectedStorageBackend
+        ? this.#backend.getSelectedStorageBackend()
+        : available
+          ? process.platform === 'win32'
+            ? 'dpapi'
+            : 'os-keyring'
+          : 'unavailable';
+    } catch {
+      return {
+        available: false,
+        backend: 'unavailable',
+        reason: 'Falha ao consultar o cofre seguro do sistema operacional.',
+      };
+    }
+
+    if (!available) {
+      return {
+        available: false,
+        backend: backendName,
+        reason:
+          'Cofre de criptografia do sistema operacional indisponível. Nenhum segredo será salvo em texto puro.',
+      };
+    }
+    if (backendName === 'basic_text') {
+      return {
+        available: false,
+        backend: 'basic_text',
+        reason:
+          'Keyring nativo do Linux não detectado (backend basic_text recusado para evitar armazenamento fraco).',
+      };
+    }
+    return { available: true, backend: backendName };
+  }
+
+  #readReferences(): CredentialReference[] {
+    const raw = this.#preferences.get(REFERENCES_PREF_KEY);
+    if (!raw) {
+      return [];
+    }
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (!Array.isArray(parsed)) {
+        return [];
+      }
+      return parsed.filter(
+        (item): item is CredentialReference =>
+          typeof item === 'object' &&
+          item !== null &&
+          typeof (item as CredentialReference).key === 'string' &&
+          typeof (item as CredentialReference).label === 'string' &&
+          typeof (item as CredentialReference).updatedAt === 'string',
+      );
+    } catch {
+      return [];
+    }
+  }
+
+  #writeReferences(refs: readonly CredentialReference[]): void {
+    const sorted = [...refs].sort((a, b) => a.key.localeCompare(b.key));
+    this.#preferences.set(
+      REFERENCES_PREF_KEY,
+      JSON.stringify(sorted),
+      this.#now().toISOString(),
+    );
+  }
+
+  #readVault(): Record<string, string> {
+    assertNoSymlinkIfExists(dirname(this.#vaultPath));
+    assertNoSymlinkIfExists(this.#vaultPath);
+    try {
+      const raw = readFileSync(this.#vaultPath, 'utf8');
+      const parsed: unknown = JSON.parse(raw);
+      if (
+        typeof parsed !== 'object' ||
+        parsed === null ||
+        Array.isArray(parsed)
+      ) {
+        return {};
+      }
+      const out: Record<string, string> = {};
+      for (const [k, v] of Object.entries(parsed)) {
+        if (typeof v === 'string') {
+          out[k] = v;
+        }
+      }
+      return out;
+    } catch (error) {
+      if (isNodeError(error) && error.code === 'ENOENT') {
+        return {};
+      }
+      throw new CredentialStoreError(
+        'VAULT_CORRUPTED',
+        'Não foi possível ler o arquivo do cofre de credenciais.',
+      );
+    }
+  }
+
+  #writeVault(vault: Record<string, string>): void {
+    const dir = dirname(this.#vaultPath);
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    assertNoSymlinkIfExists(dir);
+    assertNoSymlinkIfExists(this.#vaultPath);
+
+    const tmpPath = `${this.#vaultPath}.tmp`;
+    assertNoSymlinkIfExists(tmpPath);
+    const fd = openSync(
+      tmpPath,
+      fsConstants.O_WRONLY |
+        fsConstants.O_CREAT |
+        fsConstants.O_TRUNC |
+        NOFOLLOW_FLAG,
+      0o600,
+    );
+    try {
+      writeFileSync(fd, JSON.stringify(vault, null, 2), 'utf8');
+    } catch (error) {
+      closeSync(fd);
+      try {
+        unlinkSync(tmpPath);
+      } catch {
+        // Ignora falha na limpeza do arquivo temporário.
+      }
+      throw error;
+    }
+    closeSync(fd);
+    renameSync(tmpPath, this.#vaultPath);
+  }
+
+  getStatus(): CredentialStoreStatus {
+    const info = this.#inspectBackend();
+    return {
+      available: info.available,
+      backend: info.backend,
+      keysCount: this.#readReferences().length,
+      ...(info.reason ? { reason: info.reason } : {}),
+    };
+  }
+
+  listReferences(): readonly CredentialReference[] {
+    return this.#readReferences();
+  }
+
+  setSecret(input: SetCredentialInput): CredentialReference {
+    const info = this.#inspectBackend();
+    if (!info.available) {
+      throw new CredentialStoreError(
+        'CREDENTIAL_STORE_UNAVAILABLE',
+        info.reason ?? 'Cofre de credenciais indisponível.',
+      );
+    }
+    const key = input.key.trim();
+    if (!isValidCredentialKey(key)) {
+      throw new CredentialStoreError(
+        'INVALID_CREDENTIAL_KEY',
+        'Identificador de credencial inválido (use 2 a 64 caracteres: letras, números, ".", "_" ou "-").',
+      );
+    }
+    const label = input.label.trim().slice(0, MAX_CREDENTIAL_LABEL_LENGTH);
+    if (label.length === 0) {
+      throw new CredentialStoreError(
+        'INVALID_CREDENTIAL_LABEL',
+        'Informe um rótulo descritivo para a credencial.',
+      );
+    }
+    if (
+      input.secret.trim().length === 0 ||
+      Buffer.byteLength(input.secret, 'utf8') > MAX_CREDENTIAL_SECRET_BYTES
+    ) {
+      throw new CredentialStoreError(
+        'INVALID_CREDENTIAL_SECRET',
+        'Informe um segredo válido (até 8 KB).',
+      );
+    }
+
+    const encrypted = this.#backend.encryptString(input.secret);
+    const vault = this.#readVault();
+    vault[key] = encrypted.toString('base64');
+    this.#writeVault(vault);
+
+    const updatedAt = this.#now().toISOString();
+    const reference: CredentialReference = { key, label, updatedAt };
+    const nextRefs = [
+      ...this.#readReferences().filter((r) => r.key !== key),
+      reference,
+    ];
+    this.#writeReferences(nextRefs);
+    return reference;
+  }
+
+  deleteSecret(key: string): boolean {
+    const trimmed = key.trim();
+    if (!isValidCredentialKey(trimmed)) {
+      return false;
+    }
+    const refs = this.#readReferences();
+    const existed = refs.some((r) => r.key === trimmed);
+    const vault = this.#readVault();
+    const existedInVault = Object.hasOwn(vault, trimmed);
+    if (!existed && !existedInVault) {
+      return false;
+    }
+    if (existedInVault) {
+      delete vault[trimmed];
+      this.#writeVault(vault);
+    }
+    if (existed) {
+      this.#writeReferences(refs.filter((r) => r.key !== trimmed));
+    }
+    return true;
+  }
+
+  readSecretInternal(key: string): string | null {
+    const info = this.#inspectBackend();
+    if (!info.available) {
+      return null;
+    }
+    const trimmed = key.trim();
+    if (!isValidCredentialKey(trimmed)) {
+      return null;
+    }
+    const vault = this.#readVault();
+    const encoded = vault[trimmed];
+    if (!encoded) {
+      return null;
+    }
+    try {
+      return this.#backend.decryptString(Buffer.from(encoded, 'base64'));
+    } catch {
+      return null;
+    }
+  }
+}

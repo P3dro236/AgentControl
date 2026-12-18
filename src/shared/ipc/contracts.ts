@@ -12,6 +12,10 @@ import type {
   MemoryStatusReport,
 } from '../../core/domain/context-memory';
 import type {
+  CredentialReference,
+  CredentialStoreStatus,
+} from '../../core/domain/credentials';
+import type {
   EventQueryFilter,
   PersistedEvent,
 } from '../../core/domain/event-query';
@@ -54,6 +58,16 @@ import type {
   SessionGraphState,
 } from '../../core/domain/session-graph';
 import type {
+  SkillConflict,
+  SkillConflictKind,
+  SkillDocument,
+  SkillScope,
+  SkillSummary,
+  SkillsLibraryReport,
+  SkillTransferMode,
+  SkillTransferResult,
+} from '../../core/domain/skills';
+import type {
   DatabaseHealth,
   SystemStatus,
 } from '../../core/domain/system-status';
@@ -69,6 +83,8 @@ export type {
   ConsistencyFinding,
   ConsistencyReport,
   ConsistencySeverity,
+  CredentialReference,
+  CredentialStoreStatus,
   DatabaseHealth,
   DetailProfile,
   DetailProfileSpec,
@@ -108,6 +124,14 @@ export type {
   SessionGraphModel,
   SessionGraphState,
   SessionRecord,
+  SkillConflict,
+  SkillConflictKind,
+  SkillDocument,
+  SkillScope,
+  SkillSummary,
+  SkillsLibraryReport,
+  SkillTransferMode,
+  SkillTransferResult,
   SystemStatus,
 };
 
@@ -200,6 +224,131 @@ export interface ValidateContextConsistencyPayload {
   readonly projectId: string;
 }
 
+export interface SkillsScopePayload {
+  readonly scope: SkillScope;
+  readonly projectId?: string;
+}
+
+export interface ReadSkillPayload {
+  readonly scope: SkillScope;
+  readonly projectId?: string;
+  readonly relativePath: string;
+}
+
+export interface CreateSkillPayload {
+  readonly scope: SkillScope;
+  readonly projectId?: string;
+  readonly name: string;
+  readonly category: string;
+  readonly description?: string;
+}
+
+export interface WriteSkillPayload {
+  readonly scope: SkillScope;
+  readonly projectId?: string;
+  readonly relativePath: string;
+  readonly content: string;
+}
+
+export interface DuplicateSkillPayload {
+  readonly scope: SkillScope;
+  readonly projectId?: string;
+  readonly relativePath: string;
+  readonly targetSlug: string;
+}
+
+export interface DeleteSkillPayload {
+  readonly scope: SkillScope;
+  readonly projectId?: string;
+  readonly relativePath: string;
+  readonly confirmed: boolean;
+}
+
+export interface TransferSkillPayload {
+  readonly sourceScope: SkillScope;
+  readonly targetScope: SkillScope;
+  readonly projectId: string;
+  readonly relativePath: string;
+  readonly mode: SkillTransferMode;
+  readonly targetCategory?: string;
+  readonly targetSlug?: string;
+}
+
+export interface ImportSkillPayload {
+  readonly scope: SkillScope;
+  readonly projectId?: string;
+  readonly category?: string;
+  readonly targetSlug?: string;
+}
+
+export type SkillImportResponse =
+  | { readonly canceled: true }
+  | { readonly canceled: false; readonly document: SkillDocument };
+
+export interface ExportSkillPayload {
+  readonly scope: SkillScope;
+  readonly projectId?: string;
+  readonly relativePath: string;
+}
+
+export type SkillExportResponse =
+  | { readonly canceled: true }
+  | { readonly canceled: false; readonly exportedPath: string };
+
+export type SkillsTerminalStatus =
+  'idle' | 'running' | 'completed' | 'failed' | 'canceled';
+
+export interface SkillsTerminalChunk {
+  readonly seq: number;
+  readonly stream: 'stdout' | 'stderr' | 'system';
+  readonly text: string;
+  readonly timestamp: string;
+}
+
+export interface SkillsTerminalSessionSnapshot {
+  readonly sessionId: string | null;
+  readonly status: SkillsTerminalStatus;
+  readonly scope?: SkillScope;
+  readonly projectId?: string;
+  readonly command: string;
+  readonly cwd: string;
+  readonly startedAt?: string;
+  readonly finishedAt?: string;
+  readonly exitCode?: number | null;
+  readonly chunks: readonly SkillsTerminalChunk[];
+  readonly truncated: boolean;
+}
+
+export interface SkillsTerminalStreamEvent {
+  readonly snapshot: SkillsTerminalSessionSnapshot;
+}
+
+export interface RunSkillsTerminalPayload {
+  readonly scope: SkillScope;
+  readonly projectId?: string;
+  readonly command: string;
+  readonly confirmed: boolean;
+}
+
+export interface WriteSkillsTerminalStdinPayload {
+  readonly sessionId: string;
+  readonly data: string;
+}
+
+export interface CancelSkillsTerminalPayload {
+  readonly sessionId: string;
+}
+
+export interface SetCredentialPayload {
+  readonly key: string;
+  readonly label: string;
+  readonly secret: string;
+}
+
+export interface DeleteCredentialPayload {
+  readonly key: string;
+}
+
 export interface IpcError {
   readonly code: string;
   readonly message: string;
@@ -268,4 +417,46 @@ export interface AgentControlBridge {
   validateContextConsistency(
     payload: ValidateContextConsistencyPayload,
   ): Promise<IpcResult<ConsistencyReport>>;
+  listSkills(
+    payload: SkillsScopePayload,
+  ): Promise<IpcResult<SkillsLibraryReport>>;
+  readSkill(payload: ReadSkillPayload): Promise<IpcResult<SkillDocument>>;
+  createSkill(payload: CreateSkillPayload): Promise<IpcResult<SkillDocument>>;
+  writeSkill(payload: WriteSkillPayload): Promise<IpcResult<SkillDocument>>;
+  duplicateSkill(
+    payload: DuplicateSkillPayload,
+  ): Promise<IpcResult<SkillDocument>>;
+  deleteSkill(
+    payload: DeleteSkillPayload,
+  ): Promise<IpcResult<{ readonly removed: true }>>;
+  transferSkill(
+    payload: TransferSkillPayload,
+  ): Promise<IpcResult<SkillTransferResult>>;
+  importSkill(
+    payload: ImportSkillPayload,
+  ): Promise<IpcResult<SkillImportResponse>>;
+  exportSkill(
+    payload: ExportSkillPayload,
+  ): Promise<IpcResult<SkillExportResponse>>;
+  runSkillsTerminal(
+    payload: RunSkillsTerminalPayload,
+  ): Promise<IpcResult<SkillsTerminalSessionSnapshot>>;
+  writeSkillsTerminalStdin(
+    payload: WriteSkillsTerminalStdinPayload,
+  ): Promise<IpcResult<{ readonly written: true }>>;
+  cancelSkillsTerminal(
+    payload: CancelSkillsTerminalPayload,
+  ): Promise<IpcResult<SkillsTerminalSessionSnapshot>>;
+  getSkillsTerminalState(): Promise<IpcResult<SkillsTerminalSessionSnapshot>>;
+  onSkillsTerminalEvent(
+    listener: (event: SkillsTerminalStreamEvent) => void,
+  ): () => void;
+  getCredentialsStatus(): Promise<IpcResult<CredentialStoreStatus>>;
+  listCredentials(): Promise<IpcResult<readonly CredentialReference[]>>;
+  setCredential(
+    payload: SetCredentialPayload,
+  ): Promise<IpcResult<CredentialReference>>;
+  deleteCredential(
+    payload: DeleteCredentialPayload,
+  ): Promise<IpcResult<{ readonly removed: boolean }>>;
 }

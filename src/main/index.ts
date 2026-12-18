@@ -3,6 +3,7 @@ import {
   inspectProjectFileDiff,
   inspectProjectFileTree,
 } from '../infrastructure/filesystem';
+import { IPC_CHANNELS } from '../shared/ipc/channels';
 import { bootstrapMainRuntime, type MainRuntimeContext } from './bootstrap';
 import { registerIpcHandlers } from './ipc-handlers';
 import {
@@ -66,7 +67,14 @@ function startApplication(): void {
     app.isPackaged,
   );
 
-  const activeRuntime = bootstrapMainRuntime({ enableWatchers: !isSmokeTest });
+  const activeRuntime = bootstrapMainRuntime({
+    enableWatchers: !isSmokeTest,
+    onSkillsTerminalEvent: (event) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send(IPC_CHANNELS.SKILLS_TERMINAL_EVENT, event);
+      }
+    },
+  });
   runtime = activeRuntime;
 
   registerIpcHandlers(
@@ -76,6 +84,9 @@ function startApplication(): void {
       registerProject: activeRuntime.registerProject,
       updateProjectMemoryLocation: activeRuntime.updateProjectMemoryLocation,
       memoryStore: activeRuntime.memoryStore,
+      skillsStore: activeRuntime.skillsStore,
+      skillsTerminal: activeRuntime.skillsTerminal,
+      credentialStore: activeRuntime.credentialStore,
       listSessions: activeRuntime.listSessions,
       queryEvents: activeRuntime.queryEvents,
       getSessionGraph: activeRuntime.getSessionGraph,

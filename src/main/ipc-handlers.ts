@@ -9,6 +9,11 @@ import {
   type MemoryStatusReport,
 } from '../core/domain/context-memory';
 import {
+  isValidCredentialKey,
+  MAX_CREDENTIAL_LABEL_LENGTH,
+  MAX_CREDENTIAL_SECRET_BYTES,
+} from '../core/domain/credentials';
+import {
   DETAIL_PROFILE_SPECS,
   DETAIL_PROFILES,
   type DetailProfile,
@@ -26,10 +31,19 @@ import {
   type GraphLayoutId,
 } from '../core/domain/session-graph';
 import {
+  SKILL_SCOPES,
+  type SkillDocument,
+  type SkillScope,
+  type SkillsLibraryReport,
+  type SkillTransferMode,
+  type SkillTransferResult,
+} from '../core/domain/skills';
+import {
   EVENT_FIDELITIES,
   type EventFidelity,
 } from '../core/events/canonical-event';
 import type { HarnessAdapterPort } from '../core/ports/adapter-port';
+import type { CredentialStorePort } from '../core/ports/credential-store-port';
 import type { PreferencesRepositoryPort } from '../core/ports/persistence-port';
 import type { GetSessionGraphUseCase } from '../core/use-cases/get-session-graph';
 import type { GetSystemHealthUseCase } from '../core/use-cases/get-system-health';
@@ -46,6 +60,9 @@ import { IPC_CHANNELS } from '../shared/ipc/channels';
 import type {
   IpcResult,
   PickDirectoryResponse,
+  SkillExportResponse,
+  SkillImportResponse,
+  SkillsTerminalSessionSnapshot,
   SystemStatus,
 } from '../shared/ipc/contracts';
 import type { WatcherCoordinator } from './watcher-coordinator';
@@ -55,6 +72,7 @@ const FIDELITY_SET = new Set<string>(EVENT_FIDELITIES);
 const DETAIL_PROFILE_SET = new Set<string>(DETAIL_PROFILES);
 const GRAPH_LAYOUT_SET = new Set<string>(GRAPH_LAYOUT_IDS);
 const MEMORY_SCOPE_SET = new Set<string>(MEMORY_SCOPES);
+const SKILL_SCOPE_SET = new Set<string>(SKILL_SCOPES);
 const GRAPH_LAYOUT_PREF_KEY = 'graph.layout';
 const MAX_STRING_LENGTH = 512;
 const MAX_MARKDOWN_IPC_BYTES = 512 * 1024;
@@ -156,12 +174,84 @@ export interface MemoryStorePort {
   validateProjectConsistency(project: ProjectRecord): ConsistencyReport;
 }
 
+export interface SkillsStorePort {
+  listSkills(scope: SkillScope, project?: ProjectRecord): SkillsLibraryReport;
+  readSkill(
+    scope: SkillScope,
+    project: ProjectRecord | undefined,
+    relativePath: string,
+  ): SkillDocument;
+  createSkill(
+    scope: SkillScope,
+    project: ProjectRecord | undefined,
+    input: {
+      readonly name: string;
+      readonly category: string;
+      readonly description?: string;
+    },
+  ): SkillDocument;
+  writeSkill(
+    scope: SkillScope,
+    project: ProjectRecord | undefined,
+    relativePath: string,
+    content: string,
+  ): SkillDocument;
+  duplicateSkill(
+    scope: SkillScope,
+    project: ProjectRecord | undefined,
+    relativePath: string,
+    targetSlug: string,
+  ): SkillDocument;
+  deleteSkill(
+    scope: SkillScope,
+    project: ProjectRecord | undefined,
+    relativePath: string,
+  ): void;
+  transferSkill(params: {
+    readonly sourceScope: SkillScope;
+    readonly targetScope: SkillScope;
+    readonly project: ProjectRecord;
+    readonly relativePath: string;
+    readonly mode: SkillTransferMode;
+    readonly targetCategory?: string;
+    readonly targetSlug?: string;
+  }): SkillTransferResult;
+  importSkillFromPath(
+    sourceAbsPath: string,
+    scope: SkillScope,
+    project: ProjectRecord | undefined,
+    options?: { readonly category?: string; readonly targetSlug?: string },
+  ): SkillDocument;
+  exportSkillToPath(
+    scope: SkillScope,
+    project: ProjectRecord | undefined,
+    relativePath: string,
+    destAbsPath: string,
+  ): string;
+  resolveTerminalCwd(scope: SkillScope, project?: ProjectRecord): string;
+}
+
+export interface SkillsTerminalPort {
+  getState(): SkillsTerminalSessionSnapshot;
+  run(params: {
+    readonly scope: SkillScope;
+    readonly projectId?: string;
+    readonly cwd: string;
+    readonly command: string;
+  }): SkillsTerminalSessionSnapshot;
+  writeStdin(sessionId: string, data: string): void;
+  cancel(sessionId: string): SkillsTerminalSessionSnapshot;
+}
+
 export interface IpcHandlersDependencies {
   readonly getSystemHealth: GetSystemHealthUseCase;
   readonly listProjects?: ListProjectsUseCase;
   readonly registerProject?: RegisterProjectUseCase;
   readonly updateProjectMemoryLocation?: UpdateProjectMemoryLocationUseCase;
   readonly memoryStore?: MemoryStorePort;
+  readonly skillsStore?: SkillsStorePort;
+  readonly skillsTerminal?: SkillsTerminalPort;
+  readonly credentialStore?: CredentialStorePort;
   readonly listSessions?: ListSessionsUseCase;
   readonly queryEvents?: QueryEventsUseCase;
   readonly getSessionGraph?: GetSessionGraphUseCase;
@@ -1149,6 +1239,732 @@ export function registerIpcHandlers(
           );
         }
         return { ok: true, data: updated };
+      },
+    );
+  }
+
+  const readCodedError = (error: unknown): string | undefined => {
+    if (
+      typeof error === 'object' &&
+      error !== null &&
+      'code' in error &&
+      typeof (error as { code?: unknown }).code === 'string'
+    ) {
+      return (error as { code: string }).code;
+    }
+    return undefined;
+  };
+
+  const resolveSkillScope = (
+    payload: Record<string, unknown>,
+    findProjectById: (projectId: string) => ProjectRecord | null,
+  ):
+    | { readonly scope: SkillScope; readonly project?: ProjectRecord }
+    | IpcResult<never> => {
+    if (
+      typeof payload.scope !== 'string' ||
+      !SKILL_SCOPE_SET.has(payload.scope)
+    ) {
+      return invalidArgsResult('Escopo de skills inválido.');
+    }
+    const scope = payload.scope as SkillScope;
+    if (scope === 'global') {
+      if (payload.projectId !== undefined) {
+        return invalidArgsResult('Escopo global não deve informar projectId.');
+      }
+      return { scope };
+    }
+    if (!isBoundedNonEmptyString(payload.projectId)) {
+      return invalidArgsResult(
+        'Informe projectId válido para operar nas skills do projeto.',
+      );
+    }
+    const project = findProjectById(payload.projectId);
+    if (!project) {
+      return errorResult(
+        'PROJECT_NOT_FOUND',
+        'Projeto informado não foi encontrado.',
+      );
+    }
+    return { scope, project };
+  };
+
+  if (deps.skillsStore && deps.findProjectById) {
+    const skillsStore = deps.skillsStore;
+    const findProjectById = deps.findProjectById;
+
+    const mapSkillError = <T>(error: unknown): IpcResult<T> | null => {
+      const code = readCodedError(error);
+      const message =
+        error instanceof Error ? error.message : 'Operação de skill inválida.';
+      if (
+        code === 'SKILL_CONFLICT' ||
+        code === 'FILE_NOT_FOUND' ||
+        code === 'FILE_TOO_LARGE' ||
+        code === 'NON_EMPTY_SKILL_DIR'
+      ) {
+        return errorResult(code, message);
+      }
+      if (
+        code === 'INVALID_PATH' ||
+        code === 'INVALID_NAME' ||
+        code === 'INVALID_CATEGORY' ||
+        code === 'SAME_SCOPE' ||
+        code === 'SYMLINK_BLOCKED' ||
+        code === 'PATH_OUTSIDE_ROOT'
+      ) {
+        return invalidArgsResult(message);
+      }
+      return null;
+    };
+
+    registerAuthorizedHandler(
+      IPC_CHANNELS.SKILLS_LIST,
+      options,
+      logError,
+      'SKILLS_LIST_ERROR',
+      'Falha ao listar biblioteca de skills.',
+      (args) => {
+        const payload = args[0];
+        if (args.length !== 1 || !isPlainObject(payload)) {
+          return invalidArgsResult('Payload inválido para listar skills.');
+        }
+        const resolved = resolveSkillScope(payload, findProjectById);
+        if ('ok' in resolved) {
+          return resolved;
+        }
+        return {
+          ok: true,
+          data: skillsStore.listSkills(resolved.scope, resolved.project),
+        };
+      },
+    );
+
+    registerAuthorizedHandler(
+      IPC_CHANNELS.SKILLS_READ,
+      options,
+      logError,
+      'SKILLS_READ_ERROR',
+      'Falha ao ler arquivo SKILL.md.',
+      (args) => {
+        const payload = args[0];
+        if (
+          args.length !== 1 ||
+          !isPlainObject(payload) ||
+          !isBoundedNonEmptyString(payload.relativePath, MAX_STRING_LENGTH)
+        ) {
+          return invalidArgsResult('Informe escopo e relativePath válidos.');
+        }
+        const resolved = resolveSkillScope(payload, findProjectById);
+        if ('ok' in resolved) {
+          return resolved;
+        }
+        try {
+          return {
+            ok: true,
+            data: skillsStore.readSkill(
+              resolved.scope,
+              resolved.project,
+              payload.relativePath,
+            ),
+          };
+        } catch (error) {
+          const mapped = mapSkillError<SkillDocument>(error);
+          if (mapped) {
+            return mapped;
+          }
+          throw error;
+        }
+      },
+    );
+
+    registerAuthorizedHandler(
+      IPC_CHANNELS.SKILLS_CREATE,
+      options,
+      logError,
+      'SKILLS_CREATE_ERROR',
+      'Falha ao criar skill.',
+      (args) => {
+        const payload = args[0];
+        if (
+          args.length !== 1 ||
+          !isPlainObject(payload) ||
+          !isBoundedNonEmptyString(payload.name, 120) ||
+          !isBoundedNonEmptyString(payload.category, 120)
+        ) {
+          return invalidArgsResult('Informe nome e categoria válidos.');
+        }
+        if (
+          payload.description !== undefined &&
+          (typeof payload.description !== 'string' ||
+            payload.description.length > 500)
+        ) {
+          return invalidArgsResult(
+            'Descrição inválida (máximo 500 caracteres).',
+          );
+        }
+        const resolved = resolveSkillScope(payload, findProjectById);
+        if ('ok' in resolved) {
+          return resolved;
+        }
+        try {
+          return {
+            ok: true,
+            data: skillsStore.createSkill(resolved.scope, resolved.project, {
+              name: payload.name,
+              category: payload.category,
+              ...(typeof payload.description === 'string'
+                ? { description: payload.description }
+                : {}),
+            }),
+          };
+        } catch (error) {
+          const mapped = mapSkillError<SkillDocument>(error);
+          if (mapped) {
+            return mapped;
+          }
+          throw error;
+        }
+      },
+    );
+
+    registerAuthorizedHandler(
+      IPC_CHANNELS.SKILLS_WRITE,
+      options,
+      logError,
+      'SKILLS_WRITE_ERROR',
+      'Falha ao salvar skill.',
+      (args) => {
+        const payload = args[0];
+        if (
+          args.length !== 1 ||
+          !isPlainObject(payload) ||
+          !isBoundedNonEmptyString(payload.relativePath, MAX_STRING_LENGTH) ||
+          typeof payload.content !== 'string'
+        ) {
+          return invalidArgsResult(
+            'Informe escopo, relativePath e content válidos.',
+          );
+        }
+        if (
+          Buffer.byteLength(payload.content, 'utf8') > MAX_MARKDOWN_IPC_BYTES
+        ) {
+          return errorResult(
+            'FILE_TOO_LARGE',
+            'Conteúdo excede o limite máximo de 512 KB.',
+          );
+        }
+        const resolved = resolveSkillScope(payload, findProjectById);
+        if ('ok' in resolved) {
+          return resolved;
+        }
+        try {
+          return {
+            ok: true,
+            data: skillsStore.writeSkill(
+              resolved.scope,
+              resolved.project,
+              payload.relativePath,
+              payload.content,
+            ),
+          };
+        } catch (error) {
+          const mapped = mapSkillError<SkillDocument>(error);
+          if (mapped) {
+            return mapped;
+          }
+          throw error;
+        }
+      },
+    );
+
+    registerAuthorizedHandler(
+      IPC_CHANNELS.SKILLS_DUPLICATE,
+      options,
+      logError,
+      'SKILLS_DUPLICATE_ERROR',
+      'Falha ao duplicar skill.',
+      (args) => {
+        const payload = args[0];
+        if (
+          args.length !== 1 ||
+          !isPlainObject(payload) ||
+          !isBoundedNonEmptyString(payload.relativePath, MAX_STRING_LENGTH) ||
+          !isBoundedNonEmptyString(payload.targetSlug, 120)
+        ) {
+          return invalidArgsResult(
+            'Informe relativePath e targetSlug válidos.',
+          );
+        }
+        const resolved = resolveSkillScope(payload, findProjectById);
+        if ('ok' in resolved) {
+          return resolved;
+        }
+        try {
+          return {
+            ok: true,
+            data: skillsStore.duplicateSkill(
+              resolved.scope,
+              resolved.project,
+              payload.relativePath,
+              payload.targetSlug,
+            ),
+          };
+        } catch (error) {
+          const mapped = mapSkillError<SkillDocument>(error);
+          if (mapped) {
+            return mapped;
+          }
+          throw error;
+        }
+      },
+    );
+
+    registerAuthorizedHandler(
+      IPC_CHANNELS.SKILLS_DELETE,
+      options,
+      logError,
+      'SKILLS_DELETE_ERROR',
+      'Falha ao excluir skill.',
+      (args) => {
+        const payload = args[0];
+        if (
+          args.length !== 1 ||
+          !isPlainObject(payload) ||
+          !isBoundedNonEmptyString(payload.relativePath, MAX_STRING_LENGTH)
+        ) {
+          return invalidArgsResult('Payload inválido para excluir skill.');
+        }
+        if (payload.confirmed !== true) {
+          return errorResult(
+            'CONFIRMATION_REQUIRED',
+            'Confirmação explícita é obrigatória para excluir uma skill.',
+          );
+        }
+        const resolved = resolveSkillScope(payload, findProjectById);
+        if ('ok' in resolved) {
+          return resolved;
+        }
+        try {
+          skillsStore.deleteSkill(
+            resolved.scope,
+            resolved.project,
+            payload.relativePath,
+          );
+          return { ok: true, data: { removed: true as const } };
+        } catch (error) {
+          const mapped = mapSkillError<{ readonly removed: true }>(error);
+          if (mapped) {
+            return mapped;
+          }
+          throw error;
+        }
+      },
+    );
+
+    registerAuthorizedHandler(
+      IPC_CHANNELS.SKILLS_TRANSFER,
+      options,
+      logError,
+      'SKILLS_TRANSFER_ERROR',
+      'Falha ao transferir skill entre escopos.',
+      (args) => {
+        const payload = args[0];
+        if (
+          args.length !== 1 ||
+          !isPlainObject(payload) ||
+          typeof payload.sourceScope !== 'string' ||
+          !SKILL_SCOPE_SET.has(payload.sourceScope) ||
+          typeof payload.targetScope !== 'string' ||
+          !SKILL_SCOPE_SET.has(payload.targetScope) ||
+          !isBoundedNonEmptyString(payload.projectId) ||
+          !isBoundedNonEmptyString(payload.relativePath, MAX_STRING_LENGTH) ||
+          (payload.mode !== 'copy' && payload.mode !== 'move')
+        ) {
+          return invalidArgsResult(
+            'Payload inválido para transferir skill entre escopos.',
+          );
+        }
+        const project = findProjectById(payload.projectId);
+        if (!project) {
+          return errorResult(
+            'PROJECT_NOT_FOUND',
+            'Projeto informado não foi encontrado.',
+          );
+        }
+        try {
+          return {
+            ok: true,
+            data: skillsStore.transferSkill({
+              sourceScope: payload.sourceScope as SkillScope,
+              targetScope: payload.targetScope as SkillScope,
+              project,
+              relativePath: payload.relativePath,
+              mode: payload.mode as SkillTransferMode,
+              ...(isBoundedNonEmptyString(payload.targetCategory, 120)
+                ? { targetCategory: payload.targetCategory }
+                : {}),
+              ...(isBoundedNonEmptyString(payload.targetSlug, 120)
+                ? { targetSlug: payload.targetSlug }
+                : {}),
+            }),
+          };
+        } catch (error) {
+          const mapped = mapSkillError<SkillTransferResult>(error);
+          if (mapped) {
+            return mapped;
+          }
+          throw error;
+        }
+      },
+    );
+
+    registerAuthorizedHandler<SkillImportResponse>(
+      IPC_CHANNELS.SKILLS_IMPORT,
+      options,
+      logError,
+      'SKILLS_IMPORT_ERROR',
+      'Falha ao importar skill.',
+      async (args) => {
+        const payload = args[0];
+        if (args.length !== 1 || !isPlainObject(payload)) {
+          return invalidArgsResult('Payload inválido para importar skill.');
+        }
+        const resolved = resolveSkillScope(payload, findProjectById);
+        if ('ok' in resolved) {
+          return resolved;
+        }
+        const parent = deps.getWindow?.() ?? null;
+        const dialogOpts = {
+          title: 'Importar skill Markdown (.md)',
+          properties: ['openFile' as const],
+          filters: [{ name: 'Markdown', extensions: ['md'] }],
+        };
+        const picked = parent
+          ? await dialog.showOpenDialog(parent, dialogOpts)
+          : await dialog.showOpenDialog(dialogOpts);
+        const filePath = picked.filePaths[0];
+        if (picked.canceled || !filePath) {
+          return { ok: true, data: { canceled: true } };
+        }
+        try {
+          const document = skillsStore.importSkillFromPath(
+            filePath,
+            resolved.scope,
+            resolved.project,
+            {
+              ...(isBoundedNonEmptyString(payload.category, 120)
+                ? { category: payload.category }
+                : {}),
+              ...(isBoundedNonEmptyString(payload.targetSlug, 120)
+                ? { targetSlug: payload.targetSlug }
+                : {}),
+            },
+          );
+          return { ok: true, data: { canceled: false, document } };
+        } catch (error) {
+          const mapped = mapSkillError<SkillImportResponse>(error);
+          if (mapped) {
+            return mapped;
+          }
+          throw error;
+        }
+      },
+    );
+
+    registerAuthorizedHandler<SkillExportResponse>(
+      IPC_CHANNELS.SKILLS_EXPORT,
+      options,
+      logError,
+      'SKILLS_EXPORT_ERROR',
+      'Falha ao exportar skill.',
+      async (args) => {
+        const payload = args[0];
+        if (
+          args.length !== 1 ||
+          !isPlainObject(payload) ||
+          !isBoundedNonEmptyString(payload.relativePath, MAX_STRING_LENGTH)
+        ) {
+          return invalidArgsResult('Payload inválido para exportar skill.');
+        }
+        const resolved = resolveSkillScope(payload, findProjectById);
+        if ('ok' in resolved) {
+          return resolved;
+        }
+        const segments = payload.relativePath.replace(/\\/g, '/').split('/');
+        const slugHint = segments[segments.length - 2] ?? 'skill';
+        const parent = deps.getWindow?.() ?? null;
+        const saveOpts = {
+          title: 'Exportar skill Markdown',
+          defaultPath: `${slugHint}-SKILL.md`,
+          filters: [{ name: 'Markdown', extensions: ['md'] }],
+        };
+        const saved = parent
+          ? await dialog.showSaveDialog(parent, saveOpts)
+          : await dialog.showSaveDialog(saveOpts);
+        if (saved.canceled || !saved.filePath) {
+          return { ok: true, data: { canceled: true } };
+        }
+        try {
+          const exportedPath = skillsStore.exportSkillToPath(
+            resolved.scope,
+            resolved.project,
+            payload.relativePath,
+            saved.filePath,
+          );
+          return { ok: true, data: { canceled: false, exportedPath } };
+        } catch (error) {
+          const mapped = mapSkillError<SkillExportResponse>(error);
+          if (mapped) {
+            return mapped;
+          }
+          throw error;
+        }
+      },
+    );
+  }
+
+  if (deps.skillsTerminal && deps.skillsStore && deps.findProjectById) {
+    const terminal = deps.skillsTerminal;
+    const skillsStore = deps.skillsStore;
+    const findProjectById = deps.findProjectById;
+
+    registerAuthorizedHandler(
+      IPC_CHANNELS.SKILLS_TERMINAL_RUN,
+      options,
+      logError,
+      'SKILLS_TERMINAL_ERROR',
+      'Falha ao executar comando no terminal de skills.',
+      (args) => {
+        const payload = args[0];
+        if (
+          args.length !== 1 ||
+          !isPlainObject(payload) ||
+          !isBoundedNonEmptyString(payload.command, 2_048)
+        ) {
+          return invalidArgsResult('Informe escopo e comando válidos.');
+        }
+        if (payload.confirmed !== true) {
+          return errorResult(
+            'CONFIRMATION_REQUIRED',
+            'Confirmação explícita é obrigatória para executar comandos locais.',
+          );
+        }
+        const resolved = resolveSkillScope(payload, findProjectById);
+        if ('ok' in resolved) {
+          return resolved;
+        }
+        try {
+          const cwd = skillsStore.resolveTerminalCwd(
+            resolved.scope,
+            resolved.project,
+          );
+          return {
+            ok: true,
+            data: terminal.run({
+              scope: resolved.scope,
+              ...(resolved.project ? { projectId: resolved.project.id } : {}),
+              cwd,
+              command: payload.command,
+            }),
+          };
+        } catch (error) {
+          const code = readCodedError(error);
+          if (code === 'TERMINAL_BUSY') {
+            return errorResult(
+              'TERMINAL_BUSY',
+              error instanceof Error ? error.message : 'Terminal ocupado.',
+            );
+          }
+          if (code === 'INVALID_COMMAND' || code === 'INVALID_CWD') {
+            return invalidArgsResult(
+              error instanceof Error ? error.message : 'Comando inválido.',
+            );
+          }
+          throw error;
+        }
+      },
+    );
+
+    registerAuthorizedHandler(
+      IPC_CHANNELS.SKILLS_TERMINAL_WRITE_STDIN,
+      options,
+      logError,
+      'SKILLS_TERMINAL_STDIN_ERROR',
+      'Falha ao enviar entrada para o terminal.',
+      (args) => {
+        const payload = args[0];
+        if (
+          args.length !== 1 ||
+          !isPlainObject(payload) ||
+          !isBoundedNonEmptyString(payload.sessionId, 120) ||
+          typeof payload.data !== 'string'
+        ) {
+          return invalidArgsResult('Informe sessionId e data válidos.');
+        }
+        try {
+          terminal.writeStdin(payload.sessionId, payload.data);
+          return { ok: true, data: { written: true as const } };
+        } catch (error) {
+          const code = readCodedError(error);
+          if (code === 'SESSION_NOT_RUNNING' || code === 'INVALID_STDIN') {
+            return errorResult(
+              code,
+              error instanceof Error ? error.message : 'Sessão inativa.',
+            );
+          }
+          throw error;
+        }
+      },
+    );
+
+    registerAuthorizedHandler(
+      IPC_CHANNELS.SKILLS_TERMINAL_CANCEL,
+      options,
+      logError,
+      'SKILLS_TERMINAL_CANCEL_ERROR',
+      'Falha ao cancelar comando no terminal.',
+      (args) => {
+        const payload = args[0];
+        if (
+          args.length !== 1 ||
+          !isPlainObject(payload) ||
+          !isBoundedNonEmptyString(payload.sessionId, 120)
+        ) {
+          return invalidArgsResult('Informe sessionId válido.');
+        }
+        return { ok: true, data: terminal.cancel(payload.sessionId) };
+      },
+    );
+
+    registerAuthorizedHandler(
+      IPC_CHANNELS.SKILLS_TERMINAL_GET_STATE,
+      options,
+      logError,
+      'SKILLS_TERMINAL_STATE_ERROR',
+      'Falha ao consultar estado do terminal de skills.',
+      (args) => {
+        if (args.length > 0) {
+          return invalidArgsResult('Este canal não aceita argumentos.');
+        }
+        return { ok: true, data: terminal.getState() };
+      },
+    );
+  }
+
+  if (deps.credentialStore) {
+    const credentialStore = deps.credentialStore;
+    const safeCredLogger = (channel: string, error: unknown): void => {
+      const code = readCodedError(error) ?? 'UNKNOWN';
+      logError(channel, new Error(`Credential operation failed (${code})`));
+    };
+
+    registerAuthorizedHandler(
+      IPC_CHANNELS.CREDENTIALS_STATUS,
+      options,
+      safeCredLogger,
+      'CREDENTIALS_STATUS_ERROR',
+      'Falha ao consultar estado do cofre de credenciais.',
+      (args) => {
+        if (args.length > 0) {
+          return invalidArgsResult('Este canal não aceita argumentos.');
+        }
+        return { ok: true, data: credentialStore.getStatus() };
+      },
+    );
+
+    registerAuthorizedHandler(
+      IPC_CHANNELS.CREDENTIALS_LIST,
+      options,
+      safeCredLogger,
+      'CREDENTIALS_LIST_ERROR',
+      'Falha ao listar referências de credenciais.',
+      (args) => {
+        if (args.length > 0) {
+          return invalidArgsResult('Este canal não aceita argumentos.');
+        }
+        return { ok: true, data: credentialStore.listReferences() };
+      },
+    );
+
+    registerAuthorizedHandler(
+      IPC_CHANNELS.CREDENTIALS_SET,
+      options,
+      safeCredLogger,
+      'CREDENTIALS_SET_ERROR',
+      'Falha ao salvar credencial no cofre seguro do sistema.',
+      (args) => {
+        const payload = args[0];
+        if (
+          args.length !== 1 ||
+          !isPlainObject(payload) ||
+          typeof payload.key !== 'string' ||
+          !isValidCredentialKey(payload.key.trim()) ||
+          !isBoundedNonEmptyString(
+            payload.label,
+            MAX_CREDENTIAL_LABEL_LENGTH,
+          ) ||
+          typeof payload.secret !== 'string' ||
+          payload.secret.trim().length === 0 ||
+          Buffer.byteLength(payload.secret, 'utf8') >
+            MAX_CREDENTIAL_SECRET_BYTES
+        ) {
+          return invalidArgsResult(
+            'Informe identificador, rótulo e segredo válidos (até 8 KB).',
+          );
+        }
+        try {
+          return {
+            ok: true,
+            data: credentialStore.setSecret({
+              key: payload.key.trim(),
+              label: payload.label.trim(),
+              secret: payload.secret,
+            }),
+          };
+        } catch (error) {
+          const code = readCodedError(error);
+          if (code === 'CREDENTIAL_STORE_UNAVAILABLE') {
+            return errorResult(
+              code,
+              'Cofre de criptografia do sistema operacional indisponível.',
+            );
+          }
+          if (
+            code === 'INVALID_CREDENTIAL_KEY' ||
+            code === 'INVALID_CREDENTIAL_LABEL' ||
+            code === 'INVALID_CREDENTIAL_SECRET' ||
+            code === 'SYMLINK_BLOCKED'
+          ) {
+            return invalidArgsResult('Parâmetros de credencial inválidos.');
+          }
+          throw error;
+        }
+      },
+    );
+
+    registerAuthorizedHandler(
+      IPC_CHANNELS.CREDENTIALS_DELETE,
+      options,
+      safeCredLogger,
+      'CREDENTIALS_DELETE_ERROR',
+      'Falha ao remover credencial.',
+      (args) => {
+        const payload = args[0];
+        if (
+          args.length !== 1 ||
+          !isPlainObject(payload) ||
+          typeof payload.key !== 'string' ||
+          !isValidCredentialKey(payload.key.trim())
+        ) {
+          return invalidArgsResult(
+            'Informe um identificador de credencial válido.',
+          );
+        }
+        return {
+          ok: true,
+          data: { removed: credentialStore.deleteSecret(payload.key.trim()) },
+        };
       },
     );
   }

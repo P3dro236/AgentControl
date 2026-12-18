@@ -247,6 +247,101 @@ function createBridge(
         reconciliationPrompt: 'Nenhuma divergência.',
       },
     }),
+    listSkills: vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        scope: 'project',
+        projectId: 'proj-1',
+        rootPath: '/repos/agent-control/.agents/skills',
+        skills: [],
+        conflicts: [],
+      },
+    }),
+    readSkill: vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        scope: 'project',
+        projectId: 'proj-1',
+        relativePath: 'frontend/demo/SKILL.md',
+        absolutePath:
+          '/repos/agent-control/.agents/skills/frontend/demo/SKILL.md',
+        slug: 'demo',
+        displayName: 'Demo',
+        description: '',
+        categoryLabel: 'Frontend',
+        categoryFolder: 'frontend',
+        sizeBytes: 10,
+        updatedAt: '2026-12-18T00:00:00.000Z',
+        hasExtraFiles: false,
+        content: '# Demo\n',
+      },
+    }),
+    createSkill: vi.fn(),
+    writeSkill: vi.fn(),
+    duplicateSkill: vi.fn(),
+    deleteSkill: vi
+      .fn()
+      .mockResolvedValue({ ok: true, data: { removed: true } }),
+    transferSkill: vi.fn(),
+    importSkill: vi
+      .fn()
+      .mockResolvedValue({ ok: true, data: { canceled: true } }),
+    exportSkill: vi
+      .fn()
+      .mockResolvedValue({ ok: true, data: { canceled: true } }),
+    runSkillsTerminal: vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        sessionId: 'term-1',
+        status: 'running',
+        command: 'echo ok',
+        cwd: '/repos/agent-control',
+        chunks: [],
+        truncated: false,
+      },
+    }),
+    writeSkillsTerminalStdin: vi
+      .fn()
+      .mockResolvedValue({ ok: true, data: { written: true } }),
+    cancelSkillsTerminal: vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        sessionId: 'term-1',
+        status: 'canceled',
+        command: 'echo ok',
+        cwd: '/repos/agent-control',
+        chunks: [],
+        truncated: false,
+      },
+    }),
+    getSkillsTerminalState: vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        sessionId: null,
+        status: 'idle',
+        command: '',
+        cwd: '',
+        chunks: [],
+        truncated: false,
+      },
+    }),
+    onSkillsTerminalEvent: vi.fn().mockReturnValue(() => undefined),
+    getCredentialsStatus: vi.fn().mockResolvedValue({
+      ok: true,
+      data: { available: true, backend: 'dpapi', keysCount: 0 },
+    }),
+    listCredentials: vi.fn().mockResolvedValue({ ok: true, data: [] }),
+    setCredential: vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        key: 'openai-api-key',
+        label: 'OpenAI',
+        updatedAt: '2026-12-18T00:00:00.000Z',
+      },
+    }),
+    deleteCredential: vi
+      .fn()
+      .mockResolvedValue({ ok: true, data: { removed: true } }),
     ...overrides,
   };
 }

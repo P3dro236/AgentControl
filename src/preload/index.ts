@@ -5,18 +5,33 @@ import type {
   AntigravityConfigurePayload,
   AntigravityPreviewPayload,
   AntigravityProjectPayload,
+  CancelSkillsTerminalPayload,
   ContextScopePayload,
+  CreateSkillPayload,
+  DeleteCredentialPayload,
+  DeleteSkillPayload,
+  DuplicateSkillPayload,
+  ExportSkillPayload,
   GetProjectFileDiffPayload,
   GetSessionGraphPayload,
   GraphLayoutPreferencePayload,
+  ImportSkillPayload,
   ListProjectFilesPayload,
   ListSessionsPayload,
   QueryEventsPayload,
   ReadContextFilePayload,
+  ReadSkillPayload,
   RegisterProjectPayload,
+  RunSkillsTerminalPayload,
   SetContextLocationPayload,
+  SetCredentialPayload,
+  SkillsScopePayload,
+  SkillsTerminalStreamEvent,
+  TransferSkillPayload,
   ValidateContextConsistencyPayload,
   WriteContextFilePayload,
+  WriteSkillPayload,
+  WriteSkillsTerminalStdinPayload,
 } from '../shared/ipc/contracts';
 
 const agentControlBridge: AgentControlBridge = {
@@ -67,6 +82,56 @@ const agentControlBridge: AgentControlBridge = {
     ipcRenderer.invoke(IPC_CHANNELS.CONTEXT_WRITE_FILE, payload),
   validateContextConsistency: (payload: ValidateContextConsistencyPayload) =>
     ipcRenderer.invoke(IPC_CHANNELS.CONTEXT_VALIDATE_CONSISTENCY, payload),
+  listSkills: (payload: SkillsScopePayload) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SKILLS_LIST, payload),
+  readSkill: (payload: ReadSkillPayload) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SKILLS_READ, payload),
+  createSkill: (payload: CreateSkillPayload) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SKILLS_CREATE, payload),
+  writeSkill: (payload: WriteSkillPayload) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SKILLS_WRITE, payload),
+  duplicateSkill: (payload: DuplicateSkillPayload) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SKILLS_DUPLICATE, payload),
+  deleteSkill: (payload: DeleteSkillPayload) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SKILLS_DELETE, payload),
+  transferSkill: (payload: TransferSkillPayload) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SKILLS_TRANSFER, payload),
+  importSkill: (payload: ImportSkillPayload) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SKILLS_IMPORT, payload),
+  exportSkill: (payload: ExportSkillPayload) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SKILLS_EXPORT, payload),
+  runSkillsTerminal: (payload: RunSkillsTerminalPayload) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SKILLS_TERMINAL_RUN, payload),
+  writeSkillsTerminalStdin: (payload: WriteSkillsTerminalStdinPayload) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SKILLS_TERMINAL_WRITE_STDIN, payload),
+  cancelSkillsTerminal: (payload: CancelSkillsTerminalPayload) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SKILLS_TERMINAL_CANCEL, payload),
+  getSkillsTerminalState: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.SKILLS_TERMINAL_GET_STATE),
+  onSkillsTerminalEvent: (
+    listener: (event: SkillsTerminalStreamEvent) => void,
+  ) => {
+    if (typeof listener !== 'function') {
+      return () => undefined;
+    }
+    const wrapped = (
+      _ipcEvent: unknown,
+      payload: SkillsTerminalStreamEvent,
+    ) => {
+      listener(payload);
+    };
+    ipcRenderer.on(IPC_CHANNELS.SKILLS_TERMINAL_EVENT, wrapped);
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.SKILLS_TERMINAL_EVENT, wrapped);
+    };
+  },
+  getCredentialsStatus: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.CREDENTIALS_STATUS),
+  listCredentials: () => ipcRenderer.invoke(IPC_CHANNELS.CREDENTIALS_LIST),
+  setCredential: (payload: SetCredentialPayload) =>
+    ipcRenderer.invoke(IPC_CHANNELS.CREDENTIALS_SET, payload),
+  deleteCredential: (payload: DeleteCredentialPayload) =>
+    ipcRenderer.invoke(IPC_CHANNELS.CREDENTIALS_DELETE, payload),
 };
 
 contextBridge.exposeInMainWorld('agentControl', agentControlBridge);

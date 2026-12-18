@@ -3,6 +3,8 @@ import { IPC_CHANNELS } from '../../src/shared/ipc/channels';
 
 const exposeInMainWorldMock = vi.fn();
 const invokeMock = vi.fn();
+const onMock = vi.fn();
+const removeListenerMock = vi.fn();
 
 vi.mock('electron', () => ({
   contextBridge: {
@@ -10,6 +12,8 @@ vi.mock('electron', () => ({
   },
   ipcRenderer: {
     invoke: invokeMock,
+    on: onMock,
+    removeListener: removeListenerMock,
   },
 }));
 
@@ -17,6 +21,8 @@ beforeEach(() => {
   vi.resetModules();
   exposeInMainWorldMock.mockReset();
   invokeMock.mockReset().mockResolvedValue({ ok: true });
+  onMock.mockReset();
+  removeListenerMock.mockReset();
 });
 
 describe('preload bridge isolado', () => {
@@ -31,28 +37,46 @@ describe('preload bridge isolado', () => {
 
     expect(apiKey).toBe('agentControl');
     expect(Object.keys(api).sort()).toEqual([
+      'cancelSkillsTerminal',
       'configureAntigravity',
+      'createSkill',
+      'deleteCredential',
+      'deleteSkill',
+      'duplicateSkill',
+      'exportSkill',
       'getAntigravityStatus',
       'getContextStatus',
+      'getCredentialsStatus',
       'getGraphLayout',
       'getProjectFileDiff',
       'getSessionGraph',
+      'getSkillsTerminalState',
       'getSystemStatus',
+      'importSkill',
       'initContextStructure',
+      'listCredentials',
       'listProjectFiles',
       'listProjects',
       'listSessions',
+      'listSkills',
+      'onSkillsTerminalEvent',
       'pickDirectory',
       'previewAntigravityConfiguration',
       'queryEvents',
       'readContextFile',
+      'readSkill',
       'registerProject',
+      'runSkillsTerminal',
       'setContextLocation',
+      'setCredential',
       'setGraphLayout',
       'syncAntigravity',
+      'transferSkill',
       'uninstallAntigravity',
       'validateContextConsistency',
       'writeContextFile',
+      'writeSkill',
+      'writeSkillsTerminalStdin',
     ]);
 
     await api.getSystemStatus?.('argumento-indevido', { secret: true });
@@ -65,6 +89,29 @@ describe('preload bridge isolado', () => {
     expect(invokeMock).toHaveBeenCalledWith(
       IPC_CHANNELS.INTEGRATIONS_ANTIGRAVITY_SYNC,
       { projectId: 'p1' },
+    );
+
+    // onSkillsTerminalEvent não vaza o IpcRendererEvent e remove o listener ao cancelar.
+    const listener = vi.fn();
+    const unsubscribe = (
+      api.onSkillsTerminalEvent as unknown as (
+        cb: typeof listener,
+      ) => () => void
+    )(listener);
+    expect(onMock).toHaveBeenCalledWith(
+      IPC_CHANNELS.SKILLS_TERMINAL_EVENT,
+      expect.any(Function),
+    );
+    const wrapped = onMock.mock.calls[0]?.[1] as (
+      evt: unknown,
+      payload: unknown,
+    ) => void;
+    wrapped({ sender: 'internal' }, { snapshot: { status: 'running' } });
+    expect(listener).toHaveBeenCalledWith({ snapshot: { status: 'running' } });
+    unsubscribe();
+    expect(removeListenerMock).toHaveBeenCalledWith(
+      IPC_CHANNELS.SKILLS_TERMINAL_EVENT,
+      wrapped,
     );
   });
 });

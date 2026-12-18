@@ -1,7 +1,8 @@
 import { join } from 'node:path';
-import { app } from 'electron';
+import { app, safeStorage } from 'electron';
 import { AntigravityAdapter } from '../adapters/harness/antigravity';
 import type { HarnessAdapterPort } from '../core/ports/adapter-port';
+import type { CredentialStorePort } from '../core/ports/credential-store-port';
 import { GetSessionGraphUseCase } from '../core/use-cases/get-session-graph';
 import { GetSystemHealthUseCase } from '../core/use-cases/get-system-health';
 import { IngestEventsUseCase } from '../core/use-cases/ingest-events';
@@ -14,11 +15,20 @@ import {
   ListSessionsUseCase,
   QueryEventsUseCase,
 } from '../core/use-cases/query-events';
-import { MarkdownMemoryStore, sha256Hex } from '../infrastructure/filesystem';
+import { SafeStorageCredentialStore } from '../infrastructure/credentials';
+import {
+  MarkdownMemoryStore,
+  MarkdownSkillsStore,
+  sha256Hex,
+} from '../infrastructure/filesystem';
 import {
   ALL_MIGRATIONS,
   SqlitePersistence,
 } from '../infrastructure/persistence';
+import {
+  SkillsTerminalRunner,
+  type SkillsTerminalStreamEvent,
+} from '../infrastructure/process';
 import { WatcherCoordinator } from './watcher-coordinator';
 import { MAIN_WINDOW_SECURITY_PREFERENCES } from './window';
 
@@ -29,6 +39,9 @@ export interface MainRuntimeContext {
   readonly registerProject: RegisterProjectUseCase;
   readonly updateProjectMemoryLocation: UpdateProjectMemoryLocationUseCase;
   readonly memoryStore: MarkdownMemoryStore;
+  readonly skillsStore: MarkdownSkillsStore;
+  readonly skillsTerminal: SkillsTerminalRunner;
+  readonly credentialStore: CredentialStorePort;
   readonly ingestEvents: IngestEventsUseCase;
   readonly listSessions: ListSessionsUseCase;
   readonly queryEvents: QueryEventsUseCase;
@@ -47,7 +60,10 @@ export function resolveDataDirectory(): string {
 }
 
 export function bootstrapMainRuntime(
-  options: { readonly enableWatchers?: boolean } = {},
+  options: {
+    readonly enableWatchers?: boolean;
+    readonly onSkillsTerminalEvent?: (event: SkillsTerminalStreamEvent) => void;
+  } = {},
 ): MainRuntimeContext {
   const dataDir = resolveDataDirectory();
   const dbPath = join(dataDir, 'agent-control.sqlite');
@@ -80,6 +96,15 @@ export function bootstrapMainRuntime(
     persistence.projects,
   );
   const memoryStore = new MarkdownMemoryStore(dataDir);
+  const skillsStore = new MarkdownSkillsStore(dataDir);
+  const skillsTerminal = new SkillsTerminalRunner({
+    onEvent: options.onSkillsTerminalEvent,
+  });
+  const credentialStore = new SafeStorageCredentialStore({
+    dataDir,
+    backend: safeStorage,
+    preferences: persistence.preferences,
+  });
   const ingestEvents = new IngestEventsUseCase(persistence, sha256Hex);
   const listSessions = new ListSessionsUseCase(persistence.sessions);
   const queryEvents = new QueryEventsUseCase(persistence.events);
@@ -103,6 +128,7 @@ export function bootstrapMainRuntime(
       return;
     }
     closed = true;
+    skillsTerminal.stopAll();
     watchers.stopAll();
     persistence.close();
   };
@@ -114,6 +140,9 @@ export function bootstrapMainRuntime(
     registerProject,
     updateProjectMemoryLocation,
     memoryStore,
+    skillsStore,
+    skillsTerminal,
+    credentialStore,
     ingestEvents,
     listSessions,
     queryEvents,
