@@ -1186,7 +1186,7 @@ describe('App shell da Fase 1', () => {
     );
 
     render(<App />);
-    expect(await screen.findByText('Fase 4')).toBeTruthy();
+    expect(await screen.findByText('Fase 5')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('tab', { name: 'Memória' }));
     expect(
@@ -1428,5 +1428,232 @@ describe('App shell da Fase 1', () => {
     expect(
       await screen.findByText('Prompt de reconciliação copiado.'),
     ).toBeTruthy();
+  });
+
+  it('cobre fluxo da Fase 5: aba Skills, categorias, conflitos, editor Visual/Raw, transferencia, Terminal npx skills add e Credenciais do SO', async () => {
+    const writeTextMock = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: writeTextMock },
+      configurable: true,
+    });
+
+    const project = {
+      id: 'proj-1',
+      name: 'Demo',
+      rootPath: '/workspace/demo',
+      memoryLocation: 'project' as const,
+      createdAt: '2026-12-18T00:00:00.000Z',
+      updatedAt: '2026-12-18T00:00:00.000Z',
+    };
+
+    const rawSkill =
+      '---\nname: "React A11y"\n---\n# React A11y\nGaranta WCAG.\n';
+    const transferMock = vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        mode: 'copy',
+        sourceScope: 'project',
+        targetScope: 'global',
+        sourceRelativePath: 'frontend/react-a11y/SKILL.md',
+        document: {
+          scope: 'global',
+          relativePath: 'frontend/react-a11y/SKILL.md',
+          absolutePath: '/data/skills/global/frontend/react-a11y/SKILL.md',
+          slug: 'react-a11y',
+          displayName: 'React A11y',
+          description: 'Garanta WCAG.',
+          categoryLabel: 'Frontend',
+          categoryFolder: 'frontend',
+          sizeBytes: rawSkill.length,
+          updatedAt: '2026-12-18T00:00:00.000Z',
+          hasExtraFiles: false,
+          content: rawSkill,
+        },
+      },
+    });
+    const runTermMock = vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        sessionId: 'term-1',
+        status: 'running',
+        command: 'npx skills add vercel-labs/agent-skills',
+        cwd: '/workspace/demo',
+        chunks: [
+          {
+            seq: 1,
+            stream: 'system',
+            text: '$ npx skills add vercel-labs/agent-skills\n',
+            timestamp: '2026-12-18T00:00:00.000Z',
+          },
+        ],
+        truncated: false,
+      },
+    });
+    const setCredMock = vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        key: 'openai-api-key',
+        label: 'OpenAI',
+        updatedAt: '2026-12-18T00:00:00.000Z',
+      },
+    });
+    const deleteCredMock = vi
+      .fn()
+      .mockResolvedValue({ ok: true, data: { removed: true } });
+    const listCredsMock = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: true, data: [] })
+      .mockResolvedValueOnce({
+        ok: true,
+        data: [
+          {
+            key: 'openai-api-key',
+            label: 'OpenAI',
+            updatedAt: '2026-12-18T00:00:00.000Z',
+          },
+        ],
+      })
+      .mockResolvedValue({ ok: true, data: [] });
+
+    setBridge(
+      createBridge({
+        listProjects: vi.fn().mockResolvedValue({ ok: true, data: [project] }),
+        listSkills: vi.fn().mockResolvedValue({
+          ok: true,
+          data: {
+            scope: 'project',
+            projectId: 'proj-1',
+            rootPath: '/workspace/demo/.agents/skills',
+            skills: [
+              {
+                scope: 'project',
+                projectId: 'proj-1',
+                relativePath: 'frontend/react-a11y/SKILL.md',
+                slug: 'react-a11y',
+                displayName: 'React A11y',
+                description: 'Garanta WCAG.',
+                categoryLabel: 'Frontend',
+                categoryFolder: 'frontend',
+                sizeBytes: rawSkill.length,
+                updatedAt: '2026-12-18T00:00:00.000Z',
+                hasExtraFiles: false,
+              },
+            ],
+            conflicts: [
+              {
+                id: 'sc-1',
+                kind: 'cross_scope_duplicate',
+                slug: 'react-a11y',
+                message:
+                  'Duplicidade provável: "react-a11y" também existe no escopo Global.',
+                paths: [
+                  'frontend/react-a11y/SKILL.md',
+                  'global:frontend/react-a11y/SKILL.md',
+                ],
+              },
+            ],
+          },
+        }),
+        readSkill: vi.fn().mockResolvedValue({
+          ok: true,
+          data: {
+            scope: 'project',
+            projectId: 'proj-1',
+            relativePath: 'frontend/react-a11y/SKILL.md',
+            absolutePath:
+              '/workspace/demo/.agents/skills/frontend/react-a11y/SKILL.md',
+            slug: 'react-a11y',
+            displayName: 'React A11y',
+            description: 'Garanta WCAG.',
+            categoryLabel: 'Frontend',
+            categoryFolder: 'frontend',
+            sizeBytes: rawSkill.length,
+            updatedAt: '2026-12-18T00:00:00.000Z',
+            hasExtraFiles: false,
+            content: rawSkill,
+          },
+        }),
+        transferSkill: transferMock,
+        runSkillsTerminal: runTermMock,
+        listCredentials: listCredsMock,
+        setCredential: setCredMock,
+        deleteCredential: deleteCredMock,
+      }),
+    );
+
+    render(<App />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Skills' }));
+
+    expect(await screen.findByText('Frontend (1)')).toBeTruthy();
+    expect(screen.getByText('Conflitos detectados (1)')).toBeTruthy();
+
+    // Abre SKILL.md em Visual e copia Markdown bruto.
+    fireEvent.click(screen.getByRole('button', { name: /React A11y/ }));
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'React A11y' }),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Copiar' }));
+    expect(writeTextMock).toHaveBeenCalledWith(rawSkill);
+
+    // Copiar para escopo Global.
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Copiar/Mover escopo' }),
+    );
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Confirmar transferência' }),
+    );
+    expect(transferMock).toHaveBeenCalledWith({
+      sourceScope: 'project',
+      targetScope: 'global',
+      projectId: 'proj-1',
+      relativePath: 'frontend/react-a11y/SKILL.md',
+      mode: 'copy',
+      targetSlug: 'react-a11y',
+    });
+
+    // Abre Terminal e prepara + executa npx skills add.
+    fireEvent.click(screen.getByRole('button', { name: /Terminal/ }));
+    fireEvent.change(
+      screen.getByLabelText('Repositório ou pacote para npx skills add'),
+      { target: { value: 'vercel-labs/agent-skills' } },
+    );
+    const cmdInput = screen.getByLabelText(
+      'Comando completo do terminal de skills',
+    ) as HTMLInputElement;
+    expect(cmdInput.value).toBe('npx skills add vercel-labs/agent-skills');
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Executar localmente' }),
+    );
+    expect(runTermMock).toHaveBeenCalledWith({
+      scope: 'project',
+      projectId: 'proj-1',
+      command: 'npx skills add vercel-labs/agent-skills',
+      confirmed: true,
+    });
+    expect(
+      await screen.findByText(/\$ npx skills add vercel-labs\/agent-skills/),
+    ).toBeTruthy();
+
+    // Abre RightDrawer e salva/remove credencial (SO).
+    fireEvent.click(screen.getByRole('button', { name: 'Módulos' }));
+    fireEvent.change(
+      await screen.findByLabelText('Identificador da credencial'),
+      { target: { value: 'openai-api-key' } },
+    );
+    fireEvent.change(screen.getByLabelText('Rótulo da credencial'), {
+      target: { value: 'OpenAI' },
+    });
+    fireEvent.change(screen.getByLabelText('Valor secreto da credencial'), {
+      target: { value: 'sk-test-secret' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar credencial' }));
+    expect(setCredMock).toHaveBeenCalledWith({
+      key: 'openai-api-key',
+      label: 'OpenAI',
+      secret: 'sk-test-secret',
+    });
+    expect(await screen.findByText('OpenAI')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Remover' }));
+    expect(deleteCredMock).toHaveBeenCalledWith({ key: 'openai-api-key' });
   });
 });

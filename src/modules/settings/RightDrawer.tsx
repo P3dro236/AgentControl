@@ -2,6 +2,7 @@ import { ARCHITECTURE_MODULES } from '../../core/domain/modules';
 import { GRAPH_LAYOUT_SPECS } from '../../core/domain/session-graph';
 import { LayersIcon } from '../../shared/components/Icons';
 import type { GraphLayoutId } from '../../shared/ipc/contracts';
+import { CredentialsSection } from './CredentialsSection';
 
 interface DrawerItem {
   readonly id: string;
@@ -30,7 +31,8 @@ const DRAWER_ITEMS: readonly DrawerItem[] = [
     id: 'skills',
     label: 'Skills',
     detail: 'Biblioteca global e por projeto em Markdown.',
-    phase: 'Fase 5',
+    phase: 'Ativo · F5',
+    active: true,
   },
   {
     id: 'create-skill',
@@ -44,7 +46,7 @@ interface RightDrawerProps {
   readonly open: boolean;
   readonly graphLayout: GraphLayoutId;
   readonly onChangeGraphLayout: (layout: GraphLayoutId) => void;
-  readonly onOpenModule?: (moduleId: 'files' | 'context') => void;
+  readonly onOpenModule?: (moduleId: 'files' | 'context' | 'skills') => void;
 }
 
 export function RightDrawer({
@@ -107,7 +109,10 @@ export function RightDrawer({
           <ul className="drawer-list">
             {DRAWER_ITEMS.map((item) => {
               const isActionable =
-                onOpenModule && (item.id === 'files' || item.id === 'context');
+                onOpenModule &&
+                (item.id === 'files' ||
+                  item.id === 'context' ||
+                  item.id === 'skills');
               const content = (
                 <>
                   <div className="drawer-item-top">
@@ -132,7 +137,7 @@ export function RightDrawer({
                       type="button"
                       className="drawer-item-btn"
                       onClick={() =>
-                        onOpenModule(item.id as 'files' | 'context')
+                        onOpenModule(item.id as 'files' | 'context' | 'skills')
                       }
                     >
                       {content}
@@ -145,6 +150,8 @@ export function RightDrawer({
             })}
           </ul>
         </section>
+
+        <CredentialsSection open={open} />
       </div>
     </aside>
   );

@@ -630,7 +630,11 @@ export function MemoryWorkspacePanel({
     if (!tab) {
       return;
     }
+    const version = contextVersionRef.current;
     const ok = await copyToClipboard(tab.content);
+    if (contextVersionRef.current !== version) {
+      return;
+    }
     setFeedback(
       ok
         ? 'Markdown bruto copiado.'
@@ -1032,15 +1036,18 @@ export function MemoryWorkspacePanel({
                 <button
                   type="button"
                   className="rail-action-btn"
-                  onClick={() =>
-                    void copyToClipboard(status.onboardingPrompt).then((ok) =>
-                      setFeedback(
-                        ok
-                          ? 'Prompt de onboarding copiado.'
-                          : 'Área de transferência indisponível.',
-                      ),
-                    )
-                  }
+                  onClick={() => {
+                    const version = contextVersionRef.current;
+                    void copyToClipboard(status.onboardingPrompt).then((ok) => {
+                      if (contextVersionRef.current === version) {
+                        setFeedback(
+                          ok
+                            ? 'Prompt de onboarding copiado.'
+                            : 'Área de transferência indisponível.',
+                        );
+                      }
+                    });
+                  }}
                 >
                   Copiar prompt
                 </button>
@@ -1121,7 +1128,9 @@ export function MemoryWorkspacePanel({
                             className="rail-action-btn"
                             disabled={
                               !status?.files.some(
-                                (f) => f.relativePath === finding.documentPath,
+                                (f) =>
+                                  f.relativePath === finding.documentPath &&
+                                  f.sizeBytes <= 512 * 1024,
                               )
                             }
                             onClick={() =>
@@ -1143,17 +1152,20 @@ export function MemoryWorkspacePanel({
                       <button
                         type="button"
                         className="rail-action-btn"
-                        onClick={() =>
+                        onClick={() => {
+                          const version = contextVersionRef.current;
                           void copyToClipboard(
                             consistency.reconciliationPrompt,
-                          ).then((ok) =>
-                            setFeedback(
-                              ok
-                                ? 'Prompt de reconciliação copiado.'
-                                : 'Área de transferência indisponível.',
-                            ),
-                          )
-                        }
+                          ).then((ok) => {
+                            if (contextVersionRef.current === version) {
+                              setFeedback(
+                                ok
+                                  ? 'Prompt de reconciliação copiado.'
+                                  : 'Área de transferência indisponível.',
+                              );
+                            }
+                          });
+                        }}
                       >
                         Copiar prompt
                       </button>

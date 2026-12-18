@@ -263,8 +263,14 @@ export function App() {
   }, []);
 
   const handleOpenDrawerModule = useCallback(
-    (moduleId: 'files' | 'context') => {
-      setActiveTab(moduleId === 'context' ? 'memory' : 'files');
+    (moduleId: 'files' | 'context' | 'skills') => {
+      setActiveTab(
+        moduleId === 'context'
+          ? 'memory'
+          : moduleId === 'skills'
+            ? 'skills'
+            : 'files',
+      );
       setDrawerOpen(false);
     },
     [],

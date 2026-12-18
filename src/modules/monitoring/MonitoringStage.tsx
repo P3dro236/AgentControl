@@ -14,6 +14,7 @@ import {
   type GraphSelection,
   SessionGraphCanvas,
 } from '../graph/SessionGraphCanvas';
+import { SkillsWorkspacePanel } from '../skills/SkillsWorkspacePanel';
 import { AntigravityPanel } from './AntigravityPanel';
 
 export type StatusLoadState =
@@ -21,7 +22,8 @@ export type StatusLoadState =
   | { readonly kind: 'ready'; readonly status: SystemStatus }
   | { readonly kind: 'error'; readonly message: string };
 
-export type WorkspaceTab = 'graph' | 'files' | 'memory' | 'integration';
+export type WorkspaceTab =
+  'graph' | 'files' | 'memory' | 'skills' | 'integration';
 
 interface MonitoringStageProps {
   readonly statusState: StatusLoadState;
@@ -97,9 +99,13 @@ export function MonitoringStage({
   };
 
   const [memoryVisited, setMemoryVisited] = useState(activeTab === 'memory');
+  const [skillsVisited, setSkillsVisited] = useState(activeTab === 'skills');
   useEffect(() => {
     if (activeTab === 'memory') {
       setMemoryVisited(true);
+    }
+    if (activeTab === 'skills') {
+      setSkillsVisited(true);
     }
   }, [activeTab]);
 
@@ -116,6 +122,7 @@ export function MonitoringStage({
             ['graph', 'Fluxograma'],
             ['files', 'Arquivos e Diffs'],
             ['memory', 'Memória'],
+            ['skills', 'Skills'],
             ['integration', 'Integração e Eventos'],
           ] as const
         ).map(([id, label]) => (
@@ -173,6 +180,12 @@ export function MonitoringStage({
               project={selectedProject}
               onProjectUpdated={onProjectUpdated}
             />
+          </div>
+        )}
+
+        {(skillsVisited || activeTab === 'skills') && (
+          <div className="memory-tab-host" hidden={activeTab !== 'skills'}>
+            <SkillsWorkspacePanel project={selectedProject} />
           </div>
         )}
 
@@ -305,7 +318,7 @@ export function MonitoringStage({
               Electron {statusState.status.runtime.electron} · Node{' '}
               {statusState.status.runtime.node}
             </span>
-            <span className="phase-tag phase-tag--compact tabular">Fase 4</span>
+            <span className="phase-tag phase-tag--compact tabular">Fase 5</span>
           </>
         )}
       </footer>

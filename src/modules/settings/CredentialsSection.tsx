@@ -1,0 +1,209 @@
+import { useCallback, useEffect, useState } from 'react';
+import { KeyIcon } from '../../shared/components/Icons';
+import type {
+  CredentialReference,
+  CredentialStoreStatus,
+} from '../../shared/ipc/contracts';
+
+interface CredentialsSectionProps {
+  readonly open: boolean;
+}
+
+export function CredentialsSection({ open }: CredentialsSectionProps) {
+  const [status, setStatus] = useState<CredentialStoreStatus | null>(null);
+  const [refs, setRefs] = useState<readonly CredentialReference[]>([]);
+  const [keyInput, setKeyInput] = useState('');
+  const [labelInput, setLabelInput] = useState('');
+  const [secretInput, setSecretInput] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<string | null>(null);
+
+  const loadCredentials = useCallback(async () => {
+    const bridge = window.agentControl;
+    if (!bridge) {
+      return;
+    }
+    try {
+      const [statusRes, listRes] = await Promise.all([
+        bridge.getCredentialsStatus(),
+        bridge.listCredentials(),
+      ]);
+      if (statusRes.ok) {
+        setStatus(statusRes.data);
+      }
+      if (listRes.ok) {
+        setRefs(listRes.data);
+      }
+    } catch {
+      setErrorMessage('Falha ao consultar cofre de credenciais.');
+    }
+  }, []);
+
+  useEffect(() => {
+    if (open) {
+      void loadCredentials();
+    }
+  }, [open, loadCredentials]);
+
+  const handleSave = async () => {
+    const bridge = window.agentControl;
+    if (!bridge) {
+      return;
+    }
+    if (!keyInput.trim() || !labelInput.trim() || !secretInput.trim()) {
+      return;
+    }
+    setSaving(true);
+    setErrorMessage(null);
+    setFeedback(null);
+    try {
+      const res = await bridge.setCredential({
+        key: keyInput.trim(),
+        label: labelInput.trim(),
+        secret: secretInput,
+      });
+      if (!res.ok) {
+        setErrorMessage(res.error.message);
+        return;
+      }
+      setKeyInput('');
+      setLabelInput('');
+      setSecretInput('');
+      setFeedback(`Credencial "${res.data.key}" salva no cofre do SO.`);
+      void loadCredentials();
+    } catch {
+      setErrorMessage('Erro ao salvar credencial.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = async (key: string) => {
+    const bridge = window.agentControl;
+    if (!bridge) {
+      return;
+    }
+    setErrorMessage(null);
+    setFeedback(null);
+    try {
+      const res = await bridge.deleteCredential({ key });
+      if (!res.ok) {
+        setErrorMessage(res.error.message);
+        return;
+      }
+      setFeedback(`Credencial "${key}" removida.`);
+      void loadCredentials();
+    } catch {
+      setErrorMessage('Erro ao remover credencial.');
+    }
+  };
+
+  return (
+    <section className="drawer-section" aria-label="Credenciais locais do SO">
+      <div className="rail-section-header">
+        <KeyIcon size={14} />
+        <h2 className="panel-heading">Credenciais (SO)</h2>
+        {status && (
+          <span
+            className={
+              status.available
+                ? 'module-badge module-badge--active tabular'
+                : 'module-badge tabular'
+            }
+          >
+            {status.available ? status.backend : 'Indisponível'}
+          </span>
+        )}
+      </div>
+      <p className="drawer-item-detail">
+        Segredos são criptografados pelo sistema operacional; preferências
+        guardam apenas referências e os valores nunca retornam à interface.
+      </p>
+
+      {status && !status.available && status.reason && (
+        <p className="rail-error" role="status">
+          {status.reason}
+        </p>
+      )}
+
+      {status?.available && (
+        <form
+          className="skills-create-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void handleSave();
+          }}
+        >
+          <input
+            type="text"
+            className="memory-new-file-input tabular"
+            aria-label="Identificador da credencial"
+            placeholder="ex.: openai-api-key"
+            value={keyInput}
+            onChange={(e) => setKeyInput(e.target.value)}
+          />
+          <input
+            type="text"
+            className="memory-new-file-input"
+            aria-label="Rótulo da credencial"
+            placeholder="Rótulo (ex.: OpenAI)"
+            value={labelInput}
+            onChange={(e) => setLabelInput(e.target.value)}
+          />
+          <input
+            type="password"
+            className="memory-new-file-input tabular"
+            aria-label="Valor secreto da credencial"
+            placeholder="Chave / token (write-only)"
+            value={secretInput}
+            onChange={(e) => setSecretInput(e.target.value)}
+          />
+          <button
+            type="submit"
+            className="rail-action-btn rail-action-btn--primary"
+            disabled={
+              saving ||
+              !keyInput.trim() ||
+              !labelInput.trim() ||
+              !secretInput.trim()
+            }
+          >
+            {saving ? 'Salvando...' : 'Salvar credencial'}
+          </button>
+        </form>
+      )}
+
+      {errorMessage && (
+        <p className="rail-error" role="alert">
+          {errorMessage}
+        </p>
+      )}
+      {feedback && (
+        <p className="memory-feedback" role="status">
+          {feedback}
+        </p>
+      )}
+
+      {refs.length > 0 && (
+        <ul className="drawer-list credentials-list">
+          {refs.map((ref) => (
+            <li key={ref.key} className="drawer-item credentials-row">
+              <div className="drawer-item-top">
+                <span className="drawer-item-label">{ref.label}</span>
+                <button
+                  type="button"
+                  className="rail-action-btn"
+                  onClick={() => void handleDelete(ref.key)}
+                >
+                  Remover
+                </button>
+              </div>
+              <span className="tree-file-meta tabular">{ref.key}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
