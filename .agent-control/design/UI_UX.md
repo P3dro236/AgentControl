@@ -23,7 +23,7 @@ Este documento registra **somente** decisões de experiência, navegação e flu
 - O grafo **permanece** após a conclusão da execução.
 - Seleção de agente abre **painel lateral** com detalhes, mensagens, ferramentas, arquivos e histórico disponíveis.
 - **Configurabilidade:** 3 layouts implementados sobre o mesmo `SessionGraphModel` (`hierarchy`, `swimlanes`, `radial` — [ADR-0007](../../docs/decisoes/ADR-0007-motor-de-grafo-e-layouts.md)); selecionáveis na barra do canvas ou em **Configurações** (`RightDrawer`) e persistidos em `app_preferences`.
-- **Palco em abas (Fase 5):** `Fluxograma` (padrão), `Arquivos e Diffs`, `Memória`, `Skills` (ambas mantidas montadas via `.memory-tab-host[hidden]` após a primeira visita para preservar rascunhos) e `Integração e Eventos`, acompanhados de barra de status técnica persistente no rodapé (`Fase 5`).
+- **Palco em abas (Fase 6):** `Fluxograma` (padrão), `Arquivos e Diffs`, `Memória`, `Skills` (ambas mantidas montadas via `.memory-tab-host[hidden]` após a primeira visita para preservar rascunhos) e `Integração e Eventos`, acompanhados de barra de status técnica persistente no rodapé (`Fase 6`).
 
 ### Estados da Tela Principal
 - **Ativo:** canvas atualizado em tempo real.
@@ -45,9 +45,9 @@ Este documento registra **somente** decisões de experiência, navegação e flu
 - **Terminal real** integrado para skills (ex.: `npx skills add`), exibindo o comando completo, `cwd` e aviso explícito de que a execução é local sem sandbox própria e responsabilidade do usuário, com streaming ao vivo, envio de stdin e cancelamento ([ADR-0010](../../docs/decisoes/ADR-0010-biblioteca-de-skills-terminal-e-credenciais.md)).
 
 ### Fluxos de IA e Onboarding
-- **Criação de skill por IA:** descrição livre → questionário adaptativo de 3 a 10 perguntas → classificação → geração Markdown → preview/edição → confirmação → gravação.
-- **Edição assistida por IA:** instrução direta (**sem questionário**) propondo diff/preview antes de salvar.
-- **Transparência obrigatória:** identificar provedor e modelo, mostrar o conteúdo/escopo que será enviado e permitir cancelar antes do envio.
+- **Criação de skill por IA (implementada — Fase 6):** descrição livre → revisão de escopo → questionário adaptativo de 3 a 10 perguntas → revisão de escopo → classificação (10 padrão ou própria) + slug + preview Visual/Raw → confirmação → gravação (`O_EXCL`). Atalho `Criar skill (IA) · Ativo · F6` no `RightDrawer`.
+- **Edição assistida por IA (implementada — Fase 6):** instrução direta (**sem questionário**) em skills e documentos de memória propondo diff unificado/Visual/Raw e aplicando ao editor (pilha de Undo, sem gravar automaticamente em disco).
+- **Transparência obrigatória:** identificar provedor, host HTTPS, modelo e referência de credencial (sem a chave), mostrar o payload textual exato (`<details>`) e permitir cancelar antes e durante o envio ([ADR-0011](../../docs/decisoes/ADR-0011-gateway-de-ia-questionario-e-transparencia.md)).
 - **Onboarding de memória:** mostra o caminho absoluto e gera prompt preenchido para o harness inspecionar o projeto e propor mudanças mediante confirmação.
 
 ## Pendente (Não Definido Ainda)

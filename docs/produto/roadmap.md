@@ -55,11 +55,11 @@ Prioridade: validar funcionamento real antes de investir no acabamento visual.
 **Saída:** skills administradas localmente.
 
 ## Fase 6 — IA
-- [ ] Provedores/modelos configuráveis.
-- [ ] Questionário adaptativo de 3–10 perguntas na criação.
-- [ ] Geração Markdown com revisão.
-- [ ] Edição assistida sem questionário.
-- [ ] Mostrar escopo enviado ao provedor.
+- [x] Provedores/modelos configuráveis.
+- [x] Questionário adaptativo de 3–10 perguntas na criação.
+- [x] Geração Markdown com revisão.
+- [x] Edição assistida sem questionário.
+- [x] Mostrar escopo enviado ao provedor.
 **Saída:** IA opcional para skills/documentos.
 
 ## Fase 7 — Histórico e métricas

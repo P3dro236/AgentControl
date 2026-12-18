@@ -13,7 +13,7 @@ Lista viva de investigações, pendências, implementações planejadas, problem
 - [ ] Definir estratégia de **correlação de delegação** quando faltarem IDs nativos.
 - [ ] Definir **política técnica de compactação/limite** de histórico preservando retenção indefinida por padrão.
 - [x] Definir **estratégia de diff** *(ADR-0008: Git `HEAD` via `execFileSync`, `256 KB`, binário, removido, indisponibilidade explícita sem cópias indiscriminadas)*.
-- [ ] Definir como será obtida a **lista e atualização de modelos padrão** por provedor de IA.
+- [x] Definir como será obtida a **lista e atualização de modelos padrão** por provedor de IA *(ADR-0011: catálogo base curado + ID manual + `ai:list-models` confirmado sob demanda com cache em `app_preferences`)*.
 - [x] Definir **caminhos padrão** para pasta central de memória e skills globais em Windows e Linux *(ADR-0009: `<dataDir>/memory/`; ADR-0010: `<dataDir>/skills/global/` e `<project.rootPath>/.agents/skills/`)*.
 
 ## 2. Pendências Técnicas e de Repositório
@@ -32,7 +32,7 @@ Lista viva de investigações, pendências, implementações planejadas, problem
 - [ ] Ampliar testes de `project-files-inspector` (symlinks, repo Git sem `HEAD`), paginação `> 5.000` eventos em `GetSessionGraphUseCase` e teste explícito de `senderFrame: null` nos 5 canais IPC da Fase 3.
 - [x] Desabilitar `Abrir no editor` na view de consistência também para arquivos `too_large` (`> 512 KB`) e checar `contextVersionRef` nos callbacks de `copyToClipboard` em `src/modules/context/MemoryWorkspacePanel.tsx` *(corrigido na Fase 5 — `9c0dc92`)*.
 - [ ] Ampliar testes de symlink de diretório (`design/` e `.agent-control/`) e troca de projeto/escopo durante `save`/`reload` em voo na UI *(riscos residuais menores da Fase 4)*.
-- [ ] Evitar sobrescrever `#killTimer` em chamadas repetidas de `cancel()` em `src/infrastructure/process/skills-terminal-runner.ts` e ignorar resposta tardia de `getSkillsTerminalState` quando `prev.sessionId !== null` e diferente em `src/modules/skills/SkillsTerminalPanel.tsx` *(2 achados `BAIXO` não bloqueantes do Code Review da Fase 5 — Rodada 2)*.
+- [x] Evitar sobrescrever `#killTimer` em chamadas repetidas de `cancel()` em `src/infrastructure/process/skills-terminal-runner.ts` e ignorar resposta tardia de `getSkillsTerminalState` quando `prev.sessionId !== null` e diferente em `src/modules/skills/SkillsTerminalPanel.tsx` *(corrigido na Fase 6 — `0148f91` e `d1696d9`)*.
 - [ ] Modularizar futuramente `src/main/ipc-handlers.ts` por domínio (ex.: `skills` e `credentials`) e ampliar testes de `EPIPE` em stdin fechado e truncamento do buffer circular (`> 256 KB` / `> 400 chunks`) *(sugestões não bloqueantes da Fase 5)*.
 - [ ] Decidir o modelo de **captura com UI fechada** (processo em segundo plano/bandeja vs. gravação contínua pelo harness com retomada por cursor).
 - [x] Alinhar se o `Credential store` deve ser entregue na Fase 5 (Skills) ou Fase 6 (IA) em [docs/produto/roadmap.md](../docs/produto/roadmap.md) *(entregue na Fase 5 via `electron.safeStorage` write-only — ADR-0010; consumido pelo AI Gateway na Fase 6)*.
@@ -81,9 +81,15 @@ Lista viva de investigações, pendências, implementações planejadas, problem
 - [x] `SkillsTerminalRunner` (terminal real via `spawn(..., { shell: true })`, `cwd` resolvido no `main`, `child.stdin.on('error')`, `taskkill.exe /T /F` + `SIGKILL` fallback, throttle `40 ms`, buffer `256 KB`) e `SafeStorageCredentialStore` (`O_NOFOLLOW` `1 MB`, `Object.create(null)`, recusando `basic_text`/`unknown`, IPC write-only).
 - [x] Editor `MarkdownEditorPane` compartilhado em `src/shared/components/`, `SkillsWorkspacePanel`, `SkillsTerminalPanel`, `CredentialsSection` no `RightDrawer` e aba `Skills` em `MonitoringStage` (`104/104` testes, smoke test `schemaVersion=3`, Code Review `APROVADO` na Rodada 2).
 
+### Fase 6 — IA *(concluída)*
+- [x] Registrar `ADR-0011` (gateway HTTPS no processo principal via `fetch` nativo, allowlist fixa, `store: false`, transparência de escopo e questionário adaptativo).
+- [x] Domínio puro (`src/core/domain/ai.ts`) e porta `AiGatewayPort` (`ai-gateway` ativo em `modules.ts`, validação de modelos + rejeição de legados Gemini inclusive com prefixo `models/`, `createAiRequestId`, construtores determinísticos e parsers estritos 3–10 perguntas / `512 KB`).
+- [x] `HttpAiGateway` (`src/adapters/ai/http-ai-gateway.ts`) com allowlist fixa HTTPS (`google-gemini`, `openai`, `anthropic`), `redirect: 'error'`, leitura limitada a `1 MB`, timeout `60 s`, `AbortController`, proteção anti-TOCTOU (`expectedConfig` → `AI_CONFIG_CHANGED`), `redactSecret`, `listRemoteModels` cacheado em `app_preferences` e `cancelAll()` no `shutdown`.
+- [x] 7 canais IPC invoke (`ai:*`, total **46 invoke + 1 push**, `47` métodos no bridge) com `confirmed === true` obrigatório nas 4 chamadas externas e `safeAiLogger`.
+- [x] UI da Fase 6 (`AiScopeDisclosureCard`, `AiAssistedEditBar`, `AiSettingsSection`, `AiCreateSkillPanel`, `SparklesIcon`, atalho `Criar skill (IA) · Ativo · F6` no `RightDrawer` e tag `Fase 6`), além dos 2 ajustes `BAIXO` da Fase 5 (`120/120` testes, smoke test `schemaVersion=3`, Code Review `APROVADO` na Rodada 2 com `0` achados).
+
 ### Fases Seguintes (Visão Macro)
-- [ ] **Fase 6 — IA *(próxima)*:** provedores/modelos configuráveis, questionário adaptativo (3–10 perguntas), geração Markdown com revisão, edição assistida e transparência do escopo enviado.
-- [ ] **Fase 7 — Histórico e métricas:** duração, falhas, ferramentas, comparação de execuções, relatórios, pesquisa/filtros e testes de volume.
+- [ ] **Fase 7 — Histórico e métricas *(próxima)*:** duração, falhas, ferramentas, comparação de execuções, relatórios, pesquisa/filtros e testes de volume.
 - [ ] **Fase 8 — Expansão:** adaptadores Claude Code e Codex, polimento visual, acessibilidade, movimento reduzido e releases/instaladores Windows/Linux.
 
 ## 4. Problemas e Lacunas Encontrados

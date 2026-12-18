@@ -2,6 +2,12 @@
 
 Registro cronológico conciso de acontecimentos e marcos técnicos relevantes do projeto. **Não** transforme este arquivo em transcrição integral de conversas.
 
+## 2026-12-18 — Integração Fase 5 na `main` e Conclusão da Fase 6 (IA)
+- `feat/phase-5-skills` integrada em `main` via fast-forward (`e7806af`, local, sem `push`); criada branch `feat/phase-6-ai`.
+- Documentado `ADR-0011` (gateway HTTPS no processo principal via `fetch` nativo, allowlist fixa, `store: false`, transparência de escopo e questionário adaptativo); implementados `src/core/domain/ai.ts`, `AiGatewayPort`, `HttpAiGateway` (`google-gemini` `v1/interactions`, `openai` e `anthropic`, `redirect: 'error'`, `1 MB`, `60 s`, `AbortController`, proteção anti-TOCTOU `AI_CONFIG_CHANGED`, `redactSecret`, `listRemoteModels` cacheado), 7 canais IPC invoke (`ai:*`, total 46 invoke + 1 push, `47` métodos no bridge, `confirmed === true` nas 4 chamadas externas e `safeAiLogger`), `AiScopeDisclosureCard`, `AiAssistedEditBar`, `AiSettingsSection`, `AiCreateSkillPanel` e `SparklesIcon`, além dos 2 ajustes `BAIXO` da Fase 5 (zero novas dependências, `schemaVersion = 3`).
+- Code Review independente em 2 rodadas: Rodada 1 (`APROVADO COM RESSALVAS`: `0` crítico, `0` alto, `5` médio, `4` baixo — todos corrigidos em `9318831`); Rodada 2 emitiu **`APROVADO`** (`0` crítico, `0` alto, `0` médio, `0` baixo).
+- Validações verdes: `lint` (131 arquivos, 0 erros/warnings), `typecheck`, `test` (25 arquivos, 120/120, incluindo autoconsistência em `.agent-control/` com 0 divergências), `build` e smoke test Electron (`AGENT_CONTROL_SMOKE_OK schemaVersion=3`).
+
 ## 2026-12-18 — Integração Fase 4 na `main` e Conclusão da Fase 5 (Skills)
 - `feat/phase-4-memory` integrada em `main` via fast-forward (`b861457`, local, sem `push`); criada branch `feat/phase-5-skills`.
 - Documentado `ADR-0010` (caminhos `<dataDir>/skills/global/` e `<project.rootPath>/.agents/skills/`, terminal real via `shell: true` e Credential Store `safeStorage` write-only); implementados domínio de skills/credenciais, `MarkdownSkillsStore`, `SkillsTerminalRunner`, `SafeStorageCredentialStore`, 17 canais IPC invoke + 1 push (`skills:terminal:event`, total 39 invoke + 1 push), compartilhamento de `MarkdownEditorPane`, `SkillsWorkspacePanel`, `SkillsTerminalPanel` e `CredentialsSection` (zero novas dependências, `schemaVersion = 3`).

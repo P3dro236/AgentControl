@@ -1,15 +1,24 @@
 # Estado Atual do Projeto — Agent Control
 
 **Última atualização:** 2026-12-18  
-**Fase atual do roadmap:** **Fase 5 — Skills concluída** (pronto para iniciar a **Fase 6 — IA**).
+**Fase atual do roadmap:** **Fase 6 — IA concluída** (pronto para iniciar a **Fase 7 — Histórico e métricas**).
 
-> **Separação rigorosa:** fundação desktop (Fase 0), núcleo de eventos/file watcher (Fase 1), integração **Antigravity** (Fase 2), **fluxograma visual interativo + árvore de arquivos e diffs** (Fase 3), **memória operacional em Markdown** (Fase 4) e **biblioteca de skills, terminal real e Credential Store** (Fase 5) estão implementados e validados. IA, histórico analítico e adaptadores Claude Code/Codex pertencem às Fases 6–8 e **ainda não estão implementados**.
+> **Separação rigorosa:** fundação desktop (Fase 0), núcleo de eventos/file watcher (Fase 1), integração **Antigravity** (Fase 2), **fluxograma visual interativo + árvore de arquivos e diffs** (Fase 3), **memória operacional em Markdown** (Fase 4), **biblioteca de skills, terminal real e Credential Store** (Fase 5) e **gateway de IA, questionário adaptativo, edição assistida por diff e transparência de escopo** (Fase 6) estão implementados e validados. Histórico analítico/métricas e adaptadores Claude Code/Codex pertencem às Fases 7–8 e **ainda não estão implementados**.
 
 ## Inspeção Real do Repositório
 
-- **Branch `main`:** integrada via fast-forward com a Fase 4 (`b861457`, local, sem `push`).
-- **Branch atual de trabalho:** `feat/phase-5-skills` (commits incrementais da Fase 5, local, sem `push`).
-- **Dependências:** nenhuma nova dependência adicionada nas Fases 1–5 (`react` e `react-dom` apenas).
+- **Branch `main`:** integrada via fast-forward com a Fase 5 (`e7806af`, local, sem `push`).
+- **Branch atual de trabalho:** `feat/phase-6-ai` (commits incrementais da Fase 6, local, sem `push`).
+- **Dependências:** nenhuma nova dependência adicionada nas Fases 1–6 (`react` e `react-dom` apenas).
+- **Implementado na Fase 6 (`src/`):**
+  - `src/core/domain/ai.ts` & `src/core/ports/ai-gateway-port.ts`: domínio puro de IA (`ai-gateway` ativo em `modules.ts`), catálogo base para `google-gemini` (`gemini-4-hydrogen` padrão), `openai` e `anthropic`, `normalizeOrRejectModelId` (removendo `models/` antes de validar e rejeitando legados `gemini-1.5-*`, `gemini-2.0-*`, `gemini-2.5-*`, `gemini-4-argon`), `createAiRequestId`, construtores determinísticos `buildSkillQuestionnairePrompt`, `buildSkillGenerationPrompt` e `buildMarkdownEditPrompt`, e parsers estritos `parseAdaptiveQuestionnaireOutput` (3–10 perguntas), `parseGeneratedSkillOutput` e `parseMarkdownEditOutput` (limite `512 KB` validado após normalização de `\n`).
+  - `src/adapters/ai/http-ai-gateway.ts`: `HttpAiGateway` exclusivamente no processo principal via `fetch` nativo, allowlist fixa de origens HTTPS (`generativelanguage.googleapis.com/v1/interactions` com `store: false`, `api.openai.com/v1/chat/completions` com `store: false`, `api.anthropic.com/v1/messages`), `redirect: 'error'`, leitura limitada a `1 MB`, timeout `60 s`, `AbortController` (`cancelRequest` e `cancelAll()` no `shutdown`), proteção contra TOCTOU (`expectedConfig` → `AI_CONFIG_CHANGED`), `redactSecret`, e `listRemoteModels` sob demanda com cache em `app_preferences` (`ai.config` e `ai.discovered_models`, `schemaVersion = 3`, sem segredos).
+  - `src/main/` & `src/preload/`: 7 novos canais IPC invoke (`ai:get-config`, `ai:set-config`, `ai:list-models`, `ai:generate-skill-questions`, `ai:generate-skill-markdown`, `ai:edit-markdown`, `ai:cancel`), totalizando **46 canais invoke + 1 canal push** (`47` métodos no bridge). Todas as 4 chamadas externas exigem `confirmed === true` (`CONFIRMATION_REQUIRED`) e usam `safeAiLogger`.
+  - `src/shared/components/{AiScopeDisclosureCard,AiAssistedEditBar}.tsx`, `src/modules/settings/AiSettingsSection.tsx`, `src/modules/skills/AiCreateSkillPanel.tsx` & `Icons.tsx` (`SparklesIcon`): cartão de transparência de escopo (provedor, host HTTPS, modelo, referência de credencial sem a chave, itens/bytes, payload literal exato, cancelamento antes/durante), configuração de IA no `RightDrawer` (com listagem remota confirmada e atalho `Criar skill (IA) · Ativo · F6`), assistente de criação de skill em 3 etapas com questionário adaptativo de 3–10 perguntas (somente na criação, classificação em 10 padrão ou categoria própria, preview Visual/Raw, gravação via `O_EXCL` + `createdTargetRef`), edição assistida **sem questionário** com diff unificado para skills e documentos de memória (aplicando ao editor na pilha de Undo, sem gravar em disco) e tag `Fase 6`.
+  - Correção dos 2 achados `BAIXO` da Fase 5 (`cancel()` repetido em `skills-terminal-runner.ts` e snapshot tardio em `SkillsTerminalPanel.tsx`).
+- **Testes automatizados (`tests/`):** 25 arquivos, **120 testes** passando (incluindo `ai-domain.test.ts`, `http-ai-gateway.test.ts` e autoconsistência na própria pasta `.agent-control/` com `onboardingCompleted === true` e `0` divergências).
+- **Smoke test Electron:** `AGENT_CONTROL_SMOKE_OK schemaVersion=3`, exit code `0` (Windows).
+- **Code Review independente (Fase 6):** Rodada 1 (`APROVADO COM RESSALVAS`: `0` crítico, `0` alto, `5` médio, `4` baixo — todos corrigidos em `9318831`); Rodada 2 (**`APROVADO`**: `0` crítico, `0` alto, `0` médio, `0` baixo).
 - **Implementado na Fase 5 (`src/`):**
   - `src/core/domain/skills.ts`, `src/core/domain/credentials.ts` & `src/core/ports/credential-store-port.ts`: domínio puro de skills (10 categorias padrão + personalizadas, `slugifySkillSegment`, `extractSkillMetadataFromMarkdown`, `buildInitialSkillMarkdown`, `detectSkillConflicts` para `slug_duplicate_same_scope` e `cross_scope_duplicate`, `buildNpxSkillsAddCommand` e tipos canônicos do terminal), validação de credenciais (rejeitando `__proto__`, `constructor`, `prototype`) e porta `CredentialStorePort` (com `readSecretInternal` exclusivo do `main`). `modules.ts` atualizado com `skills-manager` ativo.
   - `src/shared/utils/ansi.ts`: `stripAnsiSequences` sem caracteres de controle literais em regex.
@@ -54,9 +63,10 @@
    - Fase 2: usar `StringDecoder('utf8')` em `reconstructPendingTools`; aplicar `trimNonEmpty` em `toolCall.name`/`id`; ampliar testes explícitos dos perfis `detailed`/`diagnostic`.
    - Fase 3: fatiar subfunções em `projectSessionGraph` e `inspectProjectFileDiff`; considerar migração futura de `execFileSync`/`readFileSync` para APIs assíncronas; ampliar testes de symlinks, repo sem `HEAD` e paginação `> 5.000` eventos.
    - Fase 4: ampliar testes de symlink de diretório e troca de projeto durante `save`/`reload` em voo *(os 2 achados `BAIXO` de `MemoryWorkspacePanel.tsx` foram corrigidos na Fase 5)*.
-   - Fase 5: evitar sobrescrever `#killTimer` em chamadas repetidas de `cancel()` em `skills-terminal-runner.ts`; em `SkillsTerminalPanel.tsx`, ignorar resposta tardia de `getSkillsTerminalState` se `prev.sessionId !== null` e diferente; modularizar futuramente `src/main/ipc-handlers.ts` por domínio; ampliar testes de `EPIPE` em stdin fechado e truncamento `> 256 KB` / `> 400 chunks`.
+   - Fase 5: modularizar futuramente `src/main/ipc-handlers.ts` por domínio; ampliar testes de `EPIPE` em stdin fechado e truncamento `> 256 KB` / `> 400 chunks` *(os 2 achados `BAIXO` de `skills-terminal-runner.ts` e `SkillsTerminalPanel.tsx` foram corrigidos na Fase 6)*.
+   - Fase 6: sugestões não bloqueantes do Code Review (`.catch(() => undefined)` em `AiAssistedEditBar` após `AI_CONFIG_CHANGED`, limite de 160 chars em `expectedConfig.credentialKey` e ampliação opcional de testes de `AI_TIMEOUT`, `cancelAll()`, `store: false` OpenAI, headers Anthropic e cancelamento em voo na UI).
 
 ## Próxima Tarefa Recomendada
 
-1. Integrar `feat/phase-5-skills` em `main` via fast-forward (quando aprovado pelo mantenedor).
-2. Iniciar a **Fase 6 — IA** (`feat/phase-6-ai`): provedores/modelos configuráveis consumindo `CredentialStorePort.readSecretInternal` exclusivamente no processo principal, questionário adaptativo de 3–10 perguntas na criação de skills, geração Markdown com revisão, edição assistida sem questionário e transparência obrigatória do escopo enviado.
+1. Integrar `feat/phase-6-ai` em `main` via fast-forward (quando aprovado pelo mantenedor).
+2. Iniciar a **Fase 7 — Histórico e métricas** (`feat/phase-7-history`): duração, falhas e ferramentas, comparação de execuções, relatórios/planos de melhoria, pesquisa, filtros e testes de volume.
