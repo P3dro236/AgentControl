@@ -14,6 +14,8 @@ Requisitos:
 - não enviar histórico completo por padrão;
 - nunca registrar chave em logs.
 
+> A implementação do gateway HTTPS no processo principal (allowlist fixa de origens, `store: false`, divulgação do payload textual exato, `confirmed: true`, limite de `1 MB` e cancelamento via `AbortController`) está detalhada em [ADR-0011](../decisoes/ADR-0011-gateway-de-ia-questionario-e-transparencia.md).
+
 ## Credenciais
 Usar armazenamento seguro nativo do sistema operacional. Preferências guardam somente referência, nunca segredo em texto puro. Implementação via `electron.safeStorage` (IPC write-only) detalhada em [ADR-0010](../decisoes/ADR-0010-biblioteca-de-skills-terminal-e-credenciais.md).
 
