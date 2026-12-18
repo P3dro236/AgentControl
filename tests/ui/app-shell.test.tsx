@@ -951,4 +951,231 @@ describe('App shell da Fase 1', () => {
     fireEvent.click(notesButtons[0] as HTMLElement);
     expect(await screen.findByText('Diff indisponível')).toBeTruthy();
   });
+
+  it('cobre fluxo da aba Memoria: onboarding, escopo/localizacao, editor Visual/Raw, Copiar bruto, Undo/Redo e consistencia', async () => {
+    const writeTextMock = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: writeTextMock },
+      configurable: true,
+    });
+
+    const project = {
+      id: 'proj-1',
+      name: 'Demo',
+      rootPath: '/workspace/demo',
+      memoryLocation: 'project' as const,
+      createdAt: '2026-12-18T00:00:00.000Z',
+      updatedAt: '2026-12-18T00:00:00.000Z',
+    };
+
+    const projectStatus = {
+      scope: 'project' as const,
+      projectId: 'proj-1',
+      memoryLocation: 'project' as const,
+      memoryRootPath: '/workspace/demo/.agent-control',
+      directoriesExist: false,
+      onboardingCompleted: false,
+      requiredTotal: 7,
+      requiredPresent: 1,
+      slots: [
+        {
+          relativePath: 'TODO.md',
+          label: 'TODO',
+          kind: 'required' as const,
+          purpose: 'Pendências',
+          status: 'present' as const,
+        },
+        {
+          relativePath: 'README.md',
+          label: 'README',
+          kind: 'required' as const,
+          purpose: 'Índice',
+          status: 'missing' as const,
+        },
+      ],
+      files: [
+        {
+          relativePath: 'TODO.md',
+          name: 'TODO.md',
+          sizeBytes: 24,
+          updatedAt: '2026-12-18T00:00:00.000Z',
+          slotKind: 'required' as const,
+        },
+      ],
+      onboardingPrompt: '# Onboarding Demo\nAguarde confirmação.',
+    };
+
+    const initMock = vi.fn().mockResolvedValue({
+      ok: true,
+      data: { ...projectStatus, directoriesExist: true },
+    });
+    const setLocationMock = vi.fn().mockResolvedValue({
+      ok: true,
+      data: { ...project, memoryLocation: 'central' as const },
+    });
+    const getStatusMock = vi.fn().mockImplementation(async ({ scope }) => {
+      if (scope === 'global') {
+        return {
+          ok: true,
+          data: {
+            scope: 'global' as const,
+            memoryRootPath: '/data/memory/global',
+            directoriesExist: true,
+            onboardingCompleted: false,
+            requiredTotal: 0,
+            requiredPresent: 0,
+            slots: [],
+            files: [],
+            onboardingPrompt: '# Contexto Global',
+          },
+        };
+      }
+      return { ok: true, data: projectStatus };
+    });
+    const rawTodo = '# Tarefas\n- [ ] Revisar PR\n';
+    const readFileMock = vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        scope: 'project' as const,
+        projectId: 'proj-1',
+        relativePath: 'TODO.md',
+        absolutePath: '/workspace/demo/.agent-control/TODO.md',
+        content: rawTodo,
+        sizeBytes: rawTodo.length,
+        updatedAt: '2026-12-18T00:00:00.000Z',
+      },
+    });
+    const writeFileMock = vi.fn().mockImplementation(async ({ content }) => ({
+      ok: true,
+      data: {
+        scope: 'project' as const,
+        projectId: 'proj-1',
+        relativePath: 'TODO.md',
+        absolutePath: '/workspace/demo/.agent-control/TODO.md',
+        content,
+        sizeBytes: content.length,
+        updatedAt: '2026-12-18T01:00:00.000Z',
+      },
+    }));
+    const consistencyMock = vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        projectId: 'proj-1',
+        memoryRootPath: '/workspace/demo/.agent-control',
+        checkedAt: '2026-12-18T01:00:00.000Z',
+        filesChecked: 1,
+        findings: [
+          {
+            id: 'cf-1',
+            category: 'broken_path' as const,
+            severity: 'warning' as const,
+            documentPath: 'TODO.md',
+            reference: 'src/missing.ts',
+            message: 'Caminho ausente.',
+          },
+        ],
+        reconciliationPrompt: '# Revisão\n1. Corrigir',
+      },
+    });
+
+    setBridge(
+      createBridge({
+        listProjects: vi.fn().mockResolvedValue({ ok: true, data: [project] }),
+        getContextStatus: getStatusMock,
+        initContextStructure: initMock,
+        setContextLocation: setLocationMock,
+        readContextFile: readFileMock,
+        writeContextFile: writeFileMock,
+        validateContextConsistency: consistencyMock,
+      }),
+    );
+
+    render(<App />);
+    expect(await screen.findByText('Fase 4')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Memória' }));
+    expect(
+      await screen.findByText('Onboarding de Memória — Demo'),
+    ).toBeTruthy();
+    expect(screen.getByText('1/7 arquivos mínimos')).toBeTruthy();
+
+    // Cria estrutura de pastas (apenas diretórios).
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Criar estrutura de pastas' }),
+    );
+    expect(initMock).toHaveBeenCalledWith({
+      scope: 'project',
+      projectId: 'proj-1',
+    });
+
+    // Alterna para Global e volta para Projeto.
+    fireEvent.click(screen.getByRole('button', { name: 'Global' }));
+    expect(
+      await screen.findByText('Onboarding de Memória — Contexto Global'),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Projeto' }));
+    expect(
+      await screen.findByText('Onboarding de Memória — Demo'),
+    ).toBeTruthy();
+
+    // Abre TODO.md em modo Visual (sem marcador #).
+    fireEvent.click(screen.getByRole('button', { name: /TODO\.md/ }));
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Tarefas' }),
+    ).toBeTruthy();
+    expect(screen.queryByText('# Tarefas')).toBeNull();
+
+    // Copiar sempre copia Markdown bruto.
+    fireEvent.click(screen.getByRole('button', { name: 'Copiar' }));
+    expect(writeTextMock).toHaveBeenCalledWith(rawTodo);
+
+    // Toggle checkbox + Desfazer + Refazer.
+    const checkbox = screen.getByRole('checkbox') as HTMLInputElement;
+    expect(checkbox.checked).toBe(false);
+    fireEvent.click(checkbox);
+    expect(checkbox.checked).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Desfazer' }));
+    expect(checkbox.checked).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Refazer' }));
+    expect(checkbox.checked).toBe(true);
+
+    // Menu ⋯ -> Alternar para modo Raw -> editar -> Salvar.
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Mais opções do editor' }),
+    );
+    fireEvent.click(
+      screen.getByRole('menuitem', { name: 'Alternar para modo Raw' }),
+    );
+    const textarea = screen.getByLabelText(
+      'Editor Markdown Raw de TODO.md',
+    ) as HTMLTextAreaElement;
+    expect(textarea.value).toBe('# Tarefas\n- [x] Revisar PR\n');
+    fireEvent.change(textarea, {
+      target: { value: '# Tarefas\n- [x] Revisar PR\n- [ ] Novo item\n' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
+    expect(writeFileMock).toHaveBeenCalledWith({
+      scope: 'project',
+      projectId: 'proj-1',
+      relativePath: 'TODO.md',
+      content: '# Tarefas\n- [x] Revisar PR\n- [ ] Novo item\n',
+    });
+
+    // Validar consistência.
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Validar consistência' }),
+    );
+    expect(await screen.findByText('Caminho quebrado')).toBeTruthy();
+    expect(screen.getByText('Caminho ausente.')).toBeTruthy();
+
+    // Alterar localização para Pasta central.
+    fireEvent.change(
+      screen.getByLabelText('Localização da memória do projeto'),
+      { target: { value: 'central' } },
+    );
+    expect(setLocationMock).toHaveBeenCalledWith({
+      projectId: 'proj-1',
+      memoryLocation: 'central',
+    });
+  });
 });

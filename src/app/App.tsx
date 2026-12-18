@@ -256,6 +256,20 @@ export function App() {
     setActiveTab('files');
   }, []);
 
+  const handleProjectUpdated = useCallback((updated: ProjectRecord) => {
+    setProjects((prev) =>
+      prev.map((item) => (item.id === updated.id ? updated : item)),
+    );
+  }, []);
+
+  const handleOpenDrawerModule = useCallback(
+    (moduleId: 'files' | 'context') => {
+      setActiveTab(moduleId === 'context' ? 'memory' : 'files');
+      setDrawerOpen(false);
+    },
+    [],
+  );
+
   const registerPath = useCallback(
     async (rootPath: string): Promise<boolean> => {
       const bridge = window.agentControl;
@@ -375,11 +389,13 @@ export function App() {
           onOpenFileDiff={handleOpenFileDiff}
           onRefreshEvents={handleRefresh}
           onClearSession={() => handleSelectSession(null)}
+          onProjectUpdated={handleProjectUpdated}
         />
         <RightDrawer
           open={drawerOpen}
           graphLayout={graphLayout}
           onChangeGraphLayout={(layout) => void handleChangeGraphLayout(layout)}
+          onOpenModule={handleOpenDrawerModule}
         />
       </div>
     </div>

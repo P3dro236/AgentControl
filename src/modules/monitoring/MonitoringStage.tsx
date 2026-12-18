@@ -7,6 +7,7 @@ import type {
   SessionGraphModel,
   SystemStatus,
 } from '../../shared/ipc/contracts';
+import { MemoryWorkspacePanel } from '../context/MemoryWorkspacePanel';
 import { ProjectFilesPanel } from '../files/ProjectFilesPanel';
 import { GraphInspectorPanel } from '../graph/GraphInspectorPanel';
 import {
@@ -20,7 +21,7 @@ export type StatusLoadState =
   | { readonly kind: 'ready'; readonly status: SystemStatus }
   | { readonly kind: 'error'; readonly message: string };
 
-export type WorkspaceTab = 'graph' | 'files' | 'integration';
+export type WorkspaceTab = 'graph' | 'files' | 'memory' | 'integration';
 
 interface MonitoringStageProps {
   readonly statusState: StatusLoadState;
@@ -36,6 +37,7 @@ interface MonitoringStageProps {
   readonly onOpenFileDiff: (relativePath: string) => void;
   readonly onRefreshEvents: () => void;
   readonly onClearSession: () => void;
+  readonly onProjectUpdated?: (project: ProjectRecord) => void;
 }
 
 function summarizeEventPayload(record: PersistedEvent): string {
@@ -81,6 +83,7 @@ export function MonitoringStage({
   onOpenFileDiff,
   onRefreshEvents,
   onClearSession,
+  onProjectUpdated,
 }: MonitoringStageProps) {
   const scopeKey = `${selectedProject?.id ?? ''}:${graph?.session?.id ?? ''}`;
   const [selectionState, setSelectionState] = useState<{
@@ -105,6 +108,7 @@ export function MonitoringStage({
           [
             ['graph', 'Fluxograma'],
             ['files', 'Arquivos e Diffs'],
+            ['memory', 'Memória'],
             ['integration', 'Integração e Eventos'],
           ] as const
         ).map(([id, label]) => (
@@ -153,6 +157,13 @@ export function MonitoringStage({
             project={selectedProject}
             fileChanges={fileChanges}
             initialSelectedPath={focusedDiffPath}
+          />
+        )}
+
+        {activeTab === 'memory' && (
+          <MemoryWorkspacePanel
+            project={selectedProject}
+            onProjectUpdated={onProjectUpdated}
           />
         )}
 
@@ -285,7 +296,7 @@ export function MonitoringStage({
               Electron {statusState.status.runtime.electron} · Node{' '}
               {statusState.status.runtime.node}
             </span>
-            <span className="phase-tag phase-tag--compact tabular">Fase 3</span>
+            <span className="phase-tag phase-tag--compact tabular">Fase 4</span>
           </>
         )}
       </footer>

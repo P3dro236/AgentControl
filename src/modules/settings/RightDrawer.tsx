@@ -23,7 +23,8 @@ const DRAWER_ITEMS: readonly DrawerItem[] = [
     id: 'context',
     label: 'Memória operacional',
     detail: 'Contexto global e por projeto em Markdown.',
-    phase: 'Fase 4',
+    phase: 'Ativo · F4',
+    active: true,
   },
   {
     id: 'skills',
@@ -43,12 +44,14 @@ interface RightDrawerProps {
   readonly open: boolean;
   readonly graphLayout: GraphLayoutId;
   readonly onChangeGraphLayout: (layout: GraphLayoutId) => void;
+  readonly onOpenModule?: (moduleId: 'files' | 'context') => void;
 }
 
 export function RightDrawer({
   open,
   graphLayout,
   onChangeGraphLayout,
+  onOpenModule,
 }: RightDrawerProps) {
   return (
     <aside
@@ -102,23 +105,44 @@ export function RightDrawer({
             Módulos ({ARCHITECTURE_MODULES.length})
           </h2>
           <ul className="drawer-list">
-            {DRAWER_ITEMS.map((item) => (
-              <li key={item.id} className="drawer-item">
-                <div className="drawer-item-top">
-                  <span className="drawer-item-label">{item.label}</span>
-                  <span
-                    className={
-                      item.active
-                        ? 'module-badge module-badge--active tabular'
-                        : 'module-badge tabular'
-                    }
-                  >
-                    {item.phase}
-                  </span>
-                </div>
-                <p className="drawer-item-detail">{item.detail}</p>
-              </li>
-            ))}
+            {DRAWER_ITEMS.map((item) => {
+              const isActionable =
+                onOpenModule && (item.id === 'files' || item.id === 'context');
+              const content = (
+                <>
+                  <div className="drawer-item-top">
+                    <span className="drawer-item-label">{item.label}</span>
+                    <span
+                      className={
+                        item.active
+                          ? 'module-badge module-badge--active tabular'
+                          : 'module-badge tabular'
+                      }
+                    >
+                      {item.phase}
+                    </span>
+                  </div>
+                  <p className="drawer-item-detail">{item.detail}</p>
+                </>
+              );
+              return (
+                <li key={item.id} className="drawer-item">
+                  {isActionable ? (
+                    <button
+                      type="button"
+                      className="drawer-item-btn"
+                      onClick={() =>
+                        onOpenModule(item.id as 'files' | 'context')
+                      }
+                    >
+                      {content}
+                    </button>
+                  ) : (
+                    content
+                  )}
+                </li>
+              );
+            })}
           </ul>
         </section>
       </div>
