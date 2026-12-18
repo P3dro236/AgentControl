@@ -17,6 +17,22 @@ Registro cronológico das entregas realizadas no projeto. Mantenha novas entrada
 
 ---
 
+## 2026-12-18 — Fase 1: Core de Eventos, Ingestão Incremental e File Watcher
+- **Data:** 2026-12-18
+- **Alterações realizadas:** Integração fast-forward da Fase 0 em `main` (`3515e78`) e implementação completa da Fase 1 em `feat/phase-1-event-core`: contrato canônico `CanonicalEvent`, validação runtime (normalização UTC, rejeição de rollover), filtro de privacidade, deduplicação determinística, migração SQLite `0002_event_core` (`sessions`, `events`, `ingestion_cursors`), repositórios parametrizados, casos de uso (`IngestEventsUseCase`, `RegisterProjectUseCase`, `ListProjectsUseCase`, `QueryEventsUseCase`, `ListSessionsUseCase`), `IncrementalJsonlIngestor` (fd único anti-TOCTOU, truncamento/rotação inclusive `< 512` bytes, diagnósticos atômicos), `LocalFileObserver` (`lstatSync` sem symlinks, fallback não-recursivo, tratamento de diretórios, rename inferido), `WatcherCoordinator`, 6 canais IPC seguros e UI de registro de projetos/sessões/eventos persistidos (`unslop`). Zero novas dependências.
+- **Arquivos afetados:** `src/core/{domain,events,ports,use-cases}/*`, `src/infrastructure/{persistence,filesystem}/*`, `src/main/*`, `src/preload/index.ts`, `src/shared/ipc/*`, `src/app/*`, `src/modules/{monitoring,projects}/*`, `tests/node/*`, `tests/ui/app-shell.test.tsx`, `README.md`, `docs/produto/roadmap.md`, `.agent-control/*`.
+- **Justificativa:** Entregar a Fase 1 do roadmap com eventos reais persistidos e consultáveis, mantendo fronteiras modulares e segurança IPC/filesystem.
+- **Testes / verificações executados:** `npm run lint` (73 arquivos, 0 erros, 0 warnings), `npm run typecheck` (0 erros), `npm run test` (11 arquivos, 42/42 passando), `npm run build` (sucesso), smoke test Electron (`AGENT_CONTROL_SMOKE_OK schemaVersion=2`, `SMOKE_DB_CREATED=True`, exit code `0`) e Code Review independente em 2 rodadas (Rodada 1: 4 `ALTO`, 7 `MÉDIO`, 4 `BAIXO` corrigidos; Rodada 2: `APROVADO COM RESSALVAS` — `0` crítico, `0` alto, `1` médio corrigido em seguida, `2` baixo não bloqueantes).
+- **Resultado:** Concluído localmente (sem `push`; validação Linux pendente).
+- **Commits (`feat/phase-1-event-core`):**
+  - `17616af` — `feat(events): add canonical event contract, runtime validator, privacy filter, and deduplication`
+  - `57f1434` — `feat(core): implement event ingestion, session tracking, and migration 0002`
+  - `1263f7d` — `feat(filesystem): add cursor-based incremental ingestor and local file observer`
+  - `71ecc7e` — `feat(app): wire project registration, file watcher events, and phase 1 event inspector`
+  - `11edce6` — `fix(core): harden ingestion atomicity, session isolation, symlinks, and ui race guard`
+
+---
+
 ## 2026-12-18 — Fase 0: Fundação (Runtime Desktop, Persistência SQLite e Scaffold Modular)
 - **Data:** 2026-12-18
 - **Alterações realizadas:** Conclusão integral da Fase 0 na branch `feat/phase-0-foundation` (após commit de `.agent-control/` em `main` @ `2b24d64`): criação de `ADR-0004` e `ADR-0005`; configuração de `.gitignore`, `package.json`, `tsconfig*.json` com isolamento entre Node e Web, `electron.vite.config.ts` (preload `.cjs` para `sandbox: true` + plugin Vite `html-csp-production`), `vitest.config.ts` e `biome.json`; implementação do núcleo `src/core` (`modules`, `project`, `system-status`, portas e `GetSystemHealthUseCase`); persistência SQLite via `node:sqlite` (`WAL`, `foreign_keys = ON`, `MigrationRunner` transacional com checksum SHA-256 normalizado `CRLF` → `LF`, `0001_initial_foundation` e `SqliteProjectRepository` parametrizado); processo principal Electron (`bootstrap`, `window`, `ipc-handlers` com validação estrita de origem `file://`, frame principal, `requestSingleInstanceLock`, CSP dev e smoke test); preload isolado; shell React inicial de monitoramento seguindo a paleta mineral e a skill `unslop`; e correção integral dos 13 achados (2 `ALTO`, 7 `MÉDIO`, 4 `BAIXO`) do Code Review independente.

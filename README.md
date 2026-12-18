@@ -2,7 +2,7 @@
 
 Aplicativo desktop, local e open source para observar agentes de programação, visualizar fluxos entre agentes e ferramentas, manter memória operacional em Markdown e gerenciar skills.
 
-> **Estado:** Fase 0 (Fundação) concluída. O aplicativo desktop Electron + React + TypeScript compila e inicia localmente com persistência SQLite (`node:sqlite`), migrações versionadas e IPC isolado. Captura real de eventos, file watcher e fluxograma começam na Fase 1 ([docs/produto/roadmap.md](docs/produto/roadmap.md)).
+> **Estado:** Fase 1 (Core de eventos) concluída. O aplicativo desktop compila e inicia localmente com contrato canônico (`CanonicalEvent`), validação runtime, filtro de privacidade, deduplicação determinística, migrações SQLite `v1 → v2` (`projects`, `sessions`, `events`, `ingestion_cursors`), ingestão JSONL incremental por cursor, file watcher local e painel de consulta de eventos persistidos. A integração com o **Antigravity** começa na Fase 2 ([docs/produto/roadmap.md](docs/produto/roadmap.md)).
 
 ## Objetivos
 - Monitorar harnesses locais, começando pelo Antigravity.

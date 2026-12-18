@@ -10,10 +10,10 @@ Prioridade: validar funcionamento real antes de investir no acabamento visual.
 **Saída:** aplicativo inicia e compila localmente.
 
 ## Fase 1 — Core de eventos
-- [ ] Contrato canônico e validação runtime.
-- [ ] Ingestão incremental, deduplicação e persistência.
-- [ ] Registro de projetos/sessões.
-- [ ] File watcher.
+- [x] Contrato canônico e validação runtime.
+- [x] Ingestão incremental, deduplicação e persistência.
+- [x] Registro de projetos/sessões.
+- [x] File watcher.
 **Saída:** eventos reais persistidos e consultáveis.
 
 ## Fase 2 — Antigravity

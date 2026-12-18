@@ -2,6 +2,12 @@
 
 Registro cronológico conciso de acontecimentos e marcos técnicos relevantes do projeto. **Não** transforme este arquivo em transcrição integral de conversas.
 
+## 2026-12-18 — Integração Fase 0 na `main` e Conclusão da Fase 1 (Core de Eventos)
+- `feat/phase-0-foundation` integrada em `main` via fast-forward (`3515e78`, local, sem `push`); criada branch `feat/phase-1-event-core`.
+- Implementados contrato canônico `CanonicalEvent`, validação runtime, filtro de privacidade, deduplicação determinística, migração SQLite `0002_event_core`, ingestor JSONL incremental por cursor, `LocalFileObserver`, `WatcherCoordinator`, 6 canais IPC e UI de consulta de eventos persistidos (zero novas dependências).
+- Code Review independente em 2 rodadas: Rodada 1 apontou 4 `ALTO`, 7 `MÉDIO` e 4 `BAIXO` (corrigidos em `11edce6`); Rodada 2 emitiu `APROVADO COM RESSALVAS` (`0` crítico, `0` alto, `1` médio corrigido em seguida, `2` baixo não bloqueantes).
+- Validações verdes: `lint` (0 erros/warnings), `typecheck`, `test` (11 arquivos, 42/42), `build` e smoke test Electron (`AGENT_CONTROL_SMOKE_OK schemaVersion=2`).
+
 ## 2026-12-18 — Conclusão da Fase 0 (Fundação)
 - Commitada `.agent-control/` em `main` (`2b24d64`) e criada branch `feat/phase-0-foundation`.
 - Prova técnica local confirmou Node `v24.22.3` com `node:sqlite` nativo e ausência de Rust/`cl`; registrados `ADR-0004` (Electron + `electron-vite` + IPC seguro) e `ADR-0005` (SQLite `node:sqlite`).

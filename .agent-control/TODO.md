@@ -22,7 +22,9 @@ Lista viva de investigações, pendências, implementações planejadas, problem
 - [x] Criar `.gitignore` adequado ao ecossistema Node/TypeScript e Electron (`c4f17a7`).
 - [ ] Definir e adicionar arquivo `LICENSE` na raiz após confirmação da licença pelo mantenedor.
 - [ ] Validar build e smoke test do Electron em **Linux** (além do Windows já validado).
-- [ ] Comparar `parsed.hostname` (case-insensitive) em `isTrustedSenderUrl` para URLs `file://` (achado `BAIXO` não bloqueante do Code Review da Fase 0).
+- [x] Comparar `parsed.hostname` (case-insensitive) em `isTrustedSenderUrl` para URLs `file://` *(concluído na Fase 1)*.
+- [ ] Extrair helper `registerAuthorizedHandler` em `src/main/ipc-handlers.ts` e unificar `index` em `IncrementalIngestResult.rejected` *(achados `BAIXO` não bloqueantes do Code Review da Fase 1)*.
+- [ ] Ampliar testes unitários de `LocalFileObserver` (symlinks/diretórios), `WatcherCoordinator`, novos canais IPC e race condition em `app-shell.test.tsx`.
 - [ ] Decidir o modelo de **captura com UI fechada** (processo em segundo plano/bandeja vs. gravação contínua pelo harness com retomada por cursor).
 - [ ] Alinhar se o `Credential store` deve ser entregue na Fase 5 (Skills) ou Fase 6 (IA) em [docs/produto/roadmap.md](../docs/produto/roadmap.md).
 - [ ] Alinhar o template `.agent-control/` (9 arquivos em [docs/arquitetura/contexto-operacional.md](../docs/arquitetura/contexto-operacional.md) vs. 11 arquivos usados neste repositório) antes da Fase 4.
@@ -37,9 +39,14 @@ Lista viva de investigações, pendências, implementações planejadas, problem
 - [x] Configurar `npm run dev`, `typecheck`, `lint`, `test` e `build`.
 - [x] Validar inicialização e build local em Windows *(Linux registrado em Pendências Técnicas)*.
 
+### Fase 1 — Core de eventos *(concluída)*
+- [x] Contrato canônico (`CanonicalEvent`), validação runtime, filtro de privacidade e deduplicação determinística.
+- [x] Migração SQLite `0002_event_core` (`sessions`, `events`, `ingestion_cursors`), ingestão incremental por cursor e persistência transacional.
+- [x] Registro de projetos e rastreamento de sessões (incluindo `observedLate` e eventos fora de ordem).
+- [x] File watcher local multiplataforma (`LocalFileObserver`) e painel de consulta de eventos persistidos.
+
 ### Fases Seguintes (Visão Macro)
-- [ ] **Fase 1 — Core de eventos *(próxima)*:** contrato canônico, validação runtime, ingestão incremental, deduplicação, registro de projetos/sessões e file watcher.
-- [ ] **Fase 2 — Antigravity:** mecanismo real de log, configuração assistida/autorizada, perfis de detalhe, sessões em andamento, fixtures anonimizadas e teste E2E.
+- [ ] **Fase 2 — Antigravity *(próxima)*:** mecanismo real de log, configuração assistida/autorizada, perfis de detalhe, sessões em andamento, fixtures anonimizadas e teste E2E.
 - [ ] **Fase 3 — Fluxograma:** grafo de agentes/subagentes, mensagens direcionais, nós de ferramentas, persistência pós-conclusão, painel lateral, layouts selecionáveis, estado vazio e árvore/diffs.
 - [ ] **Fase 4 — Memória:** estrutura local/central, contexto global/projeto, prompt de onboarding, detecção de arquivos mínimos, editor visual/Raw e validação de consistência.
 - [ ] **Fase 5 — Skills:** biblioteca e escopos, editor estilo VS Code, CRUD, importação/exportação, terminal real (`npx skills add`), movimentação e conflitos, credential store.
