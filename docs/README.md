@@ -35,6 +35,8 @@ Mapa da documentação do produto. Esta documentação é a referência para imp
 - [ADR-0004 — Runtime desktop e IPC seguro](decisoes/ADR-0004-runtime-desktop-e-ipc.md)
 - [ADR-0005 — Persistência local em SQLite](decisoes/ADR-0005-persistencia-sqlite-local.md)
 - [ADR-0006 — Integração Antigravity (hooks e transcripts)](decisoes/ADR-0006-integracao-antigravity.md)
+- [ADR-0007 — Motor de grafo e layouts selecionáveis](decisoes/ADR-0007-motor-de-grafo-e-layouts.md)
+- [ADR-0008 — Árvore de arquivos e diffs honestos](decisoes/ADR-0008-arvore-de-arquivos-e-diffs.md)
 
 ### Manutenção
 Atualize o documento temático junto com mudanças de comportamento/contrato. Registre decisões estruturais em ADRs. Mantenha adiamentos em `produto/pending.md`. Não documente como implementado algo que ainda está apenas especificado.

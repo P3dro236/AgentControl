@@ -16,7 +16,7 @@ Monitoramento como tela inicial; projetos como unidade central; alternância ent
 - Seleção de agente abre painel lateral com mensagens, ferramentas, arquivos e histórico.
 
 ## Configurabilidade
-Prototipar vários layouts com o mesmo modelo de dados. Usuário escolhe visualização nas configurações. Comparar legibilidade de delegação, ida/volta, associação de ferramentas, desempenho e inspeção.
+Prototipar vários layouts com o mesmo modelo de dados. Usuário escolhe visualização nas configurações (persistida em `app_preferences`). Modos implementados na Fase 3 ([ADR-0007](../decisoes/ADR-0007-motor-de-grafo-e-layouts.md)): **Hierárquico** (delegação), **Raias Temporais** (ida e volta cronológica) e **Radial** (hub de ferramentas). Comparar legibilidade de delegação, ida/volta, associação de ferramentas, desempenho e inspeção.
 
 ## Estados
 - Ativo: canvas atualizado em tempo real.
@@ -25,7 +25,7 @@ Prototipar vários layouts com o mesmo modelo de dados. Usuário escolhe visuali
 - Dados incompletos: indicar indisponibilidade sem inventar.
 
 ## Arquivos
-Árvore de projeto, lista de alterações e diff quando versões existirem. Eventos do filesystem devem ser distinguíveis dos eventos do harness. Comandos podem ser expandidos integralmente ou apresentados resumidos.
+Árvore de projeto, lista de alterações e diff quando versões existirem ([ADR-0008](../decisoes/ADR-0008-arvore-de-arquivos-e-diffs.md): limite de 256 KB, detecção de binários, remoção rastreada e indisponibilidade explícita sem Git/`HEAD`). Eventos do filesystem devem ser distinguíveis dos eventos do harness. Comandos podem ser expandidos integralmente ou apresentados resumidos.
 
 ## Paleta
 - Obsidiana `#0E0F0E`
