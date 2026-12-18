@@ -1,0 +1,72 @@
+# TODO — Agent Control
+
+Lista viva de investigações, pendências, implementações planejadas, problemas encontrados e itens adiados. Referência principal: [docs/produto/roadmap.md](../docs/produto/roadmap.md) e [docs/produto/pending.md](../docs/produto/pending.md).
+
+## 1. Investigações e Provas Técnicas Necessárias
+
+- [ ] Escolher **runtime desktop** multiplataforma (Windows e Linux), estratégia de IPC seguro UI/processo local e empacotamento.
+- [ ] Escolher **bundler**, linter, formatador e framework de testes para o projeto React + TypeScript.
+- [ ] Escolher **banco de dados local** para eventos, sessões e índices (suporte a transações, migrações e volume).
+- [ ] Avaliar **biblioteca de grafo** e algoritmos de layout para múltiplos modos selecionáveis.
+- [ ] Investigar o **formato e mecanismo real de log/configuração do Antigravity** (validação prática antes de congelar o adaptador).
+- [ ] Definir estratégia para **detecção de sessões em andamento** e sinalização de observação tardia.
+- [ ] Definir estratégia de **correlação de delegação** quando faltarem IDs nativos.
+- [ ] Definir **política técnica de compactação/limite** de histórico preservando retenção indefinida por padrão.
+- [ ] Definir **estratégia de diff** (origem da versão anterior sem cópias indiscriminadas, além de binários, arquivos grandes e removidos).
+- [ ] Definir como será obtida a **lista e atualização de modelos padrão** por provedor de IA.
+- [ ] Definir **caminhos padrão** para pasta central de memória e skills globais em Windows e Linux.
+
+## 2. Pendências Técnicas e de Repositório
+
+- [ ] Commitar `.agent-control/` em commit dedicado (`docs: add operational memory structure`) ao iniciar a primeira sessão de execução do projeto.
+- [ ] Criar `.gitignore` adequado ao ecossistema Node/TypeScript e ao runtime desktop escolhido.
+- [ ] Definir e adicionar arquivo `LICENSE` na raiz após confirmação da licença pelo mantenedor.
+- [ ] Decidir o modelo de **captura com UI fechada** (processo em segundo plano/bandeja vs. gravação contínua pelo harness com retomada por cursor).
+- [ ] Alinhar se o `Credential store` deve ser entregue na Fase 5 (Skills) ou Fase 6 (IA) em [docs/produto/roadmap.md](../docs/produto/roadmap.md).
+- [ ] Alinhar o template `.agent-control/` (9 arquivos em [docs/arquitetura/contexto-operacional.md](../docs/arquitetura/contexto-operacional.md) vs. 11 arquivos usados neste repositório) antes da Fase 4.
+
+## 3. Próximas Implementações (Roadmap)
+
+### Fase 0 — Fundação *(próxima)*
+- [ ] Registrar ADRs das escolhas de runtime desktop e persistência local.
+- [ ] Criar scaffold React + TypeScript com estrutura modular inicial (`src/`).
+- [ ] Configurar comunicação segura (IPC) entre UI e processo local.
+- [ ] Definir camada inicial de persistência e migrações versionadas.
+- [ ] Configurar `npm run dev`, `typecheck`, `lint`, `test` e `build`.
+- [ ] Validar inicialização e build local em Windows e Linux.
+
+### Fases Seguintes (Visão Macro)
+- [ ] **Fase 1 — Core de eventos:** contrato canônico, validação runtime, ingestão incremental, deduplicação, registro de projetos/sessões e file watcher.
+- [ ] **Fase 2 — Antigravity:** mecanismo real de log, configuração assistida/autorizada, perfis de detalhe, sessões em andamento, fixtures anonimizadas e teste E2E.
+- [ ] **Fase 3 — Fluxograma:** grafo de agentes/subagentes, mensagens direcionais, nós de ferramentas, persistência pós-conclusão, painel lateral, layouts selecionáveis, estado vazio e árvore/diffs.
+- [ ] **Fase 4 — Memória:** estrutura local/central, contexto global/projeto, prompt de onboarding, detecção de arquivos mínimos, editor visual/Raw e validação de consistência.
+- [ ] **Fase 5 — Skills:** biblioteca e escopos, editor estilo VS Code, CRUD, importação/exportação, terminal real (`npx skills add`), movimentação e conflitos, credential store.
+- [ ] **Fase 6 — IA:** provedores/modelos configuráveis, questionário adaptativo (3–10 perguntas), geração Markdown com revisão, edição assistida e transparência do escopo enviado.
+- [ ] **Fase 7 — Histórico e métricas:** duração, falhas, ferramentas, comparação de execuções, relatórios, pesquisa/filtros e testes de volume.
+- [ ] **Fase 8 — Expansão:** adaptadores Claude Code e Codex, polimento visual, acessibilidade, movimento reduzido e releases/instaladores Windows/Linux.
+
+## 4. Problemas e Lacunas Encontrados
+
+*Nenhum bug de código (o repositório ainda não contém código-fonte).* As 6 tensões/lacunas documentais identificadas na auditoria inicial estão detalhadas em [CURRENT_STATE.md](CURRENT_STATE.md):
+
+1. Diffs de arquivos vs. restrição a metadados/hashes sem cópias indiscriminadas.
+2. Ambiguidade sobre captura com UI fechada no monólito desktop.
+3. Posicionamento do `Credential store` na Fase 5 vs. dependência explícita da Fase 6 (IA).
+4. Fronteira entre aviso de consumo de tokens no harness e não coleta de tokens no `CanonicalEvent`.
+5. Diferença entre template de 9 arquivos em `docs/arquitetura/contexto-operacional.md` e 11 arquivos adotados aqui.
+6. Ausência de `.gitignore` e `LICENSE` na raiz.
+
+## 5. Itens Explicitamente Adiados / Fora do Escopo da v1
+
+| Item | Estado |
+|---|---|
+| Métricas de desempenho das skills | Adiado |
+| Replay animado de sessões antigas | Fora do escopo |
+| Interface mobile | Fora do escopo (v1) |
+| Instaladores e releases | Posterior; inicialmente `clone` + `npm` |
+| Claude Code e Codex | Posterior ao Antigravity (Fase 8) |
+| Acabamento visual final | Depois da validação funcional |
+| Terminal geral para controlar agentes | Fora do escopo (terminal de skills permanece) |
+| Iniciar sessões / enviar tarefas aos harnesses | Fora do escopo |
+| Gestão de permissões / aprovações do harness | Fora do escopo |
+| Backend remoto, conta, telemetria, sync ou colaboração | Fora do escopo |

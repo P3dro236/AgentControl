@@ -1,0 +1,58 @@
+# UI/UX — Agent Control
+
+Este documento registra **somente** decisões de experiência, navegação e fluxos já confirmadas em [docs/interface/experiencia-e-visualizacao.md](../../docs/interface/experiencia-e-visualizacao.md), [docs/interface/skills-e-editor.md](../../docs/interface/skills-e-editor.md), [docs/arquitetura/contexto-operacional.md](../../docs/arquitetura/contexto-operacional.md) e [docs/seguranca/privacidade.md](../../docs/seguranca/privacidade.md).
+
+## Decisões de Experiência Confirmadas
+
+### Direção Geral
+- Interface desktop inspirada na organização de harnesses como **Claude**, **Antigravity** e **Codex**.
+- O centro da experiência é o **fluxo de execução**, não um dashboard genérico.
+
+### Navegação Principal
+- **Tela inicial:** monitoramento, organizada por projetos (unidade central).
+- Alternância entre projetos e sessões.
+- **Histórico lateral.**
+- **Menu retrátil à direita** com acesso a: Skills, arquivos/contexto, criação de skills e configurações.
+
+### Fluxograma de Execução
+- Agentes e subagentes como nós centrais no mesmo grafo.
+- Mensagens enviadas e recebidas como conexões direcionais inspecionáveis.
+- Ferramentas como pequenos nós auxiliares conectados ao agente que as acionou.
+- Fases e status visíveis sem competir visualmente com as mensagens.
+- Animações indicam atividade, encaminhamento e retorno.
+- O grafo **permanece** após a conclusão da execução.
+- Seleção de agente abre **painel lateral** com detalhes, mensagens, ferramentas, arquivos e histórico disponíveis.
+- **Configurabilidade:** prototipar múltiplos layouts sobre o mesmo modelo de dados; o usuário escolhe a visualização nas configurações.
+
+### Estados da Tela Principal
+- **Ativo:** canvas atualizado em tempo real.
+- **Sem agentes:** canvas escurecido e histórico lateral visível (sem reprodução animada de sessões antigas).
+- **Concluído:** grafo preservado.
+- **Dados incompletos:** indicar indisponibilidade explicitamente e rotular inferências, sem inventar dados.
+
+### Arquivos e Comandos
+- Árvore do projeto, lista de alterações e diff apenas quando existirem versões anterior e atual confiáveis.
+- Eventos do filesystem devem ser visualmente distinguíveis dos eventos do harness.
+- Comandos podem ser expandidos integralmente ou apresentados resumidos.
+
+### Editor de Memória e Skills
+- Inspirado no **VS Code**: árvore à esquerda, abas e editor central.
+- **Preview visual por padrão** (sem mostrar marcadores Markdown brutos).
+- **Modo Raw** acessível pelo menu de três pontos.
+- **Copiar** sempre retorna **Markdown bruto**.
+- Suporte a salvar e desfazer/refazer.
+- **Terminal real** integrado para skills (ex.: `npx skills add`), exibindo o comando completo e deixando claro que a execução é local e responsabilidade do usuário.
+
+### Fluxos de IA e Onboarding
+- **Criação de skill por IA:** descrição livre → questionário adaptativo de 3 a 10 perguntas → classificação → geração Markdown → preview/edição → confirmação → gravação.
+- **Edição assistida por IA:** instrução direta (**sem questionário**) propondo diff/preview antes de salvar.
+- **Transparência obrigatória:** identificar provedor e modelo, mostrar o conteúdo/escopo que será enviado e permitir cancelar antes do envio.
+- **Onboarding de memória:** mostra o caminho absoluto e gera prompt preenchido para o harness inspecionar o projeto e propor mudanças mediante confirmação.
+
+## Pendente (Não Definido Ainda)
+
+- Wireframes detalhados, dimensões exatas de painéis e breakpoints de janela desktop.
+- Lista definitiva de algoritmos/layouts de grafo a comparar nos protótipos da Fase 3.
+- Mapa de atalhos de teclado e detalhes finos de navegação por foco/acessibilidade (Fase 8).
+- Desenho de telas analíticas, comparação de execuções e relatórios (Fase 7).
+- Fluxos visuais detalhados de configuração assistida/autorização de adaptadores e movimentação/resolução de conflitos de skills.

@@ -1,0 +1,53 @@
+# Decisões Confirmadas — Agent Control
+
+Este documento registra **apenas** decisões de arquitetura, produto e processo explicitamente confirmadas na documentação oficial ou pelo mantenedor do projeto. Hipóteses e escolhas dependentes de prova técnica permanecem em [TODO.md](TODO.md) e [docs/produto/pending.md](../docs/produto/pending.md).
+
+## DEC-001 — Arquitetura Inicial e Stack Base
+- **Status:** Aceita
+- **Decisão:** Monólito modular local usando **React + TypeScript** (substituindo Angular), com suporte a **Windows e Linux** desde o início, sem backend remoto, sem microsserviços e sem Docker como requisito inicial.
+- **Justificativa:** O produto integra fontes locais, observa arquivos, mantém histórico e fornece UI desktop, sem necessidade de infraestrutura remota ou serviços independentes.
+- **Consequências:** Menor complexidade operacional; exige respeito rigoroso às fronteiras entre módulos. Runtime desktop e banco local permanecem pendentes de prova técnica.
+- **Referências:** [ADR-0001](../docs/decisoes/ADR-0001-arquitetura-inicial.md), [docs/arquitetura/visao-geral.md](../docs/arquitetura/visao-geral.md), [docs/operacao/desenvolvimento-build.md](../docs/operacao/desenvolvimento-build.md).
+
+## DEC-002 — Memória Operacional e Skills em Markdown
+- **Status:** Aceita
+- **Decisão:** Contexto operacional e skills serão armazenados como arquivos Markdown locais. O usuário escolhe manter a memória do projeto dentro do repositório (`.agent-control/`) ou em pasta central. O Agent Control cria a estrutura de diretórios; o harness analisa o projeto e cria/atualiza o conteúdo mediante confirmação.
+- **Justificativa:** Portabilidade entre harnesses, legibilidade humana, facilidade de versionamento com o código e preservação entre sessões.
+- **Consequências:** O editor deve preservar o Markdown bruto (Raw); a responsabilidade pelo conteúdo técnico do projeto é do harness/agente sob confirmação do usuário.
+- **Referências:** [ADR-0002](../docs/decisoes/ADR-0002-memoria-markdown.md), [docs/arquitetura/contexto-operacional.md](../docs/arquitetura/contexto-operacional.md), [docs/interface/skills-e-editor.md](../docs/interface/skills-e-editor.md).
+
+## DEC-003 — Observabilidade via Harness e Fidelidade de Eventos
+- **Status:** Princípio aceito (mecanismo técnico pendente por integração)
+- **Decisão:** Capturar execuções via logs estruturados configurados no próprio harness mediante autorização explícita (com backup quando aplicável), complementados por file watcher independente. Todos os eventos são classificados como `native`, `derived` ou `inferred`.
+- **Justificativa:** Permitir acompanhar delegações, mensagens, ferramentas e fases sem controlar o harness nem inventar relações.
+- **Consequências:** Capacidades variam por harness; níveis maiores de verbosidade podem aumentar o consumo de tokens no harness; eventos ausentes devem ser exibidos como indisponíveis, nunca simulados.
+- **Referências:** [ADR-0003](../docs/decisoes/ADR-0003-observabilidade-harness.md), [docs/arquitetura/modelo-de-eventos.md](../docs/arquitetura/modelo-de-eventos.md), [docs/integracoes/adaptadores.md](../docs/integracoes/adaptadores.md).
+
+## DEC-004 — Ordem de Integrações e Prioridade de Engenharia
+- **Status:** Aceita
+- **Decisão:** **Antigravity** é a primeira integração real (Fase 2); **Claude Code** e **Codex** ficam para a fase de expansão (Fase 8). O funcionamento real e a integridade da captura têm prioridade estrita sobre o acabamento visual final.
+- **Justificativa:** Validar o núcleo de observabilidade em um harness real antes de multiplicar adaptadores ou investir em polimento estético.
+- **Referências:** [docs/produto/visao-e-requisitos.md](../docs/produto/visao-e-requisitos.md), [docs/produto/roadmap.md](../docs/produto/roadmap.md), [docs/produto/pending.md](../docs/produto/pending.md).
+
+## DEC-005 — Privacidade Local-First e Fronteiras de Segurança
+- **Status:** Aceita
+- **Decisão:** Monitoramento 100% offline, sem conta, telemetria ou sincronização remota. A única saída externa opcional é a chamada a APIs de IA configuradas pelo usuário, com chave no Credential Store nativo do SO, exibição prévia de provedor/modelo/escopo e opção de cancelar. O Agent Control não inicia sessões, não altera permissões do harness e trata logs de agentes como dados não confiáveis.
+- **Justificativa:** Proteger o código e a privacidade do desenvolvedor e evitar conflito ou enfraquecimento do modelo de segurança dos harnesses.
+- **Referências:** [docs/seguranca/privacidade.md](../docs/seguranca/privacidade.md), [docs/produto/visao-e-requisitos.md](../docs/produto/visao-e-requisitos.md).
+
+## DEC-006 — Persistência Transacional e Retenção Indefinida
+- **Status:** Aceita
+- **Decisão:** Retenção indefinida do histórico local por padrão, sem remoção automática silenciosa (expondo tamanho, exportação/backup e exclusão explícita). A persistência de eventos ocorre de forma transacional **antes** da atualização da UI.
+- **Justificativa:** Garantir confiabilidade e recuperabilidade do histórico de execuções após interrupções.
+- **Referências:** [docs/dados/persistencia-local.md](../docs/dados/persistencia-local.md), [docs/arquitetura/visao-geral.md](../docs/arquitetura/visao-geral.md).
+
+## DEC-007 — Direção Visual Base
+- **Status:** Aceita (tokens detalhados pendentes)
+- **Decisão:** Interface desktop dark técnica e minimalista, centrada no fluxograma de execução (não dashboard genérico), com paleta base confirmada (`#0E0F0E`, `#ECECE7`, `#D96B43`, `#161816`, `#868A83`), sem gradientes/glows genéricos de IA, suporte a múltiplos layouts selecionáveis e respeito a `prefers-reduced-motion`.
+- **Referências:** [docs/interface/experiencia-e-visualizacao.md](../docs/interface/experiencia-e-visualizacao.md), [design/DESIGN_SYSTEM.md](design/DESIGN_SYSTEM.md), [design/UI_UX.md](design/UI_UX.md).
+
+## DEC-008 — Política de Versionamento Git Incremental
+- **Status:** Aceita (confirmada pelo mantenedor em 2026-12-18)
+- **Decisão:** Na primeira sessão (exclusiva de inicialização da memória operacional), não realizar commits ou pushes. A partir do início da execução/desenvolvimento do projeto (Fase 0 em diante), o **versionamento incremental com commits locais** em Conventional Commits a cada unidade lógica concluída (sem `push` automático) é obrigatório em todas as sessões.
+- **Justificativa:** Resolver a instrução da etapa de bootstrap sem mutar o histórico antes do início da execução, garantindo histórico granular, limpo e rastreável durante todo o desenvolvimento.
+- **Referências:** [AGENT_INSTRUCTIONS.md](AGENT_INSTRUCTIONS.md).

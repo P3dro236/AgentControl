@@ -1,0 +1,127 @@
+# Arquitetura — Agent Control
+
+Resumo consolidado de [docs/arquitetura/visao-geral.md](../docs/arquitetura/visao-geral.md), [docs/arquitetura/modelo-de-eventos.md](../docs/arquitetura/modelo-de-eventos.md), [docs/arquitetura/contexto-operacional.md](../docs/arquitetura/contexto-operacional.md), [docs/integracoes/adaptadores.md](../docs/integracoes/adaptadores.md), [docs/integracoes/antigravity.md](../docs/integracoes/antigravity.md), [docs/dados/persistencia-local.md](../docs/dados/persistencia-local.md) e ADRs [0001](../docs/decisoes/ADR-0001-arquitetura-inicial.md), [0002](../docs/decisoes/ADR-0002-memoria-markdown.md) e [0003](../docs/decisoes/ADR-0003-observabilidade-harness.md).
+
+## Arquitetura Definida
+
+**Monólito modular local.** UI, core de domínio/eventos, adaptadores e infraestrutura local pertencem a um único aplicativo desktop, sem microsserviços nem backend hospedado.
+
+### Estrutura de Diretórios Sugerida (Planejada — ainda não criada)
+
+```text
+src/
+  app/
+  modules/{projects,monitoring,graph,history,files,context,skills,settings}/
+  core/{domain,events,ports,use-cases}/
+  adapters/{harness/{antigravity,claude-code,codex},ai}/
+  infrastructure/{filesystem,persistence,process,credentials}/
+  shared/{components,types,utils}/
+docs/
+```
+
+## Stack Tecnológica
+
+| Camada | Estado | Definição |
+|---|---|---|
+| UI e linguagem | **Confirmada** | React + TypeScript (Angular substituído conforme ADR-0001) |
+| Gerenciamento de pacotes / scripts | **Confirmada** | `npm` (`dev`, `typecheck`, `lint`, `test`, `build` planejados) |
+| Memória operacional e skills | **Confirmada** | Arquivos Markdown locais (ADR-0002) |
+| Armazenamento de segredos | **Confirmada** | Credential Store nativo do sistema operacional |
+| Runtime desktop multiplataforma | **Pendente** | A definir após prova técnica (Windows e Linux) |
+| Bundler, linter, formatador e test runner | **Pendente** | A definir na Fase 0 |
+| Banco local (eventos e índices) | **Pendente** | A definir após prova técnica |
+| Biblioteca de grafo e layouts | **Pendente** | A definir após prova técnica |
+
+## Módulos Previstos e Responsabilidades
+
+| Módulo | Responsabilidade |
+|---|---|
+| **Projects** | Registro, descoberta e configuração por projeto |
+| **Integration Manager** | Instalação/configuração autorizada de adaptadores, backup e diagnóstico |
+| **Ingestion** | Leitura incremental de fontes locais com controle de cursor |
+| **Adapters** | Tradução de formatos específicos de cada harness para eventos canônicos |
+| **Event Core** | Validação runtime, correlação, deduplicação e roteamento |
+| **File Observer** | Observação de mudanças no filesystem independentemente do harness |
+| **Session Graph** | Projeção de eventos canônicos em nós e arestas |
+| **History/Analytics** | Consulta histórica, métricas (duração, falhas, ferramentas) e comparação |
+| **Context Manager** | Estrutura Markdown, onboarding e verificação de consistência |
+| **Skills Manager** | Biblioteca global/projeto, editor visual/Raw, conflitos e terminal real |
+| **AI Gateway** | Comunicação opcional com provedores externos de IA |
+| **Persistence** | Armazenamento transacional local de índices, sessões e eventos |
+
+## Comunicação entre Componentes e Fluxo de Dados
+
+```text
+Harness (log estruturado) ──▶ Adaptador ──┐
+                                          ├──▶ Normalizador ──▶ Event Core ──▶ Persistência Local ──▶ React UI
+Sistema de arquivos ──▶ File Watcher ─────┘
+```
+
+### Regras Arquiteturais Obrigatórias
+- Adaptadores **não** importam UI.
+- UI **não** lê logs diretamente.
+- Persistência grava eventos **antes** da atualização visual; cursor só avança após gravação confirmada.
+- Serviços locais restringem acesso apenas aos caminhos necessários.
+- Falha de adaptador não pode corromper o histórico.
+- Comunicação segura (IPC) entre UI e processo local será definida junto com a escolha do runtime desktop na Fase 0.
+- Logs e conteúdos de agentes são dados não confiáveis (nunca instruções executáveis pelo Agent Control).
+
+## Integrações com Harnesses
+
+Contrato conceitual `HarnessAdapter` ([docs/integracoes/adaptadores.md](../docs/integracoes/adaptadores.md)):
+
+- `detect(): Promise<DetectionResult>`
+- `inspectCapabilities(): Promise<AdapterCapabilities>`
+- `configure(options: AdapterConfiguration): Promise<ConfigurationResult>`
+- `readEvents(cursor?: string): AsyncIterable<CanonicalEvent>`
+- `getDiagnostics(): Promise<AdapterDiagnostics>`
+- `uninstall?(): Promise<void>`
+
+**Ordem e regras:**
+- **Antigravity** é a primeira integração (Fase 2); **Claude Code** e **Codex** ficam para a Fase 8.
+- Declarar explicitamente capacidades suportadas vs. indisponíveis; nunca simular.
+- Mostrar alterações, fazer backup quando aplicável e pedir autorização antes de modificar arquivos do harness; nunca alterar permissões ou políticas do harness.
+- Perfis de detalhe previstos para o Antigravity (sujeitos a validação real): `Essencial`, `Detalhado` e `Diagnóstico` (com aviso de possível aumento de tokens no harness).
+
+## Modelo Canônico de Eventos (Conceitual)
+
+Contrato em [docs/arquitetura/modelo-de-eventos.md](../docs/arquitetura/modelo-de-eventos.md) — **validar contra logs reais antes de congelar a API interna**.
+
+- **Envelope `CanonicalEvent`:** `id`, `schemaVersion: 1`, `source` (`harness`, `adapterVersion`, `originalEventType?`, `sourcePath?`), `projectId`, `sessionId?`, `occurredAt`, `receivedAt`, `sequence?`, `correlationId?`, `causationId?`, `actor?` (`agent | subagent | tool | user | system | unknown`), `type`, `data`, `fidelity`.
+- **Categorias de eventos:** sessão (`started`, `updated`, `completed`, `failed`), agente (`started`, `delegated`, `message.sent`, `message.received`, `completed`, `failed`), ferramenta (`started`, `completed`, `failed`), arquivo (`created`, `modified`, `deleted`, `renamed`), fase (`changed`) e diagnóstico.
+- **Payloads conceituais:** `AgentMessage`, `ToolInvocation`, `FileChange`.
+- **Fidelidade:** `native` (emitido pelo harness/filesystem), `derived` (transformação determinística), `inferred` (hipótese — UI deve rotular).
+- **Deduplicação e ordenação:** preferir ID nativo; sem ID, usar chave determinística com fonte, sessão, sequência e hash do payload (nunca timestamp isolado). Persistir eventos fora de ordem preservando `occurredAt` e `receivedAt`.
+- **Privacidade:** ocultação de argumentos/resultados aplicada **antes** da persistência quando configurada. **Tokens e custo estimado não são coletados.**
+
+## Persistência Local
+
+| Dado | Armazenamento |
+|---|---|
+| Projetos e preferências | Índice local |
+| Sessões e eventos | Banco local a definir |
+| Mensagens | Local, conforme verbosidade e filtros |
+| Mudanças de arquivo | Metadados e hashes (evitar cópias indiscriminadas) |
+| Contexto e skills | Arquivos Markdown |
+| Chaves de API | Credential Store nativo do SO (preferências guardam só referência) |
+
+- Retenção indefinida por padrão; expor tamanho, exportação/backup local e exclusão explícita (sem remoção automática).
+- Escritas transacionais, migrações versionadas e recuperação após interrupção.
+- Diffs exigem versões anterior e atual confiáveis; se ausentes, informar indisponibilidade sem reconstruir conteúdo inexistente.
+
+## Decisões Técnicas Ainda Pendentes
+
+Conforme [docs/produto/pending.md](../docs/produto/pending.md) e auditoria documental:
+
+1. Runtime desktop, comunicação IPC segura e empacotamento multiplataforma.
+2. Bundler, linter, formatador e framework de testes.
+3. Tecnologia do banco local para eventos e índices.
+4. Biblioteca de grafo e algoritmos de layout.
+5. Formato e mecanismo real de log/configuração do Antigravity.
+6. Mecanismo para detecção de sessões em andamento (e marcação de observação tardia).
+7. Correlação de delegação quando faltarem IDs nativos.
+8. Política técnica de compactação/limite de histórico mantendo retenção indefinida por padrão.
+9. Estratégia de diff (incluindo origem da versão anterior sem cópias indiscriminadas, binários, arquivos grandes e removidos).
+10. Mecanismo exato de captura com UI fechada (processo em segundo plano/bandeja vs. retomada incremental por cursor após reabertura).
+11. Lista e atualização de modelos padrão por provedor de IA.
+12. Caminhos padrão da pasta central de memória e skills globais em Windows e Linux.
