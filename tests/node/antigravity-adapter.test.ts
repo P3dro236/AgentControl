@@ -13,6 +13,7 @@ import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   AntigravityAdapter,
+  isTrustedTranscriptPath,
   textReferencesProjectRoot,
 } from '../../src/adapters/harness/antigravity';
 import { CANONICAL_EVENT_TYPES } from '../../src/core/events';
@@ -348,6 +349,90 @@ describe('AntigravityAdapter (E2E e contrato)', () => {
           authorized: true,
         }),
       ).toThrow(/link simbólico/i);
+    } finally {
+      persistence.close();
+    }
+  });
+
+  it('restringe transcriptPath vindo de hooks aos diretorios brain do Antigravity', () => {
+    expect(
+      isTrustedTranscriptPath(
+        '/home/dev/.gemini/antigravity/brain/conv-123/.system_generated/logs/transcript.jsonl',
+        '/home/dev/.gemini',
+        'linux',
+      ),
+    ).toBe(true);
+    expect(
+      isTrustedTranscriptPath(
+        'C:\\dev\\.gemini\\antigravity-ide\\brain\\abc_1\\.system_generated\\logs\\transcript.jsonl',
+        'C:\\dev\\.gemini',
+        'win32',
+      ),
+    ).toBe(true);
+    expect(
+      isTrustedTranscriptPath('/etc/passwd', '/home/dev/.gemini', 'linux'),
+    ).toBe(false);
+    expect(
+      isTrustedTranscriptPath(
+        '/home/dev/.gemini/antigravity/brain/../../other/transcript.jsonl',
+        '/home/dev/.gemini',
+        'linux',
+      ),
+    ).toBe(false);
+    expect(
+      isTrustedTranscriptPath(
+        '/home/dev/.gemini/antigravity/brain/conv-123/notes.md',
+        '/home/dev/.gemini',
+        'linux',
+      ),
+    ).toBe(false);
+
+    const root = makeTempDir('ac-ag-trust-');
+    const dataDir = join(root, 'data');
+    const geminiHome = join(root, '.gemini');
+    const projectDir = join(root, 'repo');
+    const secretFile = join(root, 'secret.jsonl');
+    mkdirSync(projectDir, { recursive: true });
+    mkdirSync(geminiHome, { recursive: true });
+    writeFileSync(
+      secretFile,
+      '{"role":"user","step_idx":1,"content":"SHOULD_NOT_BE_READ"}\n',
+      'utf8',
+    );
+
+    const persistence = new SqlitePersistence(':memory:');
+    persistence.migrate(ALL_MIGRATIONS);
+    try {
+      const { project } = new RegisterProjectUseCase(
+        persistence.projects,
+        sha256Hex,
+      ).execute({ name: 'repo', rootPath: projectDir });
+
+      const streamDir = join(dataDir, 'streams', project.id);
+      mkdirSync(streamDir, { recursive: true });
+      writeFileSync(
+        join(streamDir, 'antigravity-hooks.jsonl'),
+        `${JSON.stringify({
+          capturedAt: '2026-12-18T02:00:00.000Z',
+          payload: {
+            hookEventName: 'SessionStart',
+            conversationId: 'conv-hook-1',
+            transcriptPath: secretFile,
+          },
+        })}\n`,
+        'utf8',
+      );
+
+      const adapter = new AntigravityAdapter({
+        persistence,
+        ingestEvents: new IngestEventsUseCase(persistence, sha256Hex),
+        dataDir,
+        geminiHomeDir: geminiHome,
+      });
+
+      const summary = adapter.syncProject(project);
+      expect(summary.sessionsDiscovered).toBe(0);
+      expect(summary.sourcesRead).toBe(1);
     } finally {
       persistence.close();
     }

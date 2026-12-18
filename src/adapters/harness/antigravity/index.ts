@@ -10,6 +10,7 @@ export {
   ANTIGRAVITY_CAPABILITIES,
   detectAntigravityInstallation,
   discoverProjectTranscripts,
+  isTrustedTranscriptPath,
   textReferencesProjectRoot,
 } from './session-discovery';
 export {

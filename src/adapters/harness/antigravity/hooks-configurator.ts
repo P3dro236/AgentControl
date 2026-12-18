@@ -69,10 +69,15 @@ export function resolveAntigravityProjectPaths(
 }
 
 function assertNotSymlinkIfExists(targetPath: string): void {
-  if (!existsSync(targetPath)) {
-    return;
+  let stats: ReturnType<typeof lstatSync>;
+  try {
+    stats = lstatSync(targetPath);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      return;
+    }
+    throw error;
   }
-  const stats = lstatSync(targetPath);
   if (stats.isSymbolicLink()) {
     throw new Error(
       `Operação bloqueada: caminho é um link simbólico (${targetPath}).`,
@@ -148,6 +153,7 @@ export function previewAntigravityConfiguration(
   enableDiagnosticRule: boolean,
 ): ConfigurationPreview {
   const paths = resolveAntigravityProjectPaths(project, dataDir);
+  assertNotSymlinkIfExists(resolve(project.rootPath));
   assertNotSymlinkIfExists(paths.agentsDir);
   assertNotSymlinkIfExists(paths.hooksJsonPath);
 
@@ -218,6 +224,7 @@ export function applyAntigravityConfiguration(
   enableDiagnosticRule: boolean,
 ): ConfigurationPreview {
   const paths = resolveAntigravityProjectPaths(project, dataDir);
+  assertNotSymlinkIfExists(resolve(project.rootPath));
   assertNotSymlinkIfExists(paths.agentsDir);
   assertNotSymlinkIfExists(paths.hooksJsonPath);
   assertNotSymlinkIfExists(paths.hooksBackupPath);
@@ -259,8 +266,10 @@ export function uninstallAntigravityConfiguration(
   dataDir: string,
 ): void {
   const paths = resolveAntigravityProjectPaths(project, dataDir);
+  assertNotSymlinkIfExists(resolve(project.rootPath));
   assertNotSymlinkIfExists(paths.agentsDir);
   assertNotSymlinkIfExists(paths.hooksJsonPath);
+  assertNotSymlinkIfExists(paths.hooksBackupPath);
   assertNotSymlinkIfExists(paths.rulesDir);
   assertNotSymlinkIfExists(paths.diagnosticRulePath);
   assertNotSymlinkIfExists(paths.collectorScriptPath);

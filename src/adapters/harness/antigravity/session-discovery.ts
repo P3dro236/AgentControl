@@ -1,6 +1,5 @@
 import {
   closeSync,
-  existsSync,
   fstatSync,
   lstatSync,
   openSync,
@@ -21,6 +20,7 @@ const PRODUCT_DIRS = [
 const MAX_DISCOVERED_TRANSCRIPTS = 50;
 const SAMPLE_BYTES = 64 * 1024;
 const BOUNDARY_CHARS = new Set(['/', '\\', '"', "'", ' ', '\n', '\r', '\t']);
+const SAFE_CONVERSATION_ID_REGEX = /^[a-zA-Z0-9_-]+$/;
 
 export const ANTIGRAVITY_CAPABILITIES: AdapterCapabilities = {
   sessions: 'available',
@@ -42,15 +42,49 @@ export interface DiscoveredTranscript {
 }
 
 function isRealDirectory(targetPath: string): boolean {
-  if (!existsSync(targetPath)) {
-    return false;
-  }
   try {
     const stats = lstatSync(targetPath);
     return !stats.isSymbolicLink() && stats.isDirectory();
   } catch {
     return false;
   }
+}
+
+export function isTrustedTranscriptPath(
+  candidatePath: string,
+  geminiHomeDir: string,
+  platform: string = process.platform,
+): boolean {
+  if (candidatePath.trim().length === 0 || geminiHomeDir.trim().length === 0) {
+    return false;
+  }
+  const pathImpl = platform === 'win32' ? win32 : posix;
+  const resolvedCandidate = normalizeForMatch(
+    pathImpl.resolve(candidatePath),
+    platform,
+  );
+  const resolvedHome = normalizeForMatch(
+    pathImpl.resolve(geminiHomeDir),
+    platform,
+  );
+
+  for (const product of PRODUCT_DIRS) {
+    const prefix = `${resolvedHome}/${product}/brain/`;
+    const suffix = '/.system_generated/logs/transcript.jsonl';
+    if (
+      resolvedCandidate.startsWith(prefix) &&
+      resolvedCandidate.endsWith(suffix)
+    ) {
+      const conversationId = resolvedCandidate.slice(
+        prefix.length,
+        resolvedCandidate.length - suffix.length,
+      );
+      if (SAFE_CONVERSATION_ID_REGEX.test(conversationId)) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 export function detectAntigravityInstallation(

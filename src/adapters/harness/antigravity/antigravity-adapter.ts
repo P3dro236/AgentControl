@@ -1,11 +1,4 @@
-import {
-  closeSync,
-  existsSync,
-  fstatSync,
-  lstatSync,
-  openSync,
-  readSync,
-} from 'node:fs';
+import { closeSync, fstatSync, lstatSync, openSync, readSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import type {
@@ -43,6 +36,7 @@ import {
   ANTIGRAVITY_CAPABILITIES,
   detectAntigravityInstallation,
   discoverProjectTranscripts,
+  isTrustedTranscriptPath,
 } from './session-discovery';
 import {
   createTranscriptCorrelationState,
@@ -116,11 +110,12 @@ function readIncrementalLines(
   existingCursor: IngestionCursor | null,
   nowIso: string,
 ): ReadIncrementalLinesResult | null {
-  if (!existsSync(filePath)) {
-    return null;
-  }
-  const lstats = lstatSync(filePath);
-  if (lstats.isSymbolicLink() || !lstats.isFile()) {
+  try {
+    const lstats = lstatSync(filePath);
+    if (lstats.isSymbolicLink() || !lstats.isFile()) {
+      return null;
+    }
+  } catch {
     return null;
   }
 
@@ -322,7 +317,14 @@ export class AntigravityAdapter implements HarnessAdapterPort {
             receivedAt: nowIso,
             lineNumber,
           });
-          if (out.discoveredTranscriptPath) {
+          if (
+            out.discoveredTranscriptPath &&
+            isTrustedTranscriptPath(
+              out.discoveredTranscriptPath,
+              this.#geminiHomeDir,
+              this.#platform,
+            )
+          ) {
             const convId = inferConversationIdFromPath(
               out.discoveredTranscriptPath,
             );
@@ -363,6 +365,11 @@ export class AntigravityAdapter implements HarnessAdapterPort {
       transcriptPath,
       conversationId,
     ] of linkedTranscripts.entries()) {
+      const existingSession =
+        this.#persistence.sessions.findById(conversationId);
+      if (existingSession && existingSession.projectId !== project.id) {
+        continue;
+      }
       const sourceKey = `antigravity:transcript:${project.id}:${conversationId}`;
       const tRead = readIncrementalLines(
         transcriptPath,
