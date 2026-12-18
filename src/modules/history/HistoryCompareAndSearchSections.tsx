@@ -58,7 +58,7 @@ export function HistoryCompareSection({
             value={baseSessionId}
             onChange={(e) => onChangeBase(e.target.value)}
           >
-            <option value="">Selecione...</option>
+            <option value="">Selecione…</option>
             {sessions.map((item) => (
               <option key={item.session.id} value={item.session.id}>
                 {item.session.title ?? item.session.id} ({item.session.status})
@@ -74,7 +74,7 @@ export function HistoryCompareSection({
             value={candidateSessionId}
             onChange={(e) => onChangeCandidate(e.target.value)}
           >
-            <option value="">Selecione...</option>
+            <option value="">Selecione…</option>
             {sessions.map((item) => (
               <option key={item.session.id} value={item.session.id}>
                 {item.session.title ?? item.session.id} ({item.session.status})
@@ -100,9 +100,7 @@ export function HistoryCompareSection({
         </button>
       </div>
 
-      {loading && (
-        <p className="diagnostics-message">Calculando comparação...</p>
-      )}
+      {loading && <p className="diagnostics-message">Calculando comparação…</p>}
 
       {!loading && comparison && (
         <>
@@ -118,7 +116,12 @@ export function HistoryCompareSection({
 
           <section className="history-card">
             <h3 className="panel-heading">Deltas (B − A)</h3>
-            <div className="history-table-wrap">
+            <section
+              className="history-table-wrap"
+              // biome-ignore lint/a11y/noNoninteractiveTabindex: scrollable table region must be keyboard-focusable
+              tabIndex={0}
+              aria-label="Tabela de deltas entre sessões"
+            >
               <table className="history-table">
                 <caption className="sr-only">
                   Diferenças entre a sessão base A e a sessão comparada B
@@ -240,13 +243,18 @@ export function HistoryCompareSection({
                   </tr>
                 </tbody>
               </table>
-            </div>
+            </section>
           </section>
 
           {comparison.toolComparisons.length > 0 && (
             <section className="history-card">
               <h3 className="panel-heading">Comparação por ferramenta</h3>
-              <div className="history-table-wrap">
+              <section
+                className="history-table-wrap"
+                // biome-ignore lint/a11y/noNoninteractiveTabindex: scrollable table region must be keyboard-focusable
+                tabIndex={0}
+                aria-label="Tabela comparativa por ferramenta"
+              >
                 <table className="history-table">
                   <caption className="sr-only">
                     Invocações, falhas e duração média por ferramenta entre A e
@@ -302,7 +310,7 @@ export function HistoryCompareSection({
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </section>
             </section>
           )}
 
@@ -370,7 +378,7 @@ export function HistoryEventsSection({
           type="search"
           className="memory-new-file-input history-search-input"
           aria-label="Pesquisar texto nos eventos"
-          placeholder="Texto literal (ex.: run_command, 100%)..."
+          placeholder="Texto literal (ex.: run_command, 100%)…"
           value={query}
           onChange={(e) => onChangeQuery(e.target.value)}
         />
@@ -432,7 +440,7 @@ export function HistoryEventsSection({
           className="rail-action-btn rail-action-btn--primary"
           disabled={loading}
         >
-          {loading ? 'Buscando...' : 'Pesquisar eventos'}
+          {loading ? 'Buscando…' : 'Pesquisar eventos'}
         </button>
       </form>
 
@@ -441,7 +449,7 @@ export function HistoryEventsSection({
           <div className="ai-scope-header">
             <span className="memory-field-caption tabular">
               Exibindo {result.events.length} de {result.totalMatching} eventos
-              (offset {result.offset})
+              (a partir do item {result.offset + 1})
             </span>
             <div className="history-row-actions">
               <button

@@ -138,9 +138,9 @@ export function AiCreateSkillPanel({
     });
   }, [description, effectiveScope, orderedAnswers, project?.name]);
 
-  const missingRequiredAnswers = questions.some(
-    (q) => q.required && (answersById[q.id] ?? '').trim().length === 0,
-  );
+  const questionFieldRefs = useRef<
+    Map<string, HTMLInputElement | HTMLSelectElement>
+  >(new Map());
 
   const cancelInFlight = () => {
     const reqId = activeRequestIdRef.current;
@@ -493,7 +493,7 @@ export function AiCreateSkillPanel({
 
       {step === 'scope-questions' && questionsPrompt && (
         <AiScopeDisclosureCard
-          title="Etapa 1 — Gerar questionário adaptativo"
+          title="Etapa 1: Gerar questionário adaptativo"
           provider={provider}
           model={model}
           credentialKey={credentialKey}
@@ -513,8 +513,21 @@ export function AiCreateSkillPanel({
       {step === 'questions' && (
         <form
           className="ai-edit-form"
+          noValidate
           onSubmit={(e) => {
             e.preventDefault();
+            const firstMissing = questions.find(
+              (q) =>
+                q.required && (answersById[q.id] ?? '').trim().length === 0,
+            );
+            if (firstMissing) {
+              setErrorMessage(
+                `Preencha a pergunta obrigatória: "${firstMissing.prompt}"`,
+              );
+              questionFieldRefs.current.get(firstMissing.id)?.focus();
+              return;
+            }
+            setErrorMessage(null);
             void refreshConfig().then(() => {
               if (mountedRef.current) {
                 setStep('scope-generate');
@@ -523,8 +536,7 @@ export function AiCreateSkillPanel({
           }}
         >
           <p className="memory-field-caption">
-            Responda às {questions.length} perguntas adaptativas (somente na
-            criação).
+            Responda às {questions.length} perguntas para gerar a skill.
           </p>
           <div className="ai-questions-list">
             {questions.map((q, index) => {
@@ -537,17 +549,25 @@ export function AiCreateSkillPanel({
                   </label>
                   {q.kind === 'choice' && q.options ? (
                     <select
+                      ref={(el) => {
+                        if (el) {
+                          questionFieldRefs.current.set(q.id, el);
+                        } else {
+                          questionFieldRefs.current.delete(q.id);
+                        }
+                      }}
                       id={fieldId}
                       className="memory-location-select"
                       required={q.required}
                       aria-required={q.required}
                       value={answersById[q.id] ?? ''}
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        setErrorMessage(null);
                         setAnswersById((prev) => ({
                           ...prev,
                           [q.id]: e.target.value,
-                        }))
-                      }
+                        }));
+                      }}
                     >
                       {q.options.map((opt) => (
                         <option key={opt} value={opt}>
@@ -557,6 +577,13 @@ export function AiCreateSkillPanel({
                     </select>
                   ) : (
                     <input
+                      ref={(el) => {
+                        if (el) {
+                          questionFieldRefs.current.set(q.id, el);
+                        } else {
+                          questionFieldRefs.current.delete(q.id);
+                        }
+                      }}
                       id={fieldId}
                       type="text"
                       className="memory-new-file-input"
@@ -564,12 +591,13 @@ export function AiCreateSkillPanel({
                       aria-required={q.required}
                       placeholder={q.placeholder ?? 'Sua resposta'}
                       value={answersById[q.id] ?? ''}
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        setErrorMessage(null);
                         setAnswersById((prev) => ({
                           ...prev,
                           [q.id]: e.target.value,
-                        }))
-                      }
+                        }));
+                      }}
                     />
                   )}
                 </div>
@@ -580,7 +608,6 @@ export function AiCreateSkillPanel({
             <button
               type="submit"
               className="rail-action-btn rail-action-btn--primary"
-              disabled={missingRequiredAnswers}
             >
               Revisar escopo e gerar Markdown
             </button>
@@ -597,7 +624,7 @@ export function AiCreateSkillPanel({
 
       {step === 'scope-generate' && generationPrompt && (
         <AiScopeDisclosureCard
-          title="Etapa 2 — Gerar Markdown e classificação"
+          title="Etapa 2: Gerar Markdown e classificação"
           provider={provider}
           model={model}
           credentialKey={credentialKey}
@@ -669,7 +696,7 @@ export function AiCreateSkillPanel({
             <span className="memory-field-caption">{draft.summary}</span>
             <fieldset
               className="memory-segmented"
-              aria-label="Modo de preview da skill gerada"
+              aria-label="Modo de pré-visualização da skill gerada"
             >
               <button
                 type="button"
@@ -719,7 +746,7 @@ export function AiCreateSkillPanel({
               disabled={saving}
               onClick={() => void handleSaveSkill()}
             >
-              {saving ? 'Gravando...' : 'Confirmar e gravar skill'}
+              {saving ? 'Gravando…' : 'Confirmar e gravar skill'}
             </button>
             <button
               type="button"
@@ -727,7 +754,7 @@ export function AiCreateSkillPanel({
               disabled={saving}
               onClick={() => setStep('questions')}
             >
-              Voltar ao questionário
+              Voltar
             </button>
           </div>
         </div>

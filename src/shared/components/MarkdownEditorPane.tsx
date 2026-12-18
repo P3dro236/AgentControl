@@ -55,7 +55,7 @@ export function MarkdownEditorPane({
   activePath,
   saving,
   feedback,
-  emptyMessage = 'Selecione um arquivo Markdown na barra lateral para visualizar ou editar, ou abra o fluxo de Onboarding.',
+  emptyMessage = 'Selecione um arquivo na barra lateral para editar.',
   editorAriaLabel = 'Editor de memória Markdown',
   onSelectTab,
   onCloseTab,
@@ -71,6 +71,8 @@ export function MarkdownEditorPane({
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirmClosePath, setConfirmClosePath] = useState<string | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const menuTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const tabRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
 
   const activeTab = tabs.find((t) => t.relativePath === activePath) ?? null;
   const isDirty =
@@ -87,7 +89,10 @@ export function MarkdownEditorPane({
     };
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
         setMenuOpen(false);
+        menuTriggerRef.current?.focus();
       }
     };
     document.addEventListener('mousedown', handlePointerDown);
@@ -140,7 +145,7 @@ export function MarkdownEditorPane({
       }}
     >
       <div className="memory-tabs" role="tablist" aria-label="Arquivos abertos">
-        {tabs.map((tab) => {
+        {tabs.map((tab, index) => {
           const selected = tab.relativePath === activeTab.relativePath;
           const tabDirty = tab.content !== tab.savedContent;
           return (
@@ -151,23 +156,58 @@ export function MarkdownEditorPane({
               }
             >
               <button
+                ref={(el) => {
+                  if (el) {
+                    tabRefs.current.set(tab.relativePath, el);
+                  } else {
+                    tabRefs.current.delete(tab.relativePath);
+                  }
+                }}
                 type="button"
                 role="tab"
                 aria-selected={selected}
+                tabIndex={selected ? 0 : -1}
                 className="memory-tab-select"
                 title={tab.relativePath}
                 onClick={() => onSelectTab(tab.relativePath)}
+                onKeyDown={(event) => {
+                  if (tabs.length === 0) {
+                    return;
+                  }
+                  let targetIndex: number | null = null;
+                  if (event.key === 'ArrowRight') {
+                    targetIndex = (index + 1) % tabs.length;
+                  } else if (event.key === 'ArrowLeft') {
+                    targetIndex = (index - 1 + tabs.length) % tabs.length;
+                  } else if (event.key === 'Home') {
+                    targetIndex = 0;
+                  } else if (event.key === 'End') {
+                    targetIndex = tabs.length - 1;
+                  }
+                  if (targetIndex === null) {
+                    return;
+                  }
+                  event.preventDefault();
+                  const nextTab = tabs[targetIndex];
+                  if (!nextTab) {
+                    return;
+                  }
+                  onSelectTab(nextTab.relativePath);
+                  tabRefs.current.get(nextTab.relativePath)?.focus();
+                }}
               >
                 <span className="memory-tab-name">
                   {getTabLabel(tab.relativePath)}
                 </span>
-                {tabDirty && (
-                  <span
-                    className="memory-tab-dirty"
-                    aria-hidden="true"
-                    title="Alterações não salvas"
-                  />
-                )}
+                <span
+                  className={
+                    tabDirty
+                      ? 'memory-tab-dirty memory-tab-dirty--visible'
+                      : 'memory-tab-dirty'
+                  }
+                  aria-hidden="true"
+                  title={tabDirty ? 'Alterações não salvas' : undefined}
+                />
               </button>
               <button
                 type="button"
@@ -225,11 +265,12 @@ export function MarkdownEditorPane({
           {isDirty && (
             <span className="memory-dirty-label tabular">Modificado</span>
           )}
-          {feedback && (
-            <span className="memory-feedback" role="status">
-              {feedback}
-            </span>
-          )}
+          <span
+            className={feedback ? 'memory-feedback' : 'memory-feedback sr-only'}
+            role="status"
+          >
+            {feedback ?? ''}
+          </span>
         </div>
 
         <div className="memory-editor-actions">
@@ -262,11 +303,12 @@ export function MarkdownEditorPane({
             disabled={!isDirty || saving}
             onClick={() => onSave(activeTab.relativePath)}
           >
-            {saving ? 'Salvando...' : 'Salvar'}
+            {saving ? 'Salvando…' : 'Salvar'}
           </button>
 
           <div className="memory-menu-wrap" ref={menuRef}>
             <button
+              ref={menuTriggerRef}
               type="button"
               className="memory-menu-trigger"
               aria-label="Mais opções do editor"

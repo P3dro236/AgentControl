@@ -8,11 +8,16 @@ Este documento registra **somente** decisões de experiência, navegação e flu
 - Interface desktop inspirada na organização de harnesses como **Claude**, **Antigravity** e **Codex**.
 - O centro da experiência é o **fluxo de execução**, não um dashboard genérico.
 
-### Navegação Principal
+### Navegação Principal e Shell Retrátil
 - **Tela inicial:** monitoramento, organizada por projetos (unidade central).
 - Alternância entre projetos e sessões.
-- **Histórico lateral.**
-- **Menu retrátil à direita** com acesso a: Skills, arquivos/contexto, criação de skills e configurações.
+- **Barra lateral esquerda retrátil (`ProjectsRail`):** alternável via botão na topbar ou `Ctrl+B`, recolhida com `aria-hidden` e `inert` (e recolhida automaticamente em viewports estreitos abaixo de `960px`).
+- **Menu retrátil à direita (`RightDrawer`):** alternável via botão ou `Ctrl+.`, com acesso a layouts do grafo, módulos (`Arquivos`, `Memória`, `Skills`, `Criar skill (IA)`, `Histórico e métricas`), mapa de atalhos e diagnósticos.
+- **Mapa de atalhos de teclado:**
+  - `Ctrl+B`: Alternar barra de projetos
+  - `Ctrl+.`: Alternar configurações
+  - `Ctrl+1..6`: Trocar aba do palco
+  - `Esc`: Fechar painel ou inspetor
 
 ### Fluxograma de Execução
 - Agentes e subagentes como nós centrais no mesmo grafo.
@@ -21,9 +26,11 @@ Este documento registra **somente** decisões de experiência, navegação e flu
 - Fases e status visíveis sem competir visualmente com as mensagens.
 - Animações indicam atividade, encaminhamento e retorno.
 - O grafo **permanece** após a conclusão da execução.
+- **Pan, zoom e enquadramento (`SessionGraphCanvas`):** controles de zoom (`40%` a `180%`, passo `15%`), reset para `100%`, `Ajustar` (`fitToView`) e navegação/pan no canvas via setas do teclado (`ArrowLeft`, `ArrowRight`, `ArrowUp`, `ArrowDown`, `+`, `-`, `0`).
+- **Sincronização ao vivo (`useLiveCaptureSync`):** controle persistente na barra superior para ativar/disparar sincronização incremental de eventos em tempo real.
 - Seleção de agente abre **painel lateral** com detalhes, mensagens, ferramentas, arquivos e histórico disponíveis.
 - **Configurabilidade:** 3 layouts implementados sobre o mesmo `SessionGraphModel` (`hierarchy`, `swimlanes`, `radial` — [ADR-0007](../../docs/decisoes/ADR-0007-motor-de-grafo-e-layouts.md)); selecionáveis na barra do canvas ou em **Configurações** (`RightDrawer`) e persistidos em `app_preferences`.
-- **Palco em abas (Fase 7):** `Fluxograma` (padrão), `Arquivos e Diffs`, `Memória`, `Skills` (ambas mantidas montadas via `.memory-tab-host[hidden]` após a primeira visita para preservar rascunhos), `Histórico` e `Integração e Eventos`, acompanhados de barra de status técnica persistente no rodapé (`Fase 7`).
+- **Palco em abas (Fase 7):** `Fluxograma` (padrão), `Arquivos e Diffs`, `Memória`, `Skills` (ambas mantidas montadas via `.memory-tab-host[hidden]` após a primeira visita para preservar rascunhos), `Histórico` e `Integração e Eventos`, acompanhados de barra de status no rodapé.
 
 ### Estados da Tela Principal
 - **Ativo:** canvas atualizado em tempo real.
@@ -50,15 +57,13 @@ Este documento registra **somente** decisões de experiência, navegação e flu
 - **Transparência obrigatória:** identificar provedor, host HTTPS, modelo e referência de credencial (sem a chave), mostrar o payload textual exato (`<details>`) e permitir cancelar antes e durante o envio ([ADR-0011](../../docs/decisoes/ADR-0011-gateway-de-ia-questionario-e-transparencia.md)).
 - **Onboarding de memória:** mostra o caminho absoluto e gera prompt preenchido para o harness inspecionar o projeto e propor mudanças mediante confirmação.
 
-### Histórico Analítico e Comparação (Fase 7)
-- **Aba `Histórico` (e atalho `Histórico e métricas · Ativo · F7` no `RightDrawer`):** 4 subvisões segmentadas (`Visão geral`, `Comparar execuções`, `Pesquisa de eventos` e `Relatório e plano`), barra de filtros (busca, status, harness, ferramenta, período De/Até, somente falhas) e faixa de retenção/tamanho SQLite (`Retenção indefinida`, `Exportar backup (.json)`).
-- **Transparência de escopo e truncamento:** indica explicitamente que tokens, custo estimado e métricas de skills não são coletados; sinaliza truncamento acima de 25.000 eventos no topo e `— (truncado)` em sessões omitidas; exclusão de sessão exige confirmação inline (`confirmed === true`).
+### Histórico Analítico e Comparação (Fases 7 e D)
+- **Aba `Histórico` (e atalho `Histórico e métricas` no `RightDrawer`):** 4 subvisões em padrão APG (`role="tablist"` / `role="tab"` / `role="tabpanel"` com `tabIndex` rotativo e navegação por `ArrowLeft`, `ArrowRight`, `Home`, `End`): `Visão geral`, `Comparar execuções`, `Pesquisa de eventos` e `Relatório e plano`.
+- **Filtros, retenção e copy sem jargão técnico:** barra de filtros (busca, status, harness, ferramenta, período De/Até, somente falhas), faixa de armazenamento (`Armazenamento local: … · Retenção indefinida`, `Exportar backup (.json)`) e região `role="status"` sempre montada no DOM para feedback de ações.
+- **Hierarquia e clareza:** KPI principal (`Sessões no recorte`) destacado visualmente sobre os indicadores secundários; exclusão de sessão exige confirmação inline clara (`confirmed === true`) sem expor termos internos de implementação.
+- **Transparência de escopo e truncamento:** indica explicitamente que tokens, custo estimado e métricas de skills não são coletados; sinaliza truncamento acima de 25.000 eventos no topo e `— (truncado)` em sessões omitidas.
 - **Filtro rápido lateral:** `ProjectsRail` inclui filtro rápido de sessões resetado automaticamente ao trocar de projeto.
 
 ## Pendente (Não Definido Ainda)
 
-- Wireframes detalhados, dimensões exatas de painéis e breakpoints de janela desktop.
-- Lista definitiva de algoritmos/layouts de grafo a comparar nos protótipos da Fase 3.
-- Mapa de atalhos de teclado e detalhes finos de navegação por foco/acessibilidade (Fase 8).
-- ~~Desenho de telas analíticas, comparação de execuções e relatórios (Fase 7).~~ *(Implementado na Fase 7 — polimento visual final permanece na Fase 8.)*
 - Fluxos visuais detalhados de configuração assistida/autorização de adaptadores e movimentação/resolução de conflitos de skills.

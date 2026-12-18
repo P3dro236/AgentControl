@@ -973,9 +973,7 @@ export function SkillsWorkspacePanel({
                     {cat.label}
                   </option>
                 ))}
-                <option value={CUSTOM_CATEGORY_VALUE}>
-                  Outra categoria...
-                </option>
+                <option value={CUSTOM_CATEGORY_VALUE}>Outra categoria…</option>
               </select>
               {newCategory === CUSTOM_CATEGORY_VALUE && (
                 <input
@@ -1034,9 +1032,8 @@ export function SkillsWorkspacePanel({
         <div className="files-block files-block--tree">
           {groupedSkills.length === 0 ? (
             <p className="memory-field-caption">
-              Nenhuma skill encontrada neste escopo. Crie uma nova skill,
-              importe um arquivo `.md` ou instale via Terminal (`npx skills
-              add`).
+              Nenhuma skill neste escopo. Crie, importe ou instale pelo
+              Terminal.
             </p>
           ) : (
             groupedSkills.map(([categoryLabel, skills]) => (
@@ -1309,7 +1306,7 @@ export function SkillsWorkspacePanel({
             saving={saving}
             feedback={feedback}
             editorAriaLabel="Editor de skill Markdown"
-            emptyMessage="Selecione uma skill na biblioteca à esquerda para visualizar ou editar, ou abra o Terminal para instalar com npx skills add."
+            emptyMessage="Selecione uma skill na barra lateral para editar."
             onSelectTab={(path) => {
               setActivePath(path);
               setActiveAction(null);

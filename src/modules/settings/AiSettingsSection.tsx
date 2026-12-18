@@ -329,7 +329,7 @@ export function AiSettingsSection({
             className="rail-action-btn rail-action-btn--primary"
             disabled={saving || !modelValidation.ok}
           >
-            {saving ? 'Salvando...' : 'Salvar configuração de IA'}
+            {saving ? 'Salvando…' : 'Salvar configuração de IA'}
           </button>
           <button
             type="button"
@@ -368,11 +368,13 @@ export function AiSettingsSection({
           {errorMessage}
         </p>
       )}
-      {feedback && (
-        <p className="memory-feedback" role="status">
-          {feedback}
-        </p>
-      )}
+      <p
+        className={feedback ? 'memory-feedback' : 'memory-feedback sr-only'}
+        role="status"
+        aria-live="polite"
+      >
+        {feedback ?? ''}
+      </p>
     </section>
   );
 }

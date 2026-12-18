@@ -1,32 +1,83 @@
 :root {
-  /* Paleta mineral confirmada (docs/interface/experiencia-e-visualizacao.md) */
-  --color-obsidian: #0e0f0e;
-  --color-surface: #161816;
-  --color-surface-recessed: #121412;
-  --color-hairline: #252825;
-  --color-paper: #ecece7;
-  --color-mineral-gray: #868a83;
-  --color-terracotta: #d96b43;
+  /* Camada 1: Primitivos minerais (dark-only) */
+  --mineral-obsidian: #0e0f0e;
+  --mineral-recessed: #121412;
+  --mineral-surface: #161816;
+  --mineral-elevated: #1d201d;
+  --mineral-hairline: #252825;
+  --mineral-border-strong: #343834;
+  --mineral-border-control: #686d65;
+  --mineral-paper: #ecece7;
+  --mineral-muted: #a3a79f;
+  --mineral-gray: #868a83;
+  --mineral-terracotta: #d96b43;
+  --mineral-sage: #6fa87b;
+  --mineral-ochre: #c99a49;
+  --mineral-rust: #e06c58;
 
-  /* Tipografia base da Fase 0 */
+  /* Camada 2: Tokens semânticos por papel */
+  --color-bg-app: var(--mineral-obsidian);
+  --color-bg-recessed: var(--mineral-recessed);
+  --color-bg-surface: var(--mineral-surface);
+  --color-bg-elevated: var(--mineral-elevated);
+  --color-border-hairline: var(--mineral-hairline);
+  --color-border-strong: var(--mineral-border-strong);
+  --color-border-control: var(--mineral-border-control);
+  --color-text-primary: var(--mineral-paper);
+  --color-text-secondary: var(--mineral-muted);
+  --color-text-muted: var(--mineral-gray);
+  --color-accent-solid: var(--mineral-terracotta);
+  --color-accent-ink: var(--mineral-obsidian);
+  --color-accent-subtle: rgba(217, 107, 67, 0.14);
+  --color-status-success: var(--mineral-sage);
+  --color-status-warning: var(--mineral-ochre);
+  --color-status-error: var(--mineral-rust);
+  --color-diff-add-bg: rgba(111, 168, 123, 0.12);
+  --color-diff-del-bg: rgba(224, 108, 88, 0.14);
+
+  /* Aliases de compatibilidade para módulos ainda não migrados (Fases B-D) */
+  --color-obsidian: var(--color-bg-app);
+  --color-surface: var(--color-bg-surface);
+  --color-surface-recessed: var(--color-bg-recessed);
+  --color-hairline: var(--color-border-hairline);
+  --color-paper: var(--color-text-primary);
+  --color-mineral-gray: var(--color-text-muted);
+  --color-terracotta: var(--color-accent-solid);
+
+  /* Tipografia */
   --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
   --font-mono:
     "JetBrains Mono", "Cascadia Mono", ui-monospace, SFMono-Regular, monospace;
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-base: 0.875rem;
+  --text-md: 1rem;
+  --text-lg: 1.25rem;
 
-  /* Escala de espaçamento 4px / 8px */
+  /* Espaçamento e dimensões estruturais */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
   --space-6: 24px;
   --space-8: 32px;
-
-  /* Dimensões estruturais */
-  --topbar-height: 44px;
+  --topbar-height: 42px;
   --rail-width: 248px;
-  --drawer-width: 272px;
+  --drawer-width: 280px;
+  --inspector-width: 320px;
+
+  /* Raios & Z-Index */
   --radius-sm: 4px;
+  --radius-md: 6px;
+  --z-base: 1;
+  --z-sticky: 10;
+  --z-drawer: 20;
+  --z-popover: 30;
+  --z-modal: 40;
 
   /* Movimento estritamente funcional */
-  --transition-fast: 140ms ease-out;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --motion-press: 120ms;
+  --motion-panel: 180ms;
+  --transition-fast: 140ms var(--ease-out);
 }

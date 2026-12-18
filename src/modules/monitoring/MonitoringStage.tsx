@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { collectProjectFileChanges } from '../../core/domain/session-graph';
 import type {
   GraphLayoutId,
@@ -26,6 +26,15 @@ export type StatusLoadState =
 export type WorkspaceTab =
   'graph' | 'files' | 'memory' | 'skills' | 'history' | 'integration';
 
+const STAGE_TABS: readonly (readonly [WorkspaceTab, string])[] = [
+  ['graph', 'Fluxograma'],
+  ['files', 'Arquivos e Diffs'],
+  ['memory', 'Memória'],
+  ['skills', 'Skills'],
+  ['history', 'Histórico'],
+  ['integration', 'Integração e Eventos'],
+];
+
 interface MonitoringStageProps {
   readonly statusState: StatusLoadState;
   readonly selectedProject: ProjectRecord | null;
@@ -44,6 +53,7 @@ interface MonitoringStageProps {
   readonly onProjectUpdated?: (project: ProjectRecord) => void;
   readonly onInspectSessionInGraph?: (sessionId: string) => void;
   readonly onSessionDeleted?: (sessionId: string) => void;
+  readonly onOpenDiagnostics?: () => void;
 }
 
 function summarizeEventPayload(record: PersistedEvent): string {
@@ -93,6 +103,7 @@ export function MonitoringStage({
   onProjectUpdated,
   onInspectSessionInGraph,
   onSessionDeleted,
+  onOpenDiagnostics,
 }: MonitoringStageProps) {
   const scopeKey = `${selectedProject?.id ?? ''}:${graph?.session?.id ?? ''}`;
   const [selectionState, setSelectionState] = useState<{
@@ -108,6 +119,34 @@ export function MonitoringStage({
   const [memoryVisited, setMemoryVisited] = useState(activeTab === 'memory');
   const [skillsVisited, setSkillsVisited] = useState(activeTab === 'skills');
   const [historyVisited, setHistoryVisited] = useState(activeTab === 'history');
+  const tabRefs = useRef<
+    Partial<Record<WorkspaceTab, HTMLButtonElement | null>>
+  >({});
+
+  const handleTabKeyDown = (
+    event: KeyboardEvent<HTMLButtonElement>,
+    currentIndex: number,
+  ) => {
+    let nextIndex: number | null = null;
+    if (event.key === 'ArrowRight') {
+      nextIndex = (currentIndex + 1) % STAGE_TABS.length;
+    } else if (event.key === 'ArrowLeft') {
+      nextIndex = (currentIndex - 1 + STAGE_TABS.length) % STAGE_TABS.length;
+    } else if (event.key === 'Home') {
+      nextIndex = 0;
+    } else if (event.key === 'End') {
+      nextIndex = STAGE_TABS.length - 1;
+    }
+    if (nextIndex === null) {
+      return;
+    }
+    event.preventDefault();
+    const nextTab = STAGE_TABS[nextIndex]?.[0];
+    if (nextTab) {
+      onChangeTab(nextTab);
+      tabRefs.current[nextTab]?.focus();
+    }
+  };
   useEffect(() => {
     if (activeTab === 'memory') {
       setMemoryVisited(true);
@@ -128,32 +167,35 @@ export function MonitoringStage({
   return (
     <main className="monitoring-stage" aria-label="Monitoramento de execução">
       <div className="stage-tabs" role="tablist" aria-label="Visões do projeto">
-        {(
-          [
-            ['graph', 'Fluxograma'],
-            ['files', 'Arquivos e Diffs'],
-            ['memory', 'Memória'],
-            ['skills', 'Skills'],
-            ['history', 'Histórico'],
-            ['integration', 'Integração e Eventos'],
-          ] as const
-        ).map(([id, label]) => (
+        {STAGE_TABS.map(([id, label], index) => (
           <button
             key={id}
+            ref={(el) => {
+              tabRefs.current[id] = el;
+            }}
+            id={`stage-tab-${id}`}
             type="button"
             role="tab"
+            tabIndex={activeTab === id ? 0 : -1}
             aria-selected={activeTab === id}
+            aria-controls={`stage-panel-${id}`}
             className={
               activeTab === id ? 'stage-tab stage-tab--active' : 'stage-tab'
             }
             onClick={() => onChangeTab(id)}
+            onKeyDown={(event) => handleTabKeyDown(event, index)}
           >
             {label}
           </button>
         ))}
       </div>
 
-      <div className="stage-content">
+      <div
+        className="stage-content"
+        role="tabpanel"
+        id={`stage-panel-${activeTab}`}
+        aria-labelledby={`stage-tab-${activeTab}`}
+      >
         {activeTab === 'graph' && (
           <div className="graph-workspace">
             <SessionGraphCanvas
@@ -165,6 +207,7 @@ export function MonitoringStage({
               onChangeLayout={onChangeGraphLayout}
               onRefresh={onRefreshEvents}
               onClearSession={graph?.session ? onClearSession : undefined}
+              onOpenIntegration={() => onChangeTab('integration')}
             />
             {graph && graph.state !== 'empty' && selection && (
               <GraphInspectorPanel
@@ -266,10 +309,12 @@ export function MonitoringStage({
                             className={
                               record.event.fidelity === 'inferred'
                                 ? 'fidelity-badge fidelity-badge--inferred tabular'
-                                : 'fidelity-badge tabular'
+                                : 'fidelity-badge fidelity-badge--observed tabular'
                             }
                           >
-                            {record.event.fidelity}
+                            {record.event.fidelity === 'inferred'
+                              ? 'Inferido'
+                              : 'Observado'}
                           </span>
                           <span className="event-summary tabular">
                             {summarizeEventPayload(record)}
@@ -293,60 +338,69 @@ export function MonitoringStage({
       <footer className="status-bar">
         {statusState.kind === 'loading' && (
           <span className="status-bar-item" role="status">
-            Consultando runtime local via IPC...
+            <span className="status-dot status-dot--muted" aria-hidden="true" />
+            Verificando runtime…
           </span>
         )}
         {statusState.kind === 'error' && (
           <span className="status-bar-item status-bar-item--error" role="alert">
+            <span className="status-dot status-dot--error" aria-hidden="true" />
             {statusState.message}
           </span>
         )}
         {statusState.kind === 'ready' && (
-          <>
-            <span className="status-bar-item tabular">
-              {statusState.status.persistence.engine} (
-              {statusState.status.persistence.journalMode})
-            </span>
-            <span className="status-bar-sep" aria-hidden="true">
-              ·
-            </span>
-            <span className="status-bar-item tabular">
-              v{statusState.status.persistence.schemaVersion} ·{' '}
-              {statusState.status.persistence.appliedMigrations}{' '}
-              {statusState.status.persistence.appliedMigrations === 1
-                ? 'migração'
-                : 'migrações'}
-            </span>
-            <span className="status-bar-sep" aria-hidden="true">
-              ·
-            </span>
-            <span className="status-bar-item">
-              {statusState.status.ipc.contextIsolated &&
+          <span
+            className={
+              statusState.status.persistence.healthy &&
+              statusState.status.ipc.contextIsolated &&
               statusState.status.ipc.sandboxed
-                ? 'Isolado + Sandbox'
-                : 'Não isolado'}
-            </span>
-            <span className="status-bar-sep" aria-hidden="true">
-              ·
-            </span>
+                ? 'status-bar-item status-bar-item--ok'
+                : 'status-bar-item status-bar-item--warning'
+            }
+          >
             <span
               className={
-                statusState.status.persistence.healthy
-                  ? 'status-bar-item'
-                  : 'status-bar-item status-bar-item--error'
+                statusState.status.persistence.healthy &&
+                statusState.status.ipc.contextIsolated &&
+                statusState.status.ipc.sandboxed
+                  ? 'status-dot status-dot--ok'
+                  : 'status-dot status-dot--warning'
               }
-            >
-              {statusState.status.persistence.healthy
-                ? 'Saudável'
-                : 'Degradado'}
+              aria-hidden="true"
+            />
+            {statusState.status.persistence.healthy &&
+            statusState.status.ipc.contextIsolated &&
+            statusState.status.ipc.sandboxed
+              ? 'Conectado'
+              : 'Atenção'}
+          </span>
+        )}
+
+        {selectedProject && (
+          <>
+            <span className="status-bar-sep" aria-hidden="true">
+              ·
             </span>
-            <span className="status-bar-spacer" />
-            <span className="status-bar-item tabular">
-              Electron {statusState.status.runtime.electron} · Node{' '}
-              {statusState.status.runtime.node}
+            <span className="status-bar-item status-bar-project">
+              {selectedProject.name}
             </span>
-            <span className="phase-tag phase-tag--compact tabular">Fase 7</span>
           </>
+        )}
+
+        <span className="status-bar-spacer" />
+
+        <span className="status-bar-hint tabular" aria-hidden="true">
+          Ctrl+B · Ctrl+.
+        </span>
+
+        {onOpenDiagnostics && (
+          <button
+            type="button"
+            className="status-bar-action"
+            onClick={onOpenDiagnostics}
+          >
+            Diagnósticos
+          </button>
         )}
       </footer>
     </main>

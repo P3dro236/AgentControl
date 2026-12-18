@@ -3,6 +3,7 @@ import { FolderIcon } from '../../shared/components/Icons';
 import type { ProjectRecord, SessionRecord } from '../../shared/ipc/contracts';
 
 interface ProjectsRailProps {
+  readonly open: boolean;
   readonly projects: readonly ProjectRecord[];
   readonly selectedProjectId: string | null;
   readonly sessions: readonly SessionRecord[];
@@ -15,6 +16,7 @@ interface ProjectsRailProps {
 }
 
 export function ProjectsRail({
+  open,
   projects,
   selectedProjectId,
   sessions,
@@ -48,7 +50,15 @@ export function ProjectsRail({
   };
 
   return (
-    <aside className="projects-rail" aria-label="Projetos e histórico">
+    <aside
+      id="workspace-left-rail"
+      className={
+        open ? 'projects-rail' : 'projects-rail projects-rail--collapsed'
+      }
+      aria-label="Projetos e histórico"
+      aria-hidden={!open}
+      inert={!open}
+    >
       <section className="rail-section">
         <div className="rail-section-row">
           <div className="rail-section-header">
@@ -60,7 +70,7 @@ export function ProjectsRail({
             className="rail-action-btn"
             onClick={onPickProject}
           >
-            Registrar
+            Adicionar
           </button>
         </div>
 
@@ -97,8 +107,7 @@ export function ProjectsRail({
 
         {projects.length === 0 ? (
           <p className="rail-empty">
-            Nenhum projeto registrado. Registre um diretório local para iniciar
-            o file watcher e persistir eventos.
+            Nenhum projeto adicionado. Selecione uma pasta local para começar.
           </p>
         ) : (
           <ul className="rail-list">
@@ -135,17 +144,14 @@ export function ProjectsRail({
             Selecione um projeto para consultar sessões gravadas.
           </p>
         ) : sessions.length === 0 ? (
-          <p className="rail-empty">
-            Sem sessões gravadas para este projeto. O histórico permanece local
-            e sem replay animado.
-          </p>
+          <p className="rail-empty">Nenhuma sessão registrada neste projeto.</p>
         ) : (
           <>
             <input
               type="search"
               className="rail-input rail-session-filter"
               aria-label="Filtrar histórico lateral de sessões"
-              placeholder="Filtrar sessões..."
+              placeholder="Filtrar sessões…"
               value={sessionFilter}
               onChange={(event) => setSessionFilter(event.target.value)}
             />

@@ -280,7 +280,7 @@ export function AntigravityPanel({ project, onSynced }: AntigravityPanelProps) {
 
       {loading && (
         <p className="diagnostics-message" role="status">
-          Verificando detecção do Antigravity...
+          Verificando instalação do Antigravity…
         </p>
       )}
 
@@ -289,7 +289,7 @@ export function AntigravityPanel({ project, onSynced }: AntigravityPanelProps) {
           <p className="integration-detection">
             {status.detection.detected
               ? `Instalação local detectada (${status.detection.detectedPaths.length} ${status.detection.detectedPaths.length === 1 ? 'diretório' : 'diretórios'}).`
-              : 'Antigravity não detectado nos diretórios padrão. Você ainda pode revisar e configurar os hooks do projeto.'}
+              : 'Antigravity não detectado nos diretórios padrão. Ainda é possível configurar os hooks do projeto.'}
           </p>
 
           <ul className="capabilities-list" aria-label="Capacidades declaradas">
@@ -371,10 +371,17 @@ export function AntigravityPanel({ project, onSynced }: AntigravityPanelProps) {
             </label>
           )}
 
+          {integration?.enabled && (
+            <p className="integration-live-note">
+              Sincronização automática ao vivo ativa enquanto o projeto estiver
+              selecionado.
+            </p>
+          )}
+
           <div className="integration-actions">
             <button
               type="button"
-              className="rail-action-btn integration-btn-primary"
+              className="rail-action-btn rail-action-btn--primary"
               disabled={busy}
               onClick={() => void handlePreview()}
             >
@@ -388,7 +395,7 @@ export function AntigravityPanel({ project, onSynced }: AntigravityPanelProps) {
                   disabled={busy}
                   onClick={() => void handleSync()}
                 >
-                  Sincronizar captura
+                  Sincronizar agora
                 </button>
                 {confirmUninstall ? (
                   <>
@@ -499,7 +506,7 @@ export function AntigravityPanel({ project, onSynced }: AntigravityPanelProps) {
               <div className="integration-actions">
                 <button
                   type="button"
-                  className="rail-action-btn integration-btn-primary"
+                  className="rail-action-btn rail-action-btn--primary"
                   disabled={!authorized || busy}
                   onClick={() => void handleConfigure()}
                 >
@@ -520,13 +527,18 @@ export function AntigravityPanel({ project, onSynced }: AntigravityPanelProps) {
             </section>
           )}
 
-          {syncSummary && (
-            <p className="diagnostics-message tabular" role="status">
-              Sincronização concluída: {syncSummary.eventsAccepted} eventos
-              aceitos, {syncSummary.duplicatesSkipped} duplicados,{' '}
-              {syncSummary.sessionsDiscovered} sessões descobertas.
-            </p>
-          )}
+          <p
+            className={
+              syncSummary
+                ? 'diagnostics-message tabular'
+                : 'diagnostics-message tabular sr-only'
+            }
+            role="status"
+          >
+            {syncSummary
+              ? `Sincronização concluída: ${syncSummary.eventsAccepted} eventos aceitos, ${syncSummary.duplicatesSkipped} duplicados, ${syncSummary.sessionsDiscovered} sessões descobertas.`
+              : ''}
+          </p>
         </div>
       )}
 

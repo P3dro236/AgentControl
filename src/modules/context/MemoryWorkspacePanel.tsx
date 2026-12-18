@@ -997,7 +997,7 @@ export function MemoryWorkspacePanel({
           >
             <div className="diff-header">
               <h2 className="panel-heading diff-header-title">
-                Onboarding de Memória —{' '}
+                Onboarding de Memória ·{' '}
                 {effectiveScope === 'global'
                   ? 'Contexto Global'
                   : (project?.name ?? 'Projeto')}
@@ -1013,10 +1013,9 @@ export function MemoryWorkspacePanel({
             </div>
 
             <p className="diagnostics-message">
-              O Agent Control cria <strong>apenas diretórios</strong> e nunca
-              inventa conteúdo Markdown. Copie o prompt abaixo, envie ao seu
-              harness, revise e confirme as mudanças antes de gravar, e clique
-              em <strong>Atualizar</strong>.
+              Cria apenas a estrutura de diretórios, sem gerar conteúdo
+              automático. Copie o prompt abaixo para seu agente, revise as
+              alterações e clique em <strong>Atualizar</strong>.
             </p>
 
             <div className="diff-state-card">
@@ -1030,11 +1029,14 @@ export function MemoryWorkspacePanel({
               </span>
             </div>
 
-            {feedback && (
-              <p className="memory-feedback" role="status">
-                {feedback}
-              </p>
-            )}
+            <p
+              className={
+                feedback ? 'memory-feedback' : 'memory-feedback sr-only'
+              }
+              role="status"
+            >
+              {feedback ?? ''}
+            </p>
 
             <div className="memory-prompt-block">
               <div className="diagnostics-header">
@@ -1072,7 +1074,7 @@ export function MemoryWorkspacePanel({
           >
             <div className="diff-header">
               <h2 className="panel-heading diff-header-title">
-                Validação de Consistência (somente leitura)
+                Validação de consistência
               </h2>
               <button
                 type="button"
@@ -1094,11 +1096,14 @@ export function MemoryWorkspacePanel({
                     : 'divergências'}
                 </p>
 
-                {feedback && (
-                  <p className="memory-feedback" role="status">
-                    {feedback}
-                  </p>
-                )}
+                <p
+                  className={
+                    feedback ? 'memory-feedback' : 'memory-feedback sr-only'
+                  }
+                  role="status"
+                >
+                  {feedback ?? ''}
+                </p>
 
                 {consistency.findings.length === 0 ? (
                   <div className="diff-state-card">
@@ -1184,8 +1189,8 @@ export function MemoryWorkspacePanel({
               </>
             ) : (
               <p className="diagnostics-message">
-                Clique em Validar consistência para inspecionar a memória do
-                projeto sem modificar arquivos.
+                Execute Validar consistência para verificar referências e
+                comandos do projeto.
               </p>
             )}
           </section>

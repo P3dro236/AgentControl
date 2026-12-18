@@ -190,7 +190,7 @@ export function CredentialsSection({
               !secretInput.trim()
             }
           >
-            {saving ? 'Salvando...' : 'Salvar credencial'}
+            {saving ? 'Salvando…' : 'Salvar credencial'}
           </button>
         </form>
       )}
@@ -200,11 +200,13 @@ export function CredentialsSection({
           {errorMessage}
         </p>
       )}
-      {feedback && (
-        <p className="memory-feedback" role="status">
-          {feedback}
-        </p>
-      )}
+      <p
+        className={feedback ? 'memory-feedback' : 'memory-feedback sr-only'}
+        role="status"
+        aria-live="polite"
+      >
+        {feedback ?? ''}
+      </p>
 
       {refs.length > 0 && (
         <ul className="drawer-list credentials-list">

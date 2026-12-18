@@ -72,9 +72,9 @@ export function HistoryOverviewSection({
         className="history-kpi-strip"
         aria-label="Indicadores principais do recorte"
       >
-        <div className="history-kpi-cell">
-          <span className="memory-field-caption">Sessões</span>
-          <strong className="history-kpi-value tabular">
+        <div className="history-kpi-cell history-kpi-cell--primary">
+          <span className="memory-field-caption">Sessões no recorte</span>
+          <strong className="history-kpi-value history-kpi-value--primary tabular">
             {overview.matchingSessionCount}
           </strong>
           <span className="tree-file-meta tabular">
@@ -119,7 +119,12 @@ export function HistoryOverviewSection({
             Nenhuma invocação de ferramenta registrada no recorte.
           </p>
         ) : (
-          <div className="history-table-wrap">
+          <section
+            className="history-table-wrap"
+            // biome-ignore lint/a11y/noNoninteractiveTabindex: scrollable table region must be keyboard-focusable
+            tabIndex={0}
+            aria-label="Tabela de ferramentas"
+          >
             <table className="history-table">
               <caption className="sr-only">
                 Invocações, falhas e duração média por ferramenta
@@ -192,7 +197,7 @@ export function HistoryOverviewSection({
                 })}
               </tbody>
             </table>
-          </div>
+          </section>
         )}
       </section>
 
@@ -202,8 +207,8 @@ export function HistoryOverviewSection({
           <div className="memory-confirm-bar" role="alert">
             <span>
               Excluir permanentemente a sessão{' '}
-              <code className="tabular">{confirmDeleteId}</code> e todos os seus
-              eventos? (Os cursores de ingestão são preservados.)
+              <code className="tabular">{confirmDeleteId}</code> e os eventos
+              associados? Esta ação não pode ser desfeita.
             </span>
             <div className="memory-confirm-actions">
               <button
@@ -213,7 +218,7 @@ export function HistoryOverviewSection({
                 onClick={() => onConfirmDelete(confirmDeleteId)}
               >
                 {deletingId === confirmDeleteId
-                  ? 'Excluindo...'
+                  ? 'Excluindo…'
                   : 'Confirmar exclusão'}
               </button>
               <button
@@ -233,7 +238,12 @@ export function HistoryOverviewSection({
             Nenhuma sessão encontrada para os filtros selecionados.
           </p>
         ) : (
-          <div className="history-table-wrap">
+          <section
+            className="history-table-wrap"
+            // biome-ignore lint/a11y/noNoninteractiveTabindex: scrollable table region must be keyboard-focusable
+            tabIndex={0}
+            aria-label="Tabela de sessões"
+          >
             <table className="history-table">
               <caption className="sr-only">
                 Sessões filtradas com duração, falhas e ações
@@ -342,14 +352,15 @@ export function HistoryOverviewSection({
                 })}
               </tbody>
             </table>
-          </div>
+          </section>
         )}
       </section>
 
       {overview.failures.length > 0 && (
         <section className="history-card">
           <h3 className="panel-heading">
-            Falhas e diagnósticos recentes ({overview.failures.length})
+            Falhas e diagnósticos recentes (
+            <span className="tabular">{overview.failures.length}</span>)
           </h3>
           <ul className="events-list">
             {overview.failures.map((f) => (

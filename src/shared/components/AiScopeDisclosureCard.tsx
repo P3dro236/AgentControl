@@ -125,7 +125,7 @@ export function AiScopeDisclosureCard({
           disabled={sending || confirmDisabled || missingCredential}
           onClick={onConfirm}
         >
-          {sending ? 'Enviando...' : confirmLabel}
+          {sending ? 'Enviando…' : confirmLabel}
         </button>
         <button type="button" className="rail-action-btn" onClick={onCancel}>
           {sending ? 'Cancelar envio' : 'Cancelar'}

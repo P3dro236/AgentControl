@@ -1,4 +1,11 @@
-import { useState } from 'react';
+import {
+  type KeyboardEvent,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
+import { CloseIcon } from '../../shared/components/Icons';
 import type { SessionGraphModel } from '../../shared/ipc/contracts';
 import type { GraphSelection } from './SessionGraphCanvas';
 
@@ -28,6 +35,34 @@ function summarizeCommand(cmd: string): string {
     : `${singleLine.slice(0, COMMAND_PREVIEW_LEN)}…`;
 }
 
+function fidelityLabel(fidelity: string): string {
+  switch (fidelity) {
+    case 'native':
+      return 'nativo';
+    case 'derived':
+      return 'derivado';
+    case 'inferred':
+      return 'inferido';
+    default:
+      return fidelity;
+  }
+}
+
+function invocationStatusLabel(status: string): string {
+  switch (status) {
+    case 'running':
+      return 'em execução';
+    case 'completed':
+      return 'concluída';
+    case 'failed':
+      return 'falhou';
+    case 'unknown':
+      return 'desconhecido';
+    default:
+      return status;
+  }
+}
+
 export function GraphInspectorPanel({
   graph,
   selection,
@@ -40,6 +75,42 @@ export function GraphInspectorPanel({
   const [expandedCommands, setExpandedCommands] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
+
+  const tabRefs = useRef<
+    Partial<Record<InspectorTab, HTMLButtonElement | null>>
+  >({});
+  const previousFocusRef = useRef<Element | null>(null);
+
+  useEffect(() => {
+    previousFocusRef.current = document.activeElement;
+  }, []);
+
+  const handleClose = useCallback(() => {
+    const target = previousFocusRef.current;
+    onClose();
+    queueMicrotask(() => {
+      if (
+        target?.isConnected &&
+        typeof (target as HTMLElement).focus === 'function'
+      ) {
+        (target as HTMLElement).focus();
+      }
+    });
+  }, [onClose]);
+
+  useEffect(() => {
+    const handleKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape') {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      handleClose();
+    };
+    // Capture phase garante que Escape feche o inspetor antes do RightDrawer em App.tsx.
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
+  }, [handleClose]);
 
   const toggleCommand = (id: string) => {
     setExpandedCommands((prev) => {
@@ -69,41 +140,48 @@ export function GraphInspectorPanel({
         aria-label="Inspetor de conexão direcional"
       >
         <div className="inspector-header">
-          <div>
+          <div className="inspector-header-text">
             <h2 className="panel-heading">Conexão direcional</h2>
             <p className="inspector-title">
               {actorLabel(selection.fromNodeId)} →{' '}
               {actorLabel(selection.toNodeId)}
             </p>
           </div>
-          <button type="button" className="rail-action-btn" onClick={onClose}>
-            Fechar
+          <button
+            type="button"
+            className="rail-action-btn inspector-close-btn"
+            aria-label="Fechar inspetor"
+            onClick={handleClose}
+          >
+            <CloseIcon size={13} />
           </button>
         </div>
 
-        <ul className="inspector-list">
-          {edgeMessages.map((msg) => (
-            <li key={msg.id} className="inspector-card">
-              <div className="inspector-card-top">
-                <span className="module-badge tabular">
-                  {msg.kind === 'delegation' ? 'delegação' : msg.direction}
-                </span>
-                <span className="rail-item-sub tabular">
-                  {formatTime(msg.occurredAt)}
-                </span>
-              </div>
-              {msg.content || msg.summary ? (
-                <pre className="ag-code tabular">
-                  {msg.content ?? msg.summary}
-                </pre>
-              ) : (
-                <p className="diagnostics-message">
-                  Conteúdo indisponível ({msg.visibility}).
-                </p>
-              )}
-            </li>
-          ))}
-        </ul>
+        <div className="inspector-body">
+          <ul className="inspector-list">
+            {edgeMessages.map((msg) => (
+              <li key={msg.id} className="inspector-card">
+                <div className="inspector-card-top">
+                  <span className="module-badge tabular">
+                    {msg.kind === 'delegation' ? 'delegação' : msg.direction}
+                  </span>
+                  <span className="rail-item-sub tabular">
+                    {formatTime(msg.occurredAt)}
+                  </span>
+                </div>
+                {msg.content || msg.summary ? (
+                  <pre className="ag-code tabular">
+                    {msg.content ?? msg.summary}
+                  </pre>
+                ) : (
+                  <p className="diagnostics-message">
+                    Conteúdo indisponível ({msg.visibility}).
+                  </p>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
       </aside>
     );
   }
@@ -134,13 +212,48 @@ export function GraphInspectorPanel({
   );
   const actorTimeline = graph.timeline.filter((t) => t.actorId === actor.id);
 
+  const tabs: readonly (readonly [InspectorTab, string])[] = [
+    ['messages', `Mensagens (${actorMessages.length})`],
+    [
+      'tools',
+      `Ferramentas (${focusedTool ? focusedTool.invocationCount : actor.toolInvocationCount})`,
+    ],
+    ['files', `Arquivos (${actorFiles.length})`],
+    ['history', `Histórico (${actorTimeline.length})`],
+  ];
+
+  const handleTabKeyDown = (
+    event: KeyboardEvent<HTMLButtonElement>,
+    currentIndex: number,
+  ) => {
+    let nextIndex: number | null = null;
+    if (event.key === 'ArrowRight') {
+      nextIndex = (currentIndex + 1) % tabs.length;
+    } else if (event.key === 'ArrowLeft') {
+      nextIndex = (currentIndex - 1 + tabs.length) % tabs.length;
+    } else if (event.key === 'Home') {
+      nextIndex = 0;
+    } else if (event.key === 'End') {
+      nextIndex = tabs.length - 1;
+    }
+    if (nextIndex === null) {
+      return;
+    }
+    event.preventDefault();
+    const nextTab = tabs[nextIndex]?.[0];
+    if (nextTab) {
+      setTab(nextTab);
+      tabRefs.current[nextTab]?.focus();
+    }
+  };
+
   return (
     <aside
       className="inspector-panel"
       aria-label={`Inspetor de ${actor.label}`}
     >
       <div className="inspector-header">
-        <div>
+        <div className="inspector-header-text">
           <h2 className="panel-heading">
             {actor.kind === 'subagent'
               ? 'Subagente'
@@ -154,8 +267,13 @@ export function GraphInspectorPanel({
             <p className="rail-item-sub tabular">{actor.sublabel}</p>
           )}
         </div>
-        <button type="button" className="rail-action-btn" onClick={onClose}>
-          Fechar
+        <button
+          type="button"
+          className="rail-action-btn inspector-close-btn"
+          aria-label="Fechar inspetor"
+          onClick={handleClose}
+        >
+          <CloseIcon size={13} />
         </button>
       </div>
 
@@ -164,35 +282,37 @@ export function GraphInspectorPanel({
         role="tablist"
         aria-label="Seções do inspetor"
       >
-        {(
-          [
-            ['messages', `Mensagens (${actorMessages.length})`],
-            [
-              'tools',
-              `Ferramentas (${focusedTool ? focusedTool.invocationCount : actor.toolInvocationCount})`,
-            ],
-            ['files', `Arquivos (${actorFiles.length})`],
-            ['history', `Histórico (${actorTimeline.length})`],
-          ] as const
-        ).map(([id, label]) => (
+        {tabs.map(([id, label], index) => (
           <button
             key={id}
+            ref={(el) => {
+              tabRefs.current[id] = el;
+            }}
+            id={`inspector-tab-${id}`}
             type="button"
             role="tab"
+            tabIndex={tab === id ? 0 : -1}
             aria-selected={tab === id}
+            aria-controls={`inspector-tabpanel-${id}`}
             className={
               tab === id
                 ? 'inspector-tab inspector-tab--active tabular'
                 : 'inspector-tab tabular'
             }
             onClick={() => setTab(id)}
+            onKeyDown={(event) => handleTabKeyDown(event, index)}
           >
             {label}
           </button>
         ))}
       </div>
 
-      <div className="inspector-body">
+      <div
+        className="inspector-body"
+        role="tabpanel"
+        id={`inspector-tabpanel-${tab}`}
+        aria-labelledby={`inspector-tab-${tab}`}
+      >
         {tab === 'messages' &&
           (actorMessages.length === 0 ? (
             <p className="diagnostics-message">
@@ -248,11 +368,11 @@ export function GraphInspectorPanel({
                         <span
                           className={
                             inv.status === 'failed'
-                              ? 'late-badge tabular'
+                              ? 'inspector-status-badge inspector-status-badge--error tabular'
                               : 'module-badge tabular'
                           }
                         >
-                          {inv.status}
+                          {invocationStatusLabel(inv.status)}
                           {inv.exitCode !== undefined
                             ? ` · exit ${inv.exitCode}`
                             : ''}
@@ -271,7 +391,7 @@ export function GraphInspectorPanel({
                           </code>
                           <button
                             type="button"
-                            className="rail-link-btn"
+                            className="rail-link-btn inspector-cmd-toggle"
                             onClick={() => toggleCommand(inv.id)}
                           >
                             {expanded ? 'Resumir comando' : 'Expandir comando'}
@@ -305,8 +425,7 @@ export function GraphInspectorPanel({
           <div className="inspector-files">
             {actorFiles.length === 0 ? (
               <p className="diagnostics-message">
-                Nenhum arquivo atribuído explicitamente a este ator pelo
-                harness.
+                Nenhum arquivo atribuído a este ator.
               </p>
             ) : (
               <ul className="inspector-list">
@@ -327,7 +446,7 @@ export function GraphInspectorPanel({
                       {!file.isExternalPath ? (
                         <button
                           type="button"
-                          className="rail-link-btn"
+                          className="rail-link-btn inspector-cmd-toggle"
                           onClick={() => onOpenFileDiff(file.relativePath)}
                         >
                           Ver diff
@@ -343,9 +462,8 @@ export function GraphInspectorPanel({
 
             {unattributedFsFiles.length > 0 && (
               <p className="diagnostics-message" role="note">
-                Há {unattributedFsFiles.length} evento(s) independentes do
-                filesystem no projeto (não atribuídos automaticamente a este
-                agente). Consulte a aba Arquivos e Diffs.
+                {unattributedFsFiles.length} evento(s) do filesystem disponíveis
+                na aba Arquivos e Diffs.
               </p>
             )}
           </div>
@@ -354,7 +472,7 @@ export function GraphInspectorPanel({
         {tab === 'history' &&
           (actorTimeline.length === 0 ? (
             <p className="diagnostics-message">
-              Sem eventos registrados no histórico deste ator.
+              Sem eventos no histórico deste ator.
             </p>
           ) : (
             <ul className="inspector-list">
@@ -371,7 +489,7 @@ export function GraphInspectorPanel({
                           : 'fidelity-badge tabular'
                       }
                     >
-                      {item.fidelity}
+                      {fidelityLabel(item.fidelity)}
                     </span>
                   </div>
                   <p className="inspector-summary">{item.summary}</p>

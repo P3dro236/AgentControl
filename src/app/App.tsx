@@ -6,7 +6,12 @@ import {
 } from '../modules/monitoring/MonitoringStage';
 import { ProjectsRail } from '../modules/projects/ProjectsRail';
 import { RightDrawer } from '../modules/settings/RightDrawer';
-import { PanelRightIcon } from '../shared/components/Icons';
+import {
+  ActivityIcon,
+  PanelLeftIcon,
+  PanelRightIcon,
+  PauseIcon,
+} from '../shared/components/Icons';
 import type {
   GraphLayoutId,
   PersistedEvent,
@@ -14,9 +19,67 @@ import type {
   SessionGraphModel,
   SessionRecord,
 } from '../shared/ipc/contracts';
+import {
+  type LiveCaptureState,
+  useLiveCaptureSync,
+} from './useLiveCaptureSync';
+
+const RAIL_STORAGE_KEY = 'agent-control:rail-open';
+const NARROW_VIEWPORT_PX = 960;
+const TAB_ORDER: readonly WorkspaceTab[] = [
+  'graph',
+  'files',
+  'memory',
+  'skills',
+  'history',
+  'integration',
+];
+
+function readInitialRailOpen(): boolean {
+  if (
+    typeof window !== 'undefined' &&
+    window.innerWidth > 0 &&
+    window.innerWidth < NARROW_VIEWPORT_PX
+  ) {
+    return false;
+  }
+  try {
+    const stored = window.localStorage.getItem(RAIL_STORAGE_KEY);
+    if (stored === 'false') {
+      return false;
+    }
+    if (stored === 'true') {
+      return true;
+    }
+  } catch {
+    // Ignora indisponibilidade de localStorage em ambientes restritos.
+  }
+  return true;
+}
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) {
+    return false;
+  }
+  const tag = target.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+    return true;
+  }
+  return target instanceof HTMLElement && target.isContentEditable;
+}
+
+const LIVE_SYNC_LABELS: Record<LiveCaptureState, string> = {
+  live: 'Ao vivo',
+  syncing: 'Sincronizando…',
+  paused: 'Pausado',
+  manual: 'Manual',
+  attention: 'Atenção',
+};
 
 export function App() {
+  const [railOpen, setRailOpen] = useState<boolean>(readInitialRailOpen);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [diagnosticsOpenSignal, setDiagnosticsOpenSignal] = useState(0);
   const [statusState, setStatusState] = useState<StatusLoadState>({
     kind: 'loading',
   });
@@ -41,6 +104,81 @@ export function App() {
   const graphRequestIdRef = useRef(0);
   const manualEmptySessionRef = useRef(false);
   const layoutModifiedByUserRef = useRef(false);
+  const selectedSessionIdRef = useRef<string | null>(null);
+  const drawerToggleRef = useRef<HTMLButtonElement>(null);
+  selectedSessionIdRef.current = selectedSessionId;
+
+  const toggleRail = useCallback(() => {
+    setRailOpen((current) => {
+      const next = !current;
+      try {
+        window.localStorage.setItem(RAIL_STORAGE_KEY, String(next));
+      } catch {
+        // Ignora falha de persistência local.
+      }
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    const handleResize = () => {
+      if (window.innerWidth > 0 && window.innerWidth < NARROW_VIEWPORT_PX) {
+        setRailOpen(false);
+      }
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        if (!event.defaultPrevented && drawerOpen) {
+          setDrawerOpen(false);
+          drawerToggleRef.current?.focus();
+        }
+        return;
+      }
+
+      if (isEditableTarget(event.target)) {
+        return;
+      }
+
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        !event.altKey &&
+        !event.shiftKey
+      ) {
+        const key = event.key.toLowerCase();
+        if (key === 'b') {
+          event.preventDefault();
+          toggleRail();
+          return;
+        }
+        if (key === '.' || key === ',') {
+          event.preventDefault();
+          setDrawerOpen((current) => !current);
+          return;
+        }
+        const tabIndex = Number(event.key) - 1;
+        if (
+          event.key >= '1' &&
+          event.key <= '6' &&
+          tabIndex >= 0 &&
+          tabIndex < TAB_ORDER.length
+        ) {
+          event.preventDefault();
+          const nextTab = TAB_ORDER[tabIndex];
+          if (nextTab) {
+            setActiveTab(nextTab);
+          }
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [drawerOpen, toggleRail]);
 
   const loadSessionGraph = useCallback(
     async (projectId: string, sessionId: string) => {
@@ -352,7 +490,28 @@ export function App() {
     }
   }, [registerPath]);
 
+  const handleLiveSynced = useCallback(
+    (projectId: string) => {
+      void loadProjectDetails(projectId);
+      if (selectedSessionIdRef.current) {
+        void loadSessionGraph(projectId, selectedSessionIdRef.current);
+      }
+    },
+    [loadProjectDetails, loadSessionGraph],
+  );
+
+  const liveSync = useLiveCaptureSync({
+    projectId: selectedProjectId,
+    onSynced: handleLiveSynced,
+  });
+
+  const handleOpenDiagnostics = useCallback(() => {
+    setDrawerOpen(true);
+    setDiagnosticsOpenSignal((n) => n + 1);
+  }, []);
+
   const handleRefresh = useCallback(() => {
+    liveSync.refreshIntegration();
     if (!selectedProjectId) {
       return;
     }
@@ -361,6 +520,7 @@ export function App() {
       void loadSessionGraph(selectedProjectId, selectedSessionId);
     }
   }, [
+    liveSync,
     selectedProjectId,
     selectedSessionId,
     loadProjectDetails,
@@ -373,31 +533,76 @@ export function App() {
   return (
     <div className="app-shell">
       <header className="topbar">
-        <div className="topbar-brand">
-          <span className="brand-mark" aria-hidden="true" />
-          <span className="brand-title">Agent Control</span>
-          <span className="brand-separator" aria-hidden="true">
-            /
-          </span>
-          <span className="brand-view">
-            {selectedProject ? selectedProject.name : 'Monitoramento'}
-          </span>
+        <div className="topbar-left">
+          <button
+            type="button"
+            className="topbar-icon-btn"
+            aria-label={
+              railOpen ? 'Recolher barra lateral' : 'Expandir barra lateral'
+            }
+            aria-expanded={railOpen}
+            aria-controls="workspace-left-rail"
+            onClick={toggleRail}
+          >
+            <PanelLeftIcon size={15} />
+          </button>
+
+          <div className="topbar-brand">
+            <span className="brand-mark" aria-hidden="true" />
+            <span className="brand-title">Agent Control</span>
+            <span className="brand-separator" aria-hidden="true">
+              /
+            </span>
+            <span className="brand-view">
+              {selectedProject ? selectedProject.name : 'Monitoramento'}
+            </span>
+          </div>
         </div>
 
-        <button
-          type="button"
-          className="drawer-toggle"
-          aria-expanded={drawerOpen}
-          aria-controls="workspace-right-drawer"
-          onClick={() => setDrawerOpen((current) => !current)}
-        >
-          <PanelRightIcon size={15} />
-          <span>Módulos</span>
-        </button>
+        <div className="topbar-actions">
+          <button
+            type="button"
+            className={`live-sync-btn live-sync-btn--${liveSync.state}`}
+            aria-label={
+              liveSync.state === 'manual'
+                ? 'Captura manual. Abrir configurações de integração'
+                : liveSync.paused
+                  ? 'Captura pausada. Clique para retomar'
+                  : 'Captura automática ativa. Clique para pausar'
+            }
+            onClick={() => {
+              if (liveSync.state === 'manual') {
+                setActiveTab('integration');
+              } else {
+                liveSync.togglePause();
+              }
+            }}
+          >
+            {liveSync.paused ? (
+              <PauseIcon size={13} />
+            ) : (
+              <ActivityIcon size={13} />
+            )}
+            <span>{LIVE_SYNC_LABELS[liveSync.state]}</span>
+          </button>
+
+          <button
+            ref={drawerToggleRef}
+            type="button"
+            className="drawer-toggle"
+            aria-expanded={drawerOpen}
+            aria-controls="workspace-right-drawer"
+            onClick={() => setDrawerOpen((current) => !current)}
+          >
+            <PanelRightIcon size={15} />
+            <span>Configurações</span>
+          </button>
+        </div>
       </header>
 
       <div className="workspace-body">
         <ProjectsRail
+          open={railOpen}
           projects={projects}
           selectedProjectId={selectedProjectId}
           sessions={sessions}
@@ -426,10 +631,13 @@ export function App() {
           onProjectUpdated={handleProjectUpdated}
           onInspectSessionInGraph={handleInspectSessionInGraph}
           onSessionDeleted={handleSessionDeleted}
+          onOpenDiagnostics={handleOpenDiagnostics}
         />
         <RightDrawer
           open={drawerOpen}
           graphLayout={graphLayout}
+          statusState={statusState}
+          diagnosticsOpenSignal={diagnosticsOpenSignal}
           onChangeGraphLayout={(layout) => void handleChangeGraphLayout(layout)}
           onOpenModule={handleOpenDrawerModule}
         />

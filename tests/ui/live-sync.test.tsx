@@ -1,0 +1,313 @@
+// @vitest-environment jsdom
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { App } from '../../src/app/App';
+import type { AgentControlBridge } from '../../src/shared/ipc/contracts';
+
+function createLiveSyncBridge(
+  overrides: Partial<AgentControlBridge> = {},
+): AgentControlBridge {
+  const noopOk = vi.fn().mockResolvedValue({ ok: true, data: {} });
+  return {
+    getSystemStatus: vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        appVersion: '0.1.0',
+        platform: 'win32',
+        runtime: { electron: '45.8.2', node: '24.22.3' },
+        persistence: {
+          engine: 'node:sqlite',
+          journalMode: 'WAL',
+          schemaVersion: 3,
+          appliedMigrations: 3,
+          healthy: true,
+        },
+        ipc: { contextIsolated: true, sandboxed: true },
+        checkedAt: '2026-12-18T01:30:00.000Z',
+      },
+    }),
+    listProjects: vi.fn().mockResolvedValue({
+      ok: true,
+      data: [
+        {
+          id: 'proj-live',
+          name: 'LiveRepo',
+          rootPath: '/repos/live',
+          memoryLocation: 'project',
+          createdAt: '2026-12-18T00:00:00.000Z',
+          updatedAt: '2026-12-18T00:00:00.000Z',
+        },
+      ],
+    }),
+    registerProject: noopOk,
+    pickDirectory: vi
+      .fn()
+      .mockResolvedValue({ ok: true, data: { canceled: true } }),
+    listSessions: vi.fn().mockResolvedValue({ ok: true, data: [] }),
+    queryEvents: vi.fn().mockResolvedValue({ ok: true, data: [] }),
+    getAntigravityStatus: vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        detection: {
+          detected: true,
+          detectedPaths: ['/fake/.gemini/antigravity'],
+          capabilities: {
+            sessions: 'available',
+            agents: 'available',
+            delegation: 'available',
+            messages: 'available',
+            tools: 'available',
+            phases: 'available',
+            commands: 'available',
+            files: 'available',
+            runningSessions: 'available',
+            cursorResume: 'available',
+          },
+          summary: 'Antigravity detectado.',
+        },
+        integration: {
+          projectId: 'proj-live',
+          collectorPath: '/fake/.gemini/antigravity/collector.mjs',
+          installedAt: '2026-12-18T00:00:00.000Z',
+          lastSyncAt: null,
+          lastSyncCursor: null,
+        },
+      },
+    }),
+    previewAntigravityConfiguration: noopOk,
+    configureAntigravity: noopOk,
+    syncAntigravity: vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        eventsAccepted: 0,
+        duplicatesSkipped: 0,
+        newCursor: null,
+        syncedAt: '2026-12-18T00:00:04.000Z',
+        warnings: [],
+      },
+    }),
+    uninstallAntigravity: noopOk,
+    getSessionGraph: vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        projectId: 'proj-live',
+        sessionId: 'sess-1',
+        nodes: [],
+        edges: [],
+        fileChanges: [],
+        warnings: [],
+        summary: {
+          agentCount: 0,
+          delegationCount: 0,
+          toolCount: 0,
+          fileChangeCount: 0,
+          errorCount: 0,
+          eventCount: 0,
+        },
+      },
+    }),
+    getGraphLayout: vi
+      .fn()
+      .mockResolvedValue({ ok: true, data: { layout: 'hierarchy' } }),
+    setGraphLayout: vi.fn().mockResolvedValue({
+      ok: true,
+      data: { layout: 'hierarchy' },
+    }),
+    listProjectFiles: noopOk,
+    getProjectFileDiff: noopOk,
+    getContextStatus: noopOk,
+    initContextStructure: noopOk,
+    setContextLocation: noopOk,
+    readContextFile: noopOk,
+    writeContextFile: noopOk,
+    validateContextConsistency: noopOk,
+    listSkills: noopOk,
+    readSkill: noopOk,
+    createSkill: noopOk,
+    writeSkill: noopOk,
+    duplicateSkill: noopOk,
+    deleteSkill: noopOk,
+    transferSkill: noopOk,
+    importSkill: noopOk,
+    exportSkill: noopOk,
+    runSkillsTerminal: noopOk,
+    writeSkillsTerminalStdin: noopOk,
+    cancelSkillsTerminal: noopOk,
+    getSkillsTerminalState: noopOk,
+    onSkillsTerminalEvent: vi.fn().mockReturnValue(() => {}),
+    getCredentialsStatus: vi.fn().mockResolvedValue({
+      ok: true,
+      data: { available: false, backend: 'none', summary: 'Indisponível.' },
+    }),
+    listCredentials: vi.fn().mockResolvedValue({ ok: true, data: [] }),
+    setCredential: noopOk,
+    deleteCredential: noopOk,
+    getAiConfig: vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        config: {
+          providerId: 'google-gemini',
+          model: 'gemini-4-hydrogen',
+          credentialKey: null,
+        },
+        providers: [],
+        cachedModels: null,
+      },
+    }),
+    setAiConfig: noopOk,
+    listAiModels: noopOk,
+    generateSkillQuestions: noopOk,
+    generateSkillMarkdown: noopOk,
+    editMarkdownWithAi: noopOk,
+    cancelAiRequest: noopOk,
+    getHistoryOverview: noopOk,
+    compareHistorySessions: noopOk,
+    searchHistoryEvents: noopOk,
+    getHistoryStorageInfo: noopOk,
+    exportHistoryReport: noopOk,
+    exportHistoryProjectJson: noopOk,
+    deleteHistorySession: noopOk,
+    ...overrides,
+  };
+}
+
+function setBridge(bridge: AgentControlBridge | undefined): void {
+  Object.defineProperty(window, 'agentControl', {
+    value: bridge,
+    configurable: true,
+    writable: true,
+  });
+}
+
+function setDocumentHidden(hidden: boolean): void {
+  Object.defineProperty(document, 'hidden', {
+    configurable: true,
+    get: () => hidden,
+  });
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+  setDocumentHidden(false);
+  cleanup();
+  setBridge(undefined);
+  window.localStorage.clear();
+});
+
+async function flushMicrotasks(): Promise<void> {
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+}
+
+describe('useLiveCaptureSync (Fase A)', () => {
+  it('dispara sync automatico quando integracao Antigravity esta habilitada, pausa com document.hidden e permite pausa/retomada manual na topbar', async () => {
+    vi.useFakeTimers();
+    setDocumentHidden(false);
+
+    const syncMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        data: {
+          eventsAccepted: 2,
+          duplicatesSkipped: 0,
+          newCursor: 'c-1',
+          syncedAt: '2026-12-18T00:00:04.000Z',
+          warnings: [],
+        },
+      })
+      .mockResolvedValue({
+        ok: true,
+        data: {
+          eventsAccepted: 0,
+          duplicatesSkipped: 0,
+          newCursor: 'c-1',
+          syncedAt: '2026-12-18T00:00:08.000Z',
+          warnings: [],
+        },
+      });
+    const queryEventsMock = vi.fn().mockResolvedValue({ ok: true, data: [] });
+
+    setBridge(
+      createLiveSyncBridge({
+        syncAntigravity: syncMock,
+        queryEvents: queryEventsMock,
+      }),
+    );
+
+    render(<App />);
+    await flushMicrotasks();
+
+    // Integração ativa: indicador exibe "Ao vivo"
+    const indicator = screen.getByRole('button', {
+      name: 'Captura automática ativa. Clique para pausar',
+    });
+    expect(indicator.textContent).toContain('Ao vivo');
+    const initialQueryCount = queryEventsMock.mock.calls.length;
+
+    // 1. Disparo automático após 4000ms
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4000);
+    });
+    expect(syncMock).toHaveBeenCalledTimes(1);
+    expect(syncMock).toHaveBeenCalledWith({ projectId: 'proj-live' });
+    // eventsAccepted > 0 dispara recarregamento de detalhes do projeto
+    expect(queryEventsMock.mock.calls.length).toBeGreaterThan(
+      initialQueryCount,
+    );
+
+    // 2. Pausa automática quando document.hidden === true
+    setDocumentHidden(true);
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(12000);
+    });
+    expect(syncMock).toHaveBeenCalledTimes(1);
+
+    // Retoma automaticamente ao voltar para visível
+    setDocumentHidden(false);
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4000);
+    });
+    expect(syncMock).toHaveBeenCalledTimes(2);
+
+    // 3. Pausa e retomada manual clicando no indicador da topbar
+    fireEvent.click(indicator);
+    const pausedBtn = screen.getByRole('button', {
+      name: 'Captura pausada. Clique para retomar',
+    });
+    expect(pausedBtn.textContent).toContain('Pausado');
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(12000);
+    });
+    expect(syncMock).toHaveBeenCalledTimes(2);
+
+    // Retoma manualmente
+    fireEvent.click(pausedBtn);
+    expect(
+      screen.getByRole('button', {
+        name: 'Captura automática ativa. Clique para pausar',
+      }).textContent,
+    ).toContain('Ao vivo');
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4000);
+    });
+    expect(syncMock).toHaveBeenCalledTimes(3);
+  });
+});

@@ -187,10 +187,7 @@ export function AiAssistedEditBar({
   };
 
   return (
-    <section
-      className="ai-edit-panel"
-      aria-label="Edição assistida por IA sem questionário"
-    >
+    <section className="ai-edit-panel" aria-label="Edição assistida por IA">
       <div className="ai-edit-header">
         <div className="rail-section-header">
           <SparklesIcon size={14} />
@@ -217,13 +214,13 @@ export function AiAssistedEditBar({
           }}
         >
           <p className="memory-field-caption">
-            Instrução direta (sem questionário). O modelo propõe um diff
-            revisável; nada é gravado automaticamente em disco.
+            Descreva a alteração desejada. O diff gerado só é aplicado após sua
+            revisão.
           </p>
           <textarea
             className="memory-new-file-input ai-textarea"
             aria-label="Instrução de edição para a IA"
-            placeholder="Descreva a alteração desejada (ex.: adicione seção de verificação e corrija títulos)."
+            placeholder="Ex.: adicione seção de verificação e corrija títulos"
             rows={2}
             value={instruction}
             onChange={(e) => setInstruction(e.target.value)}

@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  type KeyboardEvent,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import type { EventCategoryFilter } from '../../core/domain/history-analytics';
 import {
   SESSION_STATUSES,
@@ -26,6 +32,13 @@ import { HistoryOverviewSection } from './HistoryOverviewSection';
 import { copyToClipboard, formatBytes } from './history-formatters';
 
 type HistorySubView = 'overview' | 'compare' | 'events' | 'report';
+
+const HISTORY_SUBVIEWS: ReadonlyArray<readonly [HistorySubView, string]> = [
+  ['overview', 'Visão geral'],
+  ['compare', 'Comparar execuções'],
+  ['events', 'Pesquisa de eventos'],
+  ['report', 'Relatório e plano'],
+];
 
 interface HistoryWorkspacePanelProps {
   readonly project: ProjectRecord | null;
@@ -94,6 +107,37 @@ export function HistoryWorkspacePanel({
   const overviewReqRef = useRef(0);
   const compareReqRef = useRef(0);
   const eventsReqRef = useRef(0);
+  const tabRefs = useRef<
+    Partial<Record<HistorySubView, HTMLButtonElement | null>>
+  >({});
+
+  const handleTabKeyDown = (
+    event: KeyboardEvent<HTMLButtonElement>,
+    currentIndex: number,
+  ) => {
+    let nextIndex: number | null = null;
+    if (event.key === 'ArrowRight') {
+      nextIndex = (currentIndex + 1) % HISTORY_SUBVIEWS.length;
+    } else if (event.key === 'ArrowLeft') {
+      nextIndex =
+        (currentIndex - 1 + HISTORY_SUBVIEWS.length) % HISTORY_SUBVIEWS.length;
+    } else if (event.key === 'Home') {
+      nextIndex = 0;
+    } else if (event.key === 'End') {
+      nextIndex = HISTORY_SUBVIEWS.length - 1;
+    }
+    if (nextIndex === null) {
+      return;
+    }
+    event.preventDefault();
+    const target = HISTORY_SUBVIEWS[nextIndex];
+    if (!target) {
+      return;
+    }
+    const [nextId] = target;
+    setSubView(nextId);
+    tabRefs.current[nextId]?.focus();
+  };
 
   useEffect(() => {
     mountedRef.current = true;
@@ -564,9 +608,9 @@ export function HistoryWorkspacePanel({
           <div className="history-storage-strip tabular">
             {storageInfo && (
               <span className="memory-field-caption">
-                SQLite: {formatBytes(storageInfo.totalSqliteBytes)} ·{' '}
-                {storageInfo.projectEvents ?? storageInfo.totalEvents} eventos ·
-                Retenção indefinida
+                Armazenamento local: {formatBytes(storageInfo.totalSqliteBytes)}{' '}
+                · {storageInfo.projectEvents ?? storageInfo.totalEvents} eventos
+                · Retenção indefinida
               </span>
             )}
             <button
@@ -591,7 +635,7 @@ export function HistoryWorkspacePanel({
             type="search"
             className="memory-new-file-input history-search-input"
             aria-label="Pesquisar sessões, ferramentas, atores ou arquivos"
-            placeholder="Pesquisar sessões, ferramentas, atores..."
+            placeholder="Pesquisar sessões, ferramentas, atores…"
             value={queryInput}
             onChange={(e) => setQueryInput(e.target.value)}
           />
@@ -665,7 +709,7 @@ export function HistoryWorkspacePanel({
             className="rail-action-btn rail-action-btn--primary"
             disabled={loadingOverview}
           >
-            {loadingOverview ? 'Carregando...' : 'Aplicar filtros'}
+            {loadingOverview ? 'Carregando…' : 'Aplicar filtros'}
           </button>
           <button
             type="button"
@@ -677,39 +721,46 @@ export function HistoryWorkspacePanel({
         </form>
 
         <div className="history-subnav-row">
-          <fieldset
-            className="memory-segmented"
+          <div
+            className="memory-segmented history-tablist"
+            role="tablist"
             aria-label="Subvisões de histórico e métricas"
           >
-            {(
-              [
-                ['overview', 'Visão geral'],
-                ['compare', 'Comparar execuções'],
-                ['events', 'Pesquisa de eventos'],
-                ['report', 'Relatório e plano'],
-              ] as const
-            ).map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                aria-pressed={subView === id}
-                className={
-                  subView === id
-                    ? 'memory-seg-btn memory-seg-btn--active'
-                    : 'memory-seg-btn'
-                }
-                onClick={() => setSubView(id)}
-              >
-                {label}
-              </button>
-            ))}
-          </fieldset>
+            {HISTORY_SUBVIEWS.map(([id, label], index) => {
+              const selected = subView === id;
+              return (
+                <button
+                  key={id}
+                  id={`history-tab-${id}`}
+                  ref={(el) => {
+                    tabRefs.current[id] = el;
+                  }}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  aria-controls={`history-panel-${id}`}
+                  tabIndex={selected ? 0 : -1}
+                  className={
+                    selected
+                      ? 'memory-seg-btn memory-seg-btn--active'
+                      : 'memory-seg-btn'
+                  }
+                  onClick={() => setSubView(id)}
+                  onKeyDown={(event) => handleTabKeyDown(event, index)}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
 
-          {feedback && (
-            <span className="memory-feedback" role="status">
-              {feedback}
-            </span>
-          )}
+          <span
+            className="memory-feedback history-status-region"
+            role="status"
+            aria-live="polite"
+          >
+            {feedback ?? ''}
+          </span>
         </div>
 
         {errorMessage && (
@@ -719,86 +770,96 @@ export function HistoryWorkspacePanel({
         )}
       </header>
 
-      {subView === 'overview' && (
-        <HistoryOverviewSection
-          overview={overview}
-          confirmDeleteId={confirmDeleteId}
-          deletingId={deletingId}
-          onInspectSessionInGraph={onInspectSessionInGraph}
-          onSelectBase={(sessionId) => {
-            setBaseSessionId(sessionId);
-            setSubView('compare');
-          }}
-          onSelectCandidate={(sessionId) => {
-            setCandidateSessionId(sessionId);
-            setSubView('compare');
-          }}
-          onRequestDelete={(sessionId) => setConfirmDeleteId(sessionId)}
-          onConfirmDelete={(sessionId) => void handleDeleteSession(sessionId)}
-          onCancelDelete={() => setConfirmDeleteId(null)}
-        />
-      )}
+      <div
+        id={`history-panel-${subView}`}
+        role="tabpanel"
+        aria-labelledby={`history-tab-${subView}`}
+        className="history-tabpanel"
+      >
+        {subView === 'overview' && (
+          <HistoryOverviewSection
+            overview={overview}
+            confirmDeleteId={confirmDeleteId}
+            deletingId={deletingId}
+            onInspectSessionInGraph={onInspectSessionInGraph}
+            onSelectBase={(sessionId) => {
+              setBaseSessionId(sessionId);
+              setSubView('compare');
+            }}
+            onSelectCandidate={(sessionId) => {
+              setCandidateSessionId(sessionId);
+              setSubView('compare');
+            }}
+            onRequestDelete={(sessionId) => setConfirmDeleteId(sessionId)}
+            onConfirmDelete={(sessionId) => void handleDeleteSession(sessionId)}
+            onCancelDelete={() => setConfirmDeleteId(null)}
+          />
+        )}
 
-      {subView === 'compare' && (
-        <HistoryCompareSection
-          sessions={overview?.sessions ?? []}
-          baseSessionId={baseSessionId}
-          candidateSessionId={candidateSessionId}
-          comparison={comparison}
-          loading={loadingCompare}
-          exporting={exporting}
-          onChangeBase={setBaseSessionId}
-          onChangeCandidate={setCandidateSessionId}
-          onSwap={() => {
-            setBaseSessionId(candidateSessionId);
-            setCandidateSessionId(baseSessionId);
-          }}
-          onExportComparison={() => void handleExportReport('comparison')}
-        />
-      )}
+        {subView === 'compare' && (
+          <HistoryCompareSection
+            sessions={overview?.sessions ?? []}
+            baseSessionId={baseSessionId}
+            candidateSessionId={candidateSessionId}
+            comparison={comparison}
+            loading={loadingCompare}
+            exporting={exporting}
+            onChangeBase={setBaseSessionId}
+            onChangeCandidate={setCandidateSessionId}
+            onSwap={() => {
+              setBaseSessionId(candidateSessionId);
+              setCandidateSessionId(baseSessionId);
+            }}
+            onExportComparison={() => void handleExportReport('comparison')}
+          />
+        )}
 
-      {subView === 'events' && (
-        <HistoryEventsSection
-          sessions={overview?.sessions ?? []}
-          query={evQuery}
-          sessionId={evSessionId}
-          category={evCategory}
-          fidelity={evFidelity}
-          onlyFailures={evOnlyFailures}
-          offset={evOffset}
-          pageSize={EVENT_PAGE_SIZE}
-          result={eventsResult}
-          loading={loadingEvents}
-          onChangeQuery={setEvQuery}
-          onChangeSessionId={setEvSessionId}
-          onChangeCategory={setEvCategory}
-          onChangeFidelity={setEvFidelity}
-          onChangeOnlyFailures={setEvOnlyFailures}
-          onSearch={(nextOffset) => void loadEvents(project.id, nextOffset)}
-        />
-      )}
+        {subView === 'events' && (
+          <HistoryEventsSection
+            sessions={overview?.sessions ?? []}
+            query={evQuery}
+            sessionId={evSessionId}
+            category={evCategory}
+            fidelity={evFidelity}
+            onlyFailures={evOnlyFailures}
+            offset={evOffset}
+            pageSize={EVENT_PAGE_SIZE}
+            result={eventsResult}
+            loading={loadingEvents}
+            onChangeQuery={setEvQuery}
+            onChangeSessionId={setEvSessionId}
+            onChangeCategory={setEvCategory}
+            onChangeFidelity={setEvFidelity}
+            onChangeOnlyFailures={setEvOnlyFailures}
+            onSearch={(nextOffset) => void loadEvents(project.id, nextOffset)}
+          />
+        )}
 
-      {subView === 'report' && overview && (
-        <HistoryReportSection
-          overview={overview}
-          mode={reportMode}
-          exporting={exporting}
-          onChangeMode={setReportMode}
-          onCopyMarkdown={() => {
-            const version = projectVersionRef.current;
-            void copyToClipboard(overview.markdownReport).then((ok) => {
-              if (mountedRef.current && projectVersionRef.current === version) {
-                setFeedback(
-                  ok
-                    ? 'Markdown bruto do relatório copiado.'
-                    : 'Área de transferência indisponível.',
-                );
-              }
-            });
-          }}
-          onExportReport={() => void handleExportReport('overview')}
-        />
-      )}
+        {subView === 'report' && overview && (
+          <HistoryReportSection
+            overview={overview}
+            mode={reportMode}
+            exporting={exporting}
+            onChangeMode={setReportMode}
+            onCopyMarkdown={() => {
+              const version = projectVersionRef.current;
+              void copyToClipboard(overview.markdownReport).then((ok) => {
+                if (
+                  mountedRef.current &&
+                  projectVersionRef.current === version
+                ) {
+                  setFeedback(
+                    ok
+                      ? 'Markdown bruto do relatório copiado.'
+                      : 'Área de transferência indisponível.',
+                  );
+                }
+              });
+            }}
+            onExportReport={() => void handleExportReport('overview')}
+          />
+        )}
+      </div>
     </section>
   );
 }

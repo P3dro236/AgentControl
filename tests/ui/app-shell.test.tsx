@@ -515,6 +515,7 @@ function setBridge(bridge: AgentControlBridge | undefined): void {
 afterEach(() => {
   cleanup();
   setBridge(undefined);
+  window.localStorage.clear();
 });
 
 describe('App shell da Fase 1', () => {
@@ -527,7 +528,7 @@ describe('App shell da Fase 1', () => {
     expect(screen.getByText(/v3 · 3 migrações/)).toBeTruthy();
     expect(screen.getByText('Isolado + Sandbox')).toBeTruthy();
 
-    const toggle = screen.getByRole('button', { name: 'Módulos' });
+    const toggle = screen.getByRole('button', { name: 'Configurações' });
     const drawer = document.getElementById('workspace-right-drawer');
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     expect(drawer?.getAttribute('aria-hidden')).toBe('true');
@@ -637,11 +638,10 @@ describe('App shell da Fase 1', () => {
   it('exibe mensagem honesta quando a ponte IPC esta indisponivel', async () => {
     setBridge(undefined);
     render(<App />);
-    expect(
-      await screen.findByText(
-        'Ponte IPC indisponível fora do runtime Electron.',
-      ),
-    ).toBeTruthy();
+    const matches = await screen.findAllByText(
+      'Ponte IPC indisponível fora do runtime Electron.',
+    );
+    expect(matches.length).toBeGreaterThan(0);
   });
 
   it('exibe erro retornado pela ponte IPC e trata rejeicao da promise', async () => {
@@ -657,9 +657,10 @@ describe('App shell da Fase 1', () => {
       }),
     );
     const first = render(<App />);
-    expect(
-      await screen.findByText('Falha ao consultar estado local do runtime.'),
-    ).toBeTruthy();
+    const errorMatches = await screen.findAllByText(
+      'Falha ao consultar estado local do runtime.',
+    );
+    expect(errorMatches.length).toBeGreaterThan(0);
     first.unmount();
 
     setBridge(
@@ -668,9 +669,10 @@ describe('App shell da Fase 1', () => {
       }),
     );
     render(<App />);
-    expect(
-      await screen.findByText('Erro inesperado ao consultar o processo local.'),
-    ).toBeTruthy();
+    const rejectMatches = await screen.findAllByText(
+      'Erro inesperado ao consultar o processo local.',
+    );
+    expect(rejectMatches.length).toBeGreaterThan(0);
   });
 
   it('nao atualiza estado se desmontar antes da resolucao da promise IPC', async () => {
@@ -777,9 +779,7 @@ describe('App shell da Fase 1', () => {
       authorized: true,
     });
 
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Sincronizar captura' }),
-    );
+    fireEvent.click(screen.getByRole('button', { name: 'Sincronizar agora' }));
     expect(
       await screen.findByText(
         /Sincronização concluída: 5 eventos aceitos, 1 duplicados, 2 sessões descobertas/,
@@ -1344,11 +1344,11 @@ describe('App shell da Fase 1', () => {
     );
 
     render(<App />);
-    expect(await screen.findByText('Fase 7')).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /Demo/ })).toBeTruthy();
 
     fireEvent.click(screen.getByRole('tab', { name: 'Memória' }));
     expect(
-      await screen.findByText('Onboarding de Memória — Demo'),
+      await screen.findByText('Onboarding de Memória · Demo'),
     ).toBeTruthy();
     expect(screen.getByText('1/7 arquivos mínimos')).toBeTruthy();
 
@@ -1364,11 +1364,11 @@ describe('App shell da Fase 1', () => {
     // Alterna para Global e volta para Projeto.
     fireEvent.click(screen.getByRole('button', { name: 'Global' }));
     expect(
-      await screen.findByText('Onboarding de Memória — Contexto Global'),
+      await screen.findByText('Onboarding de Memória · Contexto Global'),
     ).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Projeto' }));
     expect(
-      await screen.findByText('Onboarding de Memória — Demo'),
+      await screen.findByText('Onboarding de Memória · Demo'),
     ).toBeTruthy();
 
     // Abre TODO.md em modo Visual (sem marcador #).
@@ -1789,7 +1789,7 @@ describe('App shell da Fase 1', () => {
     ).toBeTruthy();
 
     // Abre RightDrawer e salva/remove credencial (SO).
-    fireEvent.click(screen.getByRole('button', { name: 'Módulos' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Configurações' }));
     fireEvent.change(
       await screen.findByLabelText('Identificador da credencial'),
       { target: { value: 'openai-api-key' } },
@@ -2038,7 +2038,7 @@ describe('App shell da Fase 1', () => {
     render(<App />);
 
     // 1. Configuração de IA na gaveta direita + rejeição de modelo Gemini legado + listagem confirmada.
-    fireEvent.click(screen.getByRole('button', { name: 'Módulos' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Configurações' }));
     const modelInput = (await screen.findByLabelText(
       'Identificador do modelo de IA',
     )) as HTMLInputElement;
@@ -2080,7 +2080,7 @@ describe('App shell da Fase 1', () => {
       }),
     );
     expect(
-      await screen.findByText(/Etapa 1 — Gerar questionário adaptativo/),
+      await screen.findByText(/Etapa 1: Gerar questionário adaptativo/),
     ).toBeTruthy();
     expect(screen.getByText(/gemini-key \(chave nunca exibida\)/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Confirmar e enviar' }));
@@ -2093,7 +2093,7 @@ describe('App shell da Fase 1', () => {
       }),
     );
     expect(
-      await screen.findByText(/Etapa 2 — Gerar Markdown e classificação/),
+      await screen.findByText(/Etapa 2: Gerar Markdown e classificação/),
     ).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Confirmar e enviar' }));
 
@@ -2116,9 +2116,7 @@ describe('App shell da Fase 1', () => {
       await screen.findByRole('button', { name: /Editar com IA/ }),
     );
 
-    expect(
-      screen.getByText(/Instrução direta \(sem questionário\)/),
-    ).toBeTruthy();
+    expect(screen.getByText(/Descreva a alteração desejada/)).toBeTruthy();
     const instrInput = screen.getByLabelText('Instrução de edição para a IA');
     fireEvent.change(instrInput, {
       target: { value: 'Adicione uma linha de verificação.' },
@@ -2388,7 +2386,7 @@ describe('App shell da Fase 1', () => {
     render(<App />);
 
     // Abre pelo atalho do RightDrawer
-    fireEvent.click(screen.getByRole('button', { name: 'Módulos' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Configurações' }));
     fireEvent.click(
       await screen.findByRole('button', { name: /Histórico e métricas/ }),
     );
@@ -2400,18 +2398,16 @@ describe('App shell da Fase 1', () => {
     expect(screen.getAllByText('run_command').length).toBeGreaterThan(0);
 
     // Comparar execuções
-    fireEvent.click(screen.getByRole('button', { name: 'Comparar execuções' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Comparar execuções' }));
     expect(await screen.findByText('Deltas (B − A)')).toBeTruthy();
     expect(screen.getByText('+15.0 s')).toBeTruthy();
 
     // Pesquisa de eventos
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Pesquisa de eventos' }),
-    );
+    fireEvent.click(screen.getByRole('tab', { name: 'Pesquisa de eventos' }));
     expect(await screen.findByText(/Exibindo 1 de 1 eventos/)).toBeTruthy();
 
     // Relatório e plano + copiar + exportar
-    fireEvent.click(screen.getByRole('button', { name: 'Relatório e plano' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Relatório e plano' }));
     expect(
       await screen.findByText('Reduzir falhas na ferramenta run_command'),
     ).toBeTruthy();
@@ -2436,7 +2432,7 @@ describe('App shell da Fase 1', () => {
     ).toBeTruthy();
 
     // Volta à visão geral e exclui sessão com confirmação
-    fireEvent.click(screen.getByRole('button', { name: 'Visão geral' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Visão geral' }));
     const deleteButtons = screen.getAllByRole('button', { name: 'Excluir' });
     fireEvent.click(deleteButtons[0] as HTMLElement);
     fireEvent.click(screen.getByRole('button', { name: 'Confirmar exclusão' }));
@@ -2448,5 +2444,221 @@ describe('App shell da Fase 1', () => {
       sessionId: 'sess-b',
       confirmed: true,
     });
+  });
+
+  it('alterna ProjectsRail via clique no botao retratil e via Ctrl+B', async () => {
+    setBridge(createBridge());
+    render(<App />);
+    await screen.findByText('node:sqlite (WAL)');
+
+    const rail = document.getElementById('workspace-left-rail');
+    const toggleBtn = screen.getByRole('button', {
+      name: 'Recolher barra lateral',
+    });
+
+    expect(toggleBtn.getAttribute('aria-expanded')).toBe('true');
+    expect(rail?.getAttribute('aria-hidden')).toBe('false');
+    expect(rail?.hasAttribute('inert')).toBe(false);
+    expect(rail?.classList.contains('projects-rail--collapsed')).toBe(false);
+
+    // Recolhe via clique
+    fireEvent.click(toggleBtn);
+    const expandBtn = screen.getByRole('button', {
+      name: 'Expandir barra lateral',
+    });
+    expect(expandBtn.getAttribute('aria-expanded')).toBe('false');
+    expect(rail?.getAttribute('aria-hidden')).toBe('true');
+    expect(rail?.hasAttribute('inert')).toBe(true);
+    expect(rail?.classList.contains('projects-rail--collapsed')).toBe(true);
+
+    // Reabre via Ctrl+B
+    fireEvent.keyDown(window, { key: 'b', ctrlKey: true });
+    expect(
+      screen
+        .getByRole('button', { name: 'Recolher barra lateral' })
+        .getAttribute('aria-expanded'),
+    ).toBe('true');
+    expect(rail?.getAttribute('aria-hidden')).toBe('false');
+    expect(rail?.hasAttribute('inert')).toBe(false);
+    expect(rail?.classList.contains('projects-rail--collapsed')).toBe(false);
+
+    // Recolhe novamente via Ctrl+B
+    fireEvent.keyDown(window, { key: 'b', ctrlKey: true });
+    expect(
+      screen
+        .getByRole('button', { name: 'Expandir barra lateral' })
+        .getAttribute('aria-expanded'),
+    ).toBe('false');
+    expect(rail?.getAttribute('aria-hidden')).toBe('true');
+    expect(rail?.hasAttribute('inert')).toBe(true);
+    expect(rail?.classList.contains('projects-rail--collapsed')).toBe(true);
+  });
+
+  it('alterna RightDrawer via Ctrl+. e fecha via Escape, sem badges de fase, e expande Diagnosticos', async () => {
+    setBridge(createBridge());
+    render(<App />);
+    await screen.findByText('node:sqlite (WAL)');
+
+    // Ausência de badges de fase na UI principal
+    expect(screen.queryByText(/Ativo · F[3-7]/)).toBeNull();
+    expect(screen.queryByText(/^Fase \d+$/)).toBeNull();
+
+    const drawer = document.getElementById('workspace-right-drawer');
+    const drawerToggle = screen.getByRole('button', { name: 'Configurações' });
+    expect(drawerToggle.getAttribute('aria-expanded')).toBe('false');
+    expect(drawer?.getAttribute('aria-hidden')).toBe('true');
+    expect(drawer?.hasAttribute('inert')).toBe(true);
+
+    // Abre via Ctrl+.
+    fireEvent.keyDown(window, { key: '.', ctrlKey: true });
+    expect(drawerToggle.getAttribute('aria-expanded')).toBe('true');
+    expect(drawer?.getAttribute('aria-hidden')).toBe('false');
+    expect(drawer?.hasAttribute('inert')).toBe(false);
+
+    // Expande <details> de Diagnósticos e verifica detalhes técnicos
+    const diagnosticsDetails = drawer?.querySelector(
+      'details.drawer-diagnostics',
+    ) as HTMLDetailsElement | null;
+    expect(diagnosticsDetails).not.toBeNull();
+    expect(diagnosticsDetails?.open).toBe(false);
+
+    const summary = diagnosticsDetails?.querySelector('summary');
+    expect(summary).not.toBeNull();
+    fireEvent.click(summary as HTMLElement);
+    expect(diagnosticsDetails?.open).toBe(true);
+    expect(screen.getByText('node:sqlite (WAL)')).toBeTruthy();
+    expect(screen.getByText(/v3 · 3 migrações/)).toBeTruthy();
+    expect(screen.getByText('Isolado + Sandbox')).toBeTruthy();
+    expect(screen.getByText('Electron 45.8.2 · Node 24.22.3')).toBeTruthy();
+    expect(screen.getByText('Saudável')).toBeTruthy();
+
+    // Move foco para dentro do drawer e fecha via Escape, restaurando foco no botão Configurações
+    (summary as HTMLElement).focus();
+    expect(document.activeElement).not.toBe(drawerToggle);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(drawerToggle.getAttribute('aria-expanded')).toBe('false');
+    expect(drawer?.getAttribute('aria-hidden')).toBe('true');
+    expect(drawer?.hasAttribute('inert')).toBe(true);
+    expect(document.activeElement).toBe(drawerToggle);
+  });
+
+  it('troca entre as 6 abas via Ctrl+1..6 e ignora Ctrl+1 quando foco esta em input', async () => {
+    setBridge(createBridge());
+    render(<App />);
+    await screen.findByText('node:sqlite (WAL)');
+
+    const expectedTabs = [
+      { key: '1', name: 'Fluxograma' },
+      { key: '2', name: 'Arquivos e Diffs' },
+      { key: '3', name: 'Memória' },
+      { key: '4', name: 'Skills' },
+      { key: '5', name: 'Histórico' },
+      { key: '6', name: 'Integração e Eventos' },
+    ] as const;
+
+    // Percorre Ctrl+2..Ctrl+6 e volta para Ctrl+1
+    for (const tab of expectedTabs.slice(1)) {
+      fireEvent.keyDown(window, { key: tab.key, ctrlKey: true });
+      expect(
+        screen
+          .getByRole('tab', { name: tab.name })
+          .getAttribute('aria-selected'),
+      ).toBe('true');
+    }
+
+    fireEvent.keyDown(window, { key: '1', ctrlKey: true });
+    expect(
+      screen
+        .getByRole('tab', { name: 'Fluxograma' })
+        .getAttribute('aria-selected'),
+    ).toBe('true');
+
+    // Vai para a aba 6 e foca um <input>; Ctrl+1 não deve trocar de aba
+    fireEvent.keyDown(window, { key: '6', ctrlKey: true });
+    expect(
+      screen
+        .getByRole('tab', { name: 'Integração e Eventos' })
+        .getAttribute('aria-selected'),
+    ).toBe('true');
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Informar caminho manual' }),
+    );
+    const input = screen.getByLabelText('Caminho do diretório do projeto');
+    input.focus();
+    fireEvent.keyDown(input, { key: '1', ctrlKey: true, bubbles: true });
+
+    expect(
+      screen
+        .getByRole('tab', { name: 'Integração e Eventos' })
+        .getAttribute('aria-selected'),
+    ).toBe('true');
+    expect(
+      screen
+        .getByRole('tab', { name: 'Fluxograma' })
+        .getAttribute('aria-selected'),
+    ).toBe('false');
+  });
+
+  it('navega pelas abas seguindo o padrao APG (ArrowRight/Left com wrap, Home/End, tabIndex e aria-controls/tabpanel)', async () => {
+    setBridge(createBridge());
+    render(<App />);
+    await screen.findByText('node:sqlite (WAL)');
+
+    const tabs = [
+      { id: 'graph', name: 'Fluxograma' },
+      { id: 'files', name: 'Arquivos e Diffs' },
+      { id: 'memory', name: 'Memória' },
+      { id: 'skills', name: 'Skills' },
+      { id: 'history', name: 'Histórico' },
+      { id: 'integration', name: 'Integração e Eventos' },
+    ] as const;
+
+    const getTab = (name: string) => screen.getByRole('tab', { name });
+
+    const assertActiveTab = (activeId: string, activeName: string) => {
+      for (const tab of tabs) {
+        const el = getTab(tab.name);
+        const isActive = tab.id === activeId;
+        expect(el.getAttribute('aria-selected')).toBe(String(isActive));
+        expect(el.tabIndex).toBe(isActive ? 0 : -1);
+        expect(el.getAttribute('aria-controls')).toBe(`stage-panel-${tab.id}`);
+      }
+      const panel = screen.getByRole('tabpanel');
+      expect(panel.id).toBe(`stage-panel-${activeId}`);
+      expect(panel.getAttribute('aria-labelledby')).toBe(
+        `stage-tab-${activeId}`,
+      );
+      expect(document.activeElement).toBe(getTab(activeName));
+    };
+
+    // Estado inicial na primeira aba (Fluxograma)
+    const firstTab = getTab('Fluxograma');
+    firstTab.focus();
+    assertActiveTab('graph', 'Fluxograma');
+
+    // ArrowRight avança para Arquivos e Diffs
+    fireEvent.keyDown(firstTab, { key: 'ArrowRight' });
+    assertActiveTab('files', 'Arquivos e Diffs');
+
+    // End vai para a última aba (Integração e Eventos)
+    fireEvent.keyDown(getTab('Arquivos e Diffs'), { key: 'End' });
+    assertActiveTab('integration', 'Integração e Eventos');
+
+    // ArrowRight na última aba faz wrap para a primeira (Fluxograma)
+    fireEvent.keyDown(getTab('Integração e Eventos'), { key: 'ArrowRight' });
+    assertActiveTab('graph', 'Fluxograma');
+
+    // ArrowLeft na primeira aba faz wrap para a última (Integração e Eventos)
+    fireEvent.keyDown(getTab('Fluxograma'), { key: 'ArrowLeft' });
+    assertActiveTab('integration', 'Integração e Eventos');
+
+    // ArrowLeft recua para Histórico
+    fireEvent.keyDown(getTab('Integração e Eventos'), { key: 'ArrowLeft' });
+    assertActiveTab('history', 'Histórico');
+
+    // Home volta para a primeira aba (Fluxograma)
+    fireEvent.keyDown(getTab('Histórico'), { key: 'Home' });
+    assertActiveTab('graph', 'Fluxograma');
   });
 });

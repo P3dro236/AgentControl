@@ -249,9 +249,8 @@ export function SkillsTerminalPanel({
       </div>
 
       <p className="skills-terminal-notice">
-        Execução local com privilégios do seu usuário, sem sandbox própria. A
-        instalação de skills externas não é auditada automaticamente e é de sua
-        responsabilidade.
+        Execução local sem sandbox, com privilégios do seu usuário. Revise
+        pacotes externos antes de executar.
       </p>
 
       <div className="skills-terminal-controls">
@@ -300,7 +299,7 @@ export function SkillsTerminalPanel({
             type="text"
             className="memory-new-file-input tabular"
             aria-label="Comando completo do terminal de skills"
-            placeholder="Comando completo a executar localmente..."
+            placeholder="Comando completo a executar localmente…"
             value={commandInput}
             disabled={isRunning || submitting}
             onChange={(e) => setCommandInput(e.target.value)}
@@ -336,7 +335,7 @@ export function SkillsTerminalPanel({
               type="text"
               className="memory-new-file-input tabular"
               aria-label="Enviar entrada para o processo ativo"
-              placeholder="Responder prompt interativo (ex.: y)..."
+              placeholder="Responder prompt interativo (ex.: y)…"
               value={stdinInput}
               onChange={(e) => setStdinInput(e.target.value)}
             />

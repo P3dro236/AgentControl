@@ -24,6 +24,23 @@ function formatBytes(bytes: number | undefined): string {
   return `${Math.round((bytes / 1024) * 10) / 10} KB`;
 }
 
+function changeIndicator(change: GraphFileChangeItem['change']): {
+  readonly code: string;
+  readonly label: string;
+  readonly tone: 'add' | 'mod' | 'del';
+} {
+  if (change === 'created') {
+    return { code: 'A', label: 'Adicionado', tone: 'add' };
+  }
+  if (change === 'deleted') {
+    return { code: 'D', label: 'Removido', tone: 'del' };
+  }
+  if (change === 'renamed') {
+    return { code: 'R', label: 'Renomeado', tone: 'mod' };
+  }
+  return { code: 'M', label: 'Modificado', tone: 'mod' };
+}
+
 function TreeNode({
   entry,
   selectedPath,
@@ -67,11 +84,15 @@ function TreeNode({
   }
 
   const change = changedPaths.get(entry.relativePath);
+  const indicator = change ? changeIndicator(change.change) : null;
   const selected = selectedPath === entry.relativePath;
   return (
     <li className="tree-item">
       <button
         type="button"
+        aria-label={
+          indicator ? `${entry.name} (${indicator.label})` : entry.name
+        }
         className={
           selected ? 'tree-file-btn tree-file-btn--active' : 'tree-file-btn'
         }
@@ -79,7 +100,14 @@ function TreeNode({
       >
         <span className="tree-file-name tabular">{entry.name}</span>
         <span className="tree-file-meta tabular">
-          {change ? change.change[0]?.toUpperCase() : ''}{' '}
+          {indicator && (
+            <span
+              className={`tree-change-badge tree-change-badge--${indicator.tone}`}
+              title={indicator.label}
+            >
+              {indicator.code}
+            </span>
+          )}
           {formatBytes(entry.sizeBytes)}
         </span>
       </button>
@@ -215,8 +243,7 @@ export function ProjectFilesPanel({
     return (
       <section className="files-empty" aria-label="Arquivos e diffs">
         <p className="diagnostics-message">
-          Selecione ou registre um projeto para inspecionar a árvore de arquivos
-          e diffs.
+          Selecione um projeto para inspecionar arquivos e diffs.
         </p>
       </section>
     );
@@ -247,50 +274,54 @@ export function ProjectFilesPanel({
           </div>
 
           {fileChanges.length === 0 ? (
-            <p className="diagnostics-message">
-              Nenhuma alteração de arquivo registrada ainda.
-            </p>
+            <p className="diagnostics-message">Nenhuma alteração registrada.</p>
           ) : (
             <ul className="inspector-list files-changes-list">
-              {fileChanges.map((item) => (
-                <li key={item.id}>
-                  <button
-                    type="button"
-                    disabled={item.isExternalPath}
-                    className={
-                      selectedPath === item.relativePath
-                        ? 'change-row-btn change-row-btn--active'
-                        : 'change-row-btn'
-                    }
-                    onClick={() => handleSelectFile(item.relativePath)}
-                  >
-                    <span className="change-row-path tabular">
-                      {item.previousPath
-                        ? `${item.previousPath} → ${item.relativePath}`
-                        : item.relativePath}
-                    </span>
-                    <span className="change-row-badges">
-                      <span
-                        className={
-                          item.source === 'harness'
-                            ? 'source-badge source-badge--harness tabular'
-                            : 'source-badge source-badge--fs tabular'
-                        }
-                      >
-                        {item.source}
+              {fileChanges.map((item) => {
+                const indicator = changeIndicator(item.change);
+                return (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      disabled={item.isExternalPath}
+                      className={
+                        selectedPath === item.relativePath
+                          ? 'change-row-btn change-row-btn--active'
+                          : 'change-row-btn'
+                      }
+                      onClick={() => handleSelectFile(item.relativePath)}
+                    >
+                      <span className="change-row-path tabular">
+                        {item.previousPath
+                          ? `${item.previousPath} → ${item.relativePath}`
+                          : item.relativePath}
                       </span>
-                      <span className="module-badge tabular">
-                        {item.change}
-                      </span>
-                      {item.fidelity === 'inferred' && (
-                        <span className="fidelity-badge fidelity-badge--inferred tabular">
-                          inferido
+                      <span className="change-row-badges">
+                        <span
+                          className={`tree-change-badge tree-change-badge--${indicator.tone} tabular`}
+                          title={indicator.label}
+                        >
+                          {indicator.code} · {indicator.label}
                         </span>
-                      )}
-                    </span>
-                  </button>
-                </li>
-              ))}
+                        <span
+                          className={
+                            item.source === 'harness'
+                              ? 'source-badge source-badge--harness tabular'
+                              : 'source-badge source-badge--fs tabular'
+                          }
+                        >
+                          {item.source}
+                        </span>
+                        {item.fidelity === 'inferred' && (
+                          <span className="fidelity-badge fidelity-badge--inferred tabular">
+                            inferido
+                          </span>
+                        )}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </div>
@@ -302,7 +333,7 @@ export function ProjectFilesPanel({
           </h2>
           {treeLoading && (
             <p className="diagnostics-message" role="status">
-              Carregando árvore...
+              Carregando árvore…
             </p>
           )}
           {treeError && (
@@ -338,7 +369,13 @@ export function ProjectFilesPanel({
         <div className="diff-header">
           <div className="rail-section-header diff-header-title">
             <FileCodeIcon size={14} />
-            <h2 className="panel-heading">
+            <h2
+              className={
+                selectedPath
+                  ? 'panel-heading diff-header-path'
+                  : 'panel-heading'
+              }
+            >
               {selectedPath ? selectedPath : 'Visualizador de diff'}
             </h2>
           </div>
@@ -352,14 +389,13 @@ export function ProjectFilesPanel({
 
         {!selectedPath && (
           <p className="diagnostics-message">
-            Selecione um arquivo na árvore ou na lista de alterações para
-            consultar o diff em relação ao HEAD do Git.
+            Selecione um arquivo para ver o diff em relação ao HEAD.
           </p>
         )}
 
         {diffLoading && (
           <p className="diagnostics-message" role="status">
-            Calculando diff...
+            Calculando diff…
           </p>
         )}
 
