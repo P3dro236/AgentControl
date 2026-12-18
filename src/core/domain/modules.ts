@@ -95,7 +95,7 @@ export const ARCHITECTURE_MODULES: readonly ArchitectureModuleDescriptor[] = [
     responsibility:
       'Biblioteca global/projeto, editor visual/Raw e terminal real.',
     roadmapPhase: 5,
-    status: 'planned',
+    status: 'active',
   },
   {
     id: 'ai-gateway',
