@@ -42,6 +42,7 @@ export function AntigravityPanel({ project, onSynced }: AntigravityPanelProps) {
   const [preview, setPreview] = useState<ConfigurationPreview | null>(null);
   const [authorized, setAuthorized] = useState(false);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
+  const [confirmUninstall, setConfirmUninstall] = useState(false);
   const [syncSummary, setSyncSummary] = useState<AdapterSyncSummary | null>(
     null,
   );
@@ -94,15 +95,46 @@ export function AntigravityPanel({ project, onSynced }: AntigravityPanelProps) {
   }, []);
 
   useEffect(() => {
+    setBusy(false);
+    setErrorMessage(null);
     setPreview(null);
     setAuthorized(false);
     setCopiedPrompt(false);
+    setConfirmUninstall(false);
     setSyncSummary(null);
     void loadStatus(project.id);
     return () => {
       requestIdRef.current += 1;
     };
   }, [project.id, loadStatus]);
+
+  const runAction = async (
+    work: (
+      bridge: NonNullable<Window['agentControl']>,
+      isCurrent: () => boolean,
+    ) => Promise<void>,
+    fallbackError: string,
+  ) => {
+    const bridge = window.agentControl;
+    if (!bridge) {
+      return;
+    }
+    const requestId = requestIdRef.current;
+    const isCurrent = () => requestIdRef.current === requestId;
+    setBusy(true);
+    setErrorMessage(null);
+    try {
+      await work(bridge, isCurrent);
+    } catch {
+      if (isCurrent()) {
+        setErrorMessage(fallbackError);
+      }
+    } finally {
+      if (isCurrent()) {
+        setBusy(false);
+      }
+    }
+  };
 
   const handleSelectProfile = (profile: DetailProfile) => {
     setSelectedProfile(profile);
@@ -111,27 +143,22 @@ export function AntigravityPanel({ project, onSynced }: AntigravityPanelProps) {
     }
     setPreview(null);
     setAuthorized(false);
+    setConfirmUninstall(false);
     setErrorMessage(null);
   };
 
   const handlePreview = async () => {
-    const bridge = window.agentControl;
-    if (!bridge) {
-      return;
-    }
-    const requestId = requestIdRef.current;
-    setBusy(true);
-    setErrorMessage(null);
     setCopiedPrompt(false);
     setAuthorized(false);
-    try {
+    setConfirmUninstall(false);
+    await runAction(async (bridge, isCurrent) => {
       const result = await bridge.previewAntigravityConfiguration({
         projectId: project.id,
         detailProfile: selectedProfile,
         enableDiagnosticRule:
           selectedProfile === 'diagnostic' ? enableDiagnosticRule : false,
       });
-      if (requestIdRef.current !== requestId) {
+      if (!isCurrent()) {
         return;
       }
       if (!result.ok) {
@@ -139,26 +166,14 @@ export function AntigravityPanel({ project, onSynced }: AntigravityPanelProps) {
       } else {
         setPreview(result.data);
       }
-    } catch {
-      if (requestIdRef.current === requestId) {
-        setErrorMessage('Erro inesperado ao gerar pré-visualização.');
-      }
-    } finally {
-      if (requestIdRef.current === requestId) {
-        setBusy(false);
-      }
-    }
+    }, 'Erro inesperado ao gerar pré-visualização.');
   };
 
   const handleConfigure = async () => {
-    const bridge = window.agentControl;
-    if (!bridge || !authorized) {
+    if (!authorized) {
       return;
     }
-    const requestId = requestIdRef.current;
-    setBusy(true);
-    setErrorMessage(null);
-    try {
+    await runAction(async (bridge, isCurrent) => {
       const result = await bridge.configureAntigravity({
         projectId: project.id,
         detailProfile: selectedProfile,
@@ -166,7 +181,7 @@ export function AntigravityPanel({ project, onSynced }: AntigravityPanelProps) {
           selectedProfile === 'diagnostic' ? enableDiagnosticRule : false,
         authorized: true,
       });
-      if (requestIdRef.current !== requestId) {
+      if (!isCurrent()) {
         return;
       }
       if (!result.ok) {
@@ -178,28 +193,14 @@ export function AntigravityPanel({ project, onSynced }: AntigravityPanelProps) {
           current ? { ...current, integration: result.data } : current,
         );
       }
-    } catch {
-      if (requestIdRef.current === requestId) {
-        setErrorMessage('Erro inesperado ao aplicar configuração.');
-      }
-    } finally {
-      if (requestIdRef.current === requestId) {
-        setBusy(false);
-      }
-    }
+    }, 'Erro inesperado ao aplicar configuração.');
   };
 
   const handleSync = async () => {
-    const bridge = window.agentControl;
-    if (!bridge) {
-      return;
-    }
-    const requestId = requestIdRef.current;
-    setBusy(true);
-    setErrorMessage(null);
-    try {
+    setConfirmUninstall(false);
+    await runAction(async (bridge, isCurrent) => {
       const result = await bridge.syncAntigravity({ projectId: project.id });
-      if (requestIdRef.current !== requestId) {
+      if (!isCurrent()) {
         return;
       }
       if (!result.ok) {
@@ -208,30 +209,15 @@ export function AntigravityPanel({ project, onSynced }: AntigravityPanelProps) {
         setSyncSummary(result.data);
         onSynced();
       }
-    } catch {
-      if (requestIdRef.current === requestId) {
-        setErrorMessage('Erro inesperado ao sincronizar captura.');
-      }
-    } finally {
-      if (requestIdRef.current === requestId) {
-        setBusy(false);
-      }
-    }
+    }, 'Erro inesperado ao sincronizar captura.');
   };
 
   const handleUninstall = async () => {
-    const bridge = window.agentControl;
-    if (!bridge) {
-      return;
-    }
-    const requestId = requestIdRef.current;
-    setBusy(true);
-    setErrorMessage(null);
-    try {
+    await runAction(async (bridge, isCurrent) => {
       const result = await bridge.uninstallAntigravity({
         projectId: project.id,
       });
-      if (requestIdRef.current !== requestId) {
+      if (!isCurrent()) {
         return;
       }
       if (!result.ok) {
@@ -239,30 +225,28 @@ export function AntigravityPanel({ project, onSynced }: AntigravityPanelProps) {
       } else {
         setPreview(null);
         setAuthorized(false);
+        setConfirmUninstall(false);
         setSyncSummary(null);
         setStatus((current) =>
           current ? { ...current, integration: null } : current,
         );
       }
-    } catch {
-      if (requestIdRef.current === requestId) {
-        setErrorMessage('Erro inesperado ao remover integração.');
-      }
-    } finally {
-      if (requestIdRef.current === requestId) {
-        setBusy(false);
-      }
-    }
+    }, 'Erro inesperado ao remover integração.');
   };
 
   const handleCopyPrompt = async (promptText: string) => {
+    const requestId = requestIdRef.current;
     try {
       if (navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(promptText);
-        setCopiedPrompt(true);
+        if (requestIdRef.current === requestId) {
+          setCopiedPrompt(true);
+        }
       }
     } catch {
-      setErrorMessage('Não foi possível copiar o prompt automaticamente.');
+      if (requestIdRef.current === requestId) {
+        setErrorMessage('Não foi possível copiar o prompt automaticamente.');
+      }
     }
   };
 
@@ -406,14 +390,35 @@ export function AntigravityPanel({ project, onSynced }: AntigravityPanelProps) {
                 >
                   Sincronizar captura
                 </button>
-                <button
-                  type="button"
-                  className="rail-action-btn"
-                  disabled={busy}
-                  onClick={() => void handleUninstall()}
-                >
-                  Remover integração
-                </button>
+                {confirmUninstall ? (
+                  <>
+                    <button
+                      type="button"
+                      className="rail-action-btn integration-btn-primary"
+                      disabled={busy}
+                      onClick={() => void handleUninstall()}
+                    >
+                      Confirmar remoção
+                    </button>
+                    <button
+                      type="button"
+                      className="rail-action-btn"
+                      disabled={busy}
+                      onClick={() => setConfirmUninstall(false)}
+                    >
+                      Cancelar remoção
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className="rail-action-btn"
+                    disabled={busy}
+                    onClick={() => setConfirmUninstall(true)}
+                  >
+                    Remover integração
+                  </button>
+                )}
               </>
             )}
           </div>
@@ -434,7 +439,11 @@ export function AntigravityPanel({ project, onSynced }: AntigravityPanelProps) {
                         {file.path}
                       </span>
                       <span className="module-badge tabular">
-                        {file.action === 'create' ? 'criar' : 'atualizar'}
+                        {file.action === 'create'
+                          ? 'criar'
+                          : file.action === 'delete'
+                            ? 'remover'
+                            : 'atualizar'}
                       </span>
                     </div>
                     <p className="preview-file-desc">{file.description}</p>
@@ -443,12 +452,14 @@ export function AntigravityPanel({ project, onSynced }: AntigravityPanelProps) {
                         Backup automático: {file.backupPath}
                       </p>
                     )}
-                    <details className="preview-details">
-                      <summary>Ver conteúdo gerado</summary>
-                      <pre className="ag-code tabular">
-                        {file.previewContent}
-                      </pre>
-                    </details>
+                    {file.action !== 'delete' && (
+                      <details className="preview-details">
+                        <summary>Ver conteúdo gerado</summary>
+                        <pre className="ag-code tabular">
+                          {file.previewContent}
+                        </pre>
+                      </details>
+                    )}
                   </li>
                 ))}
               </ul>

@@ -3,10 +3,16 @@ import {
   CANONICAL_EVENT_TYPES,
   type IngestEventInput,
 } from '../../../core/events';
+import {
+  ADAPTER_VERSION,
+  DETAILED_MAX_CHARS,
+  DIAGNOSTIC_MAX_CHARS,
+  isPlainObject,
+  shapeToolArgs,
+  trimNonEmpty,
+  truncateText,
+} from './parser-utils';
 
-const ADAPTER_VERSION = '0.2.0';
-const DETAILED_MAX_CHARS = 280;
-const DIAGNOSTIC_MAX_CHARS = 16_384;
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CREATED_AT_LINE_REGEX = /^Created At:\s*(.+)$/m;
@@ -36,10 +42,7 @@ export interface TranscriptParseContext {
   readonly detailProfile: DetailProfile;
   readonly receivedAt: string;
   readonly state: TranscriptCorrelationState;
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
+  readonly skipToolLifecycleEvents?: boolean;
 }
 
 function unwrapArgValue(raw: unknown): unknown {
@@ -76,13 +79,6 @@ function unwrapToolArgs(rawArgs: unknown): Record<string, unknown> {
   return unwrapped;
 }
 
-function truncateText(text: string, maxChars: number): string {
-  if (text.length <= maxChars) {
-    return text;
-  }
-  return `${text.slice(0, maxChars)}…`;
-}
-
 function shapeMessageData(
   base: Record<string, unknown>,
   rawText: string | undefined,
@@ -103,36 +99,6 @@ function shapeMessageData(
     visibility: 'full',
     content: truncateText(rawText, DIAGNOSTIC_MAX_CHARS),
   };
-}
-
-function shapeToolInput(
-  args: Record<string, unknown>,
-  profile: DetailProfile,
-): unknown {
-  if (profile === 'essential') {
-    return undefined;
-  }
-  if (profile === 'detailed') {
-    const summary: Record<string, unknown> = {};
-    for (const key of [
-      'CommandLine',
-      'Path',
-      'Role',
-      'TypeName',
-      'Recipient',
-    ]) {
-      if (key in args) {
-        const val = args[key];
-        summary[key] =
-          typeof val === 'string' ? truncateText(val, DETAILED_MAX_CHARS) : val;
-      }
-    }
-    return Object.keys(summary).length > 0 ? summary : undefined;
-  }
-  const serialized = JSON.stringify(args);
-  return serialized.length <= DIAGNOSTIC_MAX_CHARS
-    ? args
-    : { truncated: truncateText(serialized, DIAGNOSTIC_MAX_CHARS) };
 }
 
 function shapeToolOutput(
@@ -174,7 +140,7 @@ export function parseAntigravityTranscriptRecord(
       typeof raw.created_at === 'string' ? raw.created_at : undefined,
     ) ?? ctx.receivedAt;
   const content = typeof raw.content === 'string' ? raw.content : undefined;
-  const model = typeof raw.model === 'string' ? raw.model : undefined;
+  const model = trimNonEmpty(raw.model);
   const events: IngestEventInput[] = [];
 
   const baseSource = {
@@ -282,7 +248,7 @@ export function parseAntigravityTranscriptRecord(
           sequence: stepIndex,
           actor: {
             id: ctx.conversationId,
-            label: model,
+            ...(model ? { label: model } : {}),
             kind: 'agent',
           },
           type: CANONICAL_EVENT_TYPES.PHASE_CHANGED,
@@ -322,31 +288,33 @@ export function parseAntigravityTranscriptRecord(
         });
       }
 
-      const input = shapeToolInput(args, ctx.detailProfile);
-      events.push({
-        nativeId: `${invocationId}:started`,
-        source: baseSource,
-        projectId: ctx.projectId,
-        sessionId: ctx.conversationId,
-        occurredAt,
-        receivedAt: ctx.receivedAt,
-        sequence: stepIndex,
-        correlationId: invocationId,
-        actor: {
-          id: ctx.conversationId,
-          ...(model ? { label: model } : {}),
-          kind: 'agent',
-        },
-        type: CANONICAL_EVENT_TYPES.TOOL_STARTED,
-        data: {
-          invocationId,
-          toolName,
-          status: 'running',
-          startedAt: occurredAt,
-          ...(input !== undefined ? { input } : {}),
-        },
-        fidelity: 'native',
-      });
+      if (!ctx.skipToolLifecycleEvents) {
+        const input = shapeToolArgs(args, ctx.detailProfile);
+        events.push({
+          nativeId: `${invocationId}:started`,
+          source: baseSource,
+          projectId: ctx.projectId,
+          sessionId: ctx.conversationId,
+          occurredAt,
+          receivedAt: ctx.receivedAt,
+          sequence: stepIndex,
+          correlationId: invocationId,
+          actor: {
+            id: ctx.conversationId,
+            ...(model ? { label: model } : {}),
+            kind: 'agent',
+          },
+          type: CANONICAL_EVENT_TYPES.TOOL_STARTED,
+          data: {
+            invocationId,
+            toolName,
+            status: 'running',
+            startedAt: occurredAt,
+            ...(input !== undefined ? { input } : {}),
+          },
+          fidelity: 'native',
+        });
+      }
     }
     return events;
   }
@@ -368,41 +336,39 @@ export function parseAntigravityTranscriptRecord(
     const toolName = pending?.toolName ?? 'unknown_tool';
     const invocationId =
       pending?.invocationId ?? `ag:${ctx.conversationId}:step:${stepIndex}:res`;
-    const output = shapeToolOutput(content, ctx.detailProfile);
-
-    events.push({
-      nativeId: `${invocationId}:done`,
-      source: baseSource,
-      projectId: ctx.projectId,
-      sessionId: ctx.conversationId,
-      occurredAt: completedAt,
-      receivedAt: ctx.receivedAt,
-      sequence: stepIndex,
-      correlationId: invocationId,
-      actor: { id: ctx.conversationId, kind: 'agent' },
-      type: failed
-        ? CANONICAL_EVENT_TYPES.TOOL_FAILED
-        : CANONICAL_EVENT_TYPES.TOOL_COMPLETED,
-      data: {
-        invocationId,
-        toolName,
-        status: failed ? 'failed' : 'succeeded',
-        ...(startedAt ? { startedAt } : {}),
-        completedAt,
-        ...(exitCode !== undefined ? { exitCode } : {}),
-        ...(output !== undefined ? { output } : {}),
-      },
-      fidelity: pending ? 'native' : 'inferred',
-    });
+    if (!ctx.skipToolLifecycleEvents) {
+      const output = shapeToolOutput(content, ctx.detailProfile);
+      events.push({
+        nativeId: `${invocationId}:done`,
+        source: baseSource,
+        projectId: ctx.projectId,
+        sessionId: ctx.conversationId,
+        occurredAt: completedAt,
+        receivedAt: ctx.receivedAt,
+        sequence: stepIndex,
+        correlationId: invocationId,
+        actor: { id: ctx.conversationId, kind: 'agent' },
+        type: failed
+          ? CANONICAL_EVENT_TYPES.TOOL_FAILED
+          : CANONICAL_EVENT_TYPES.TOOL_COMPLETED,
+        data: {
+          invocationId,
+          toolName,
+          status: failed ? 'failed' : 'succeeded',
+          ...(startedAt ? { startedAt } : {}),
+          completedAt,
+          ...(exitCode !== undefined ? { exitCode } : {}),
+          ...(output !== undefined ? { output } : {}),
+        },
+        fidelity: pending ? 'native' : 'inferred',
+      });
+    }
 
     if (pending && !failed) {
       if (pending.toolName === 'invoke_subagent' && content) {
         const childId = SUBAGENT_ID_REGEX.exec(content)?.[1];
         if (childId) {
-          const role =
-            typeof pending.args.Role === 'string'
-              ? pending.args.Role
-              : 'subagent';
+          const role = trimNonEmpty(pending.args.Role) ?? 'subagent';
           const promptText =
             typeof pending.args.Prompt === 'string'
               ? pending.args.Prompt

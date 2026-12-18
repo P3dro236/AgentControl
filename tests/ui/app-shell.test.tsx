@@ -21,8 +21,8 @@ function createBridge(
         persistence: {
           engine: 'node:sqlite',
           journalMode: 'WAL',
-          schemaVersion: 2,
-          appliedMigrations: 2,
+          schemaVersion: 3,
+          appliedMigrations: 3,
           healthy: true,
         },
         ipc: { contextIsolated: true, sandboxed: true },
@@ -149,7 +149,7 @@ describe('App shell da Fase 1', () => {
 
     expect(screen.getByText('Sem agentes ativos')).toBeTruthy();
     expect(await screen.findByText('node:sqlite (WAL)')).toBeTruthy();
-    expect(screen.getByText(/v2 · 2 migrações/)).toBeTruthy();
+    expect(screen.getByText(/v3 · 3 migrações/)).toBeTruthy();
     expect(screen.getByText('Isolado + Sandbox')).toBeTruthy();
 
     const toggle = screen.getByRole('button', { name: 'Módulos' });
@@ -409,5 +409,83 @@ describe('App shell da Fase 1', () => {
       ),
     ).toBeTruthy();
     expect(syncMock).toHaveBeenCalledWith({ projectId: 'proj-1' });
+
+    // Confirmacao inline antes de remover integracao.
+    fireEvent.click(screen.getByRole('button', { name: 'Remover integração' }));
+    expect(
+      screen.getByRole('button', { name: 'Confirmar remoção' }),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar remoção' }));
+    expect(await screen.findByText('Não configurada')).toBeTruthy();
+  });
+
+  it('nao trava AntigravityPanel em busy ao trocar de projeto com preview pendente', async () => {
+    let resolvePreview: ((value: unknown) => void) | undefined;
+    const previewMock = vi.fn().mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolvePreview = resolve;
+        }),
+    );
+
+    setBridge(
+      createBridge({
+        listProjects: vi.fn().mockResolvedValue({
+          ok: true,
+          data: [
+            {
+              id: 'proj-1',
+              name: 'Projeto Um',
+              rootPath: '/repos/um',
+              memoryLocation: 'project',
+              createdAt: '2026-12-18T00:00:00.000Z',
+              updatedAt: '2026-12-18T00:00:00.000Z',
+            },
+            {
+              id: 'proj-2',
+              name: 'Projeto Dois',
+              rootPath: '/repos/dois',
+              memoryLocation: 'project',
+              createdAt: '2026-12-18T00:00:00.000Z',
+              updatedAt: '2026-12-18T00:00:00.000Z',
+            },
+          ],
+        }),
+        previewAntigravityConfiguration: previewMock,
+      }),
+    );
+
+    render(<App />);
+    const previewBtn = (await screen.findByRole('button', {
+      name: 'Revisar alterações',
+    })) as HTMLButtonElement;
+    expect(previewBtn.disabled).toBe(false);
+
+    fireEvent.click(previewBtn);
+    expect(previewBtn.disabled).toBe(true);
+
+    // Troca para o Projeto Dois enquanto o preview do Projeto Um ainda esta pendente.
+    fireEvent.click(screen.getByRole('button', { name: /Projeto Dois/ }));
+    const previewBtnAfterSwitch = (await screen.findByRole('button', {
+      name: 'Revisar alterações',
+    })) as HTMLButtonElement;
+    expect(previewBtnAfterSwitch.disabled).toBe(false);
+
+    // Resolver a promise antiga nao deve reexibir preview nem travar controles.
+    resolvePreview?.({
+      ok: true,
+      data: {
+        harness: 'antigravity',
+        projectId: 'proj-1',
+        detailProfile: 'essential',
+        enableDiagnosticRule: false,
+        mayIncreaseTokens: false,
+        files: [],
+        structuredPrompt: 'stale',
+      },
+    });
+    await Promise.resolve();
+    expect(screen.queryByText('stale')).toBeNull();
+    expect(previewBtnAfterSwitch.disabled).toBe(false);
   });
 });

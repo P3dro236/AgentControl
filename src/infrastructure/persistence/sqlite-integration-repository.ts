@@ -1,13 +1,14 @@
 import {
   DETAIL_PROFILES,
   type DetailProfile,
+  INTEGRATION_HARNESS_IDS,
   type IntegrationHarnessId,
   type ProjectIntegrationRecord,
 } from '../../core/domain/integration';
 import type { IntegrationRepositoryPort } from '../../core/ports/persistence-port';
 import type { SqliteDatabase } from './sqlite-database';
 
-const HARNESS_SET = new Set<string>(['antigravity', 'claude-code', 'codex']);
+const HARNESS_SET = new Set<string>(INTEGRATION_HARNESS_IDS);
 const PROFILE_SET = new Set<string>(DETAIL_PROFILES);
 
 interface RawIntegrationRow {

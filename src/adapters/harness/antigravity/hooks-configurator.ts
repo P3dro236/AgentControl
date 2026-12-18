@@ -23,7 +23,7 @@ import {
 
 export const HOOK_ENTRY_KEY = 'agent-control-observer';
 const SAFE_PROJECT_ID_REGEX = /^[a-zA-Z0-9_-]+$/;
-const SHELL_META_REGEX = /["'`$&|;<>\n\r]/;
+const SHELL_META_REGEX = /["'`$&|;<>%!^\n\r]/;
 
 export interface AntigravityPaths {
   readonly agentsDir: string;
@@ -87,7 +87,7 @@ function assertNotSymlinkIfExists(targetPath: string): void {
 
 function buildHookCommand(collectorScriptPath: string): string {
   const posixPath = collectorScriptPath.replace(/\\/g, '/');
-  if (SHELL_META_REGEX.test(posixPath)) {
+  if (SHELL_META_REGEX.test(posixPath) || posixPath.includes('\0')) {
     throw new Error(
       'Caminho do script coletor contém caracteres inválidos para shell.',
     );
@@ -193,6 +193,14 @@ export function previewAntigravityConfiguration(
       description:
         'Regra opcional de observabilidade estruturada (consome parte do orçamento de regras de 20.000 tokens).',
     });
+  } else if (existsSync(paths.diagnosticRulePath)) {
+    files.push({
+      path: paths.diagnosticRulePath,
+      action: 'delete',
+      previewContent: '',
+      description:
+        'Remove a regra opcional de observabilidade (perfil Diagnóstico desativado).',
+    });
   }
 
   const profileSpec = DETAIL_PROFILE_SPECS.find((p) => p.id === detailProfile);
@@ -217,6 +225,32 @@ export function previewAntigravityConfiguration(
   };
 }
 
+function assertOutputDirectoriesSafe(paths: AntigravityPaths): void {
+  const hooksDir = dirname(paths.collectorScriptPath);
+  const streamDir = dirname(paths.streamFilePath);
+  const streamsRoot = dirname(streamDir);
+  assertNotSymlinkIfExists(hooksDir);
+  assertNotSymlinkIfExists(streamsRoot);
+  assertNotSymlinkIfExists(streamDir);
+  assertNotSymlinkIfExists(paths.streamFilePath);
+}
+
+function backupHooksIfOriginal(
+  paths: AntigravityPaths,
+  existingHooks: Record<string, unknown>,
+): void {
+  if (!existsSync(paths.hooksJsonPath)) {
+    return;
+  }
+  const alreadyHasBackup = existsSync(paths.hooksBackupPath);
+  const alreadyManaged = HOOK_ENTRY_KEY in existingHooks;
+  // Preserva o backup original do usuário em reconfigurações/remoções sucessivas.
+  if (!alreadyHasBackup || !alreadyManaged) {
+    assertNotSymlinkIfExists(paths.hooksBackupPath);
+    copyFileSync(paths.hooksJsonPath, paths.hooksBackupPath);
+  }
+}
+
 export function applyAntigravityConfiguration(
   project: ProjectRecord,
   dataDir: string,
@@ -231,7 +265,9 @@ export function applyAntigravityConfiguration(
   assertNotSymlinkIfExists(paths.rulesDir);
   assertNotSymlinkIfExists(paths.diagnosticRulePath);
   assertNotSymlinkIfExists(paths.collectorScriptPath);
+  assertOutputDirectoriesSafe(paths);
 
+  const existingHooks = readExistingHooksObject(paths.hooksJsonPath);
   const preview = previewAntigravityConfiguration(
     project,
     dataDir,
@@ -243,19 +279,19 @@ export function applyAntigravityConfiguration(
   mkdirSync(dirname(paths.streamFilePath), { recursive: true });
   mkdirSync(paths.agentsDir, { recursive: true });
 
-  if (existsSync(paths.hooksJsonPath)) {
-    copyFileSync(paths.hooksJsonPath, paths.hooksBackupPath);
-  }
+  backupHooksIfOriginal(paths, existingHooks);
 
   for (const file of preview.files) {
+    if (file.action === 'delete') {
+      assertNotSymlinkIfExists(file.path);
+      if (existsSync(file.path)) {
+        unlinkSync(file.path);
+      }
+      continue;
+    }
     mkdirSync(dirname(file.path), { recursive: true });
     assertNotSymlinkIfExists(file.path);
     writeFileSync(file.path, file.previewContent, 'utf8');
-  }
-
-  if (!preview.enableDiagnosticRule && existsSync(paths.diagnosticRulePath)) {
-    assertNotSymlinkIfExists(paths.diagnosticRulePath);
-    unlinkSync(paths.diagnosticRulePath);
   }
 
   return preview;
@@ -273,11 +309,12 @@ export function uninstallAntigravityConfiguration(
   assertNotSymlinkIfExists(paths.rulesDir);
   assertNotSymlinkIfExists(paths.diagnosticRulePath);
   assertNotSymlinkIfExists(paths.collectorScriptPath);
+  assertOutputDirectoriesSafe(paths);
 
   if (existsSync(paths.hooksJsonPath)) {
     const existing = readExistingHooksObject(paths.hooksJsonPath);
     if (HOOK_ENTRY_KEY in existing) {
-      copyFileSync(paths.hooksJsonPath, paths.hooksBackupPath);
+      backupHooksIfOriginal(paths, existing);
       delete existing[HOOK_ENTRY_KEY];
       writeFileSync(
         paths.hooksJsonPath,

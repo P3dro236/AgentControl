@@ -60,8 +60,16 @@ process.stdin.on('error', () => {
 }
 
 export function buildDiagnosticRuleContent(projectName: string): string {
+  const safeName =
+    projectName
+      .replace(/[\r\n]+/g, ' ')
+      .replaceAll('\0', '')
+      .trim() || 'projeto';
+  const description = JSON.stringify(
+    `Diretriz opcional do Agent Control (perfil Diagnóstico) para melhorar a clareza de delegações e etapas em ${safeName}.`,
+  );
   return `---
-description: Diretriz opcional do Agent Control (perfil Diagnóstico) para melhorar a clareza de delegações e etapas em ${projectName}.
+description: ${description}
 ---
 
 # Observabilidade Estruturada — Agent Control

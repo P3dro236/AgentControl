@@ -51,7 +51,13 @@ export const DETAIL_PROFILE_SPECS: readonly DetailProfileSpec[] = [
   },
 ] as const;
 
-export type IntegrationHarnessId = 'antigravity' | 'claude-code' | 'codex';
+export const INTEGRATION_HARNESS_IDS = [
+  'antigravity',
+  'claude-code',
+  'codex',
+] as const;
+
+export type IntegrationHarnessId = (typeof INTEGRATION_HARNESS_IDS)[number];
 
 export interface HarnessDetectionResult {
   readonly detected: boolean;
@@ -61,7 +67,7 @@ export interface HarnessDetectionResult {
 
 export interface ConfigurationFilePreview {
   readonly path: string;
-  readonly action: 'create' | 'update';
+  readonly action: 'create' | 'update' | 'delete';
   readonly backupPath?: string;
   readonly previewContent: string;
   readonly description: string;

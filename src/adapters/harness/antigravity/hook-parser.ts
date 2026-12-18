@@ -3,10 +3,12 @@ import {
   CANONICAL_EVENT_TYPES,
   type IngestEventInput,
 } from '../../../core/events';
-
-const ADAPTER_VERSION = '0.2.0';
-const DETAILED_MAX_CHARS = 280;
-const DIAGNOSTIC_MAX_CHARS = 16_384;
+import {
+  ADAPTER_VERSION,
+  isPlainObject,
+  shapeToolArgs,
+  trimNonEmpty,
+} from './parser-utils';
 
 export interface HookParseContext {
   readonly projectId: string;
@@ -19,35 +21,8 @@ export interface HookParseContext {
 export interface HookParseOutput {
   readonly events: readonly IngestEventInput[];
   readonly discoveredTranscriptPath?: string;
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function truncateText(text: string, maxChars: number): string {
-  return text.length <= maxChars ? text : `${text.slice(0, maxChars)}…`;
-}
-
-function shapeArgs(args: unknown, profile: DetailProfile): unknown {
-  if (profile === 'essential' || !isPlainObject(args)) {
-    return undefined;
-  }
-  if (profile === 'detailed') {
-    const summary: Record<string, unknown> = {};
-    for (const key of ['CommandLine', 'Path', 'Role', 'TypeName']) {
-      if (key in args) {
-        const val = args[key];
-        summary[key] =
-          typeof val === 'string' ? truncateText(val, DETAILED_MAX_CHARS) : val;
-      }
-    }
-    return Object.keys(summary).length > 0 ? summary : undefined;
-  }
-  const serialized = JSON.stringify(args);
-  return serialized.length <= DIAGNOSTIC_MAX_CHARS
-    ? args
-    : { truncated: truncateText(serialized, DIAGNOSTIC_MAX_CHARS) };
+  readonly conversationId?: string;
+  readonly hasToolHook?: boolean;
 }
 
 export function parseAntigravityHookRecord(
@@ -63,21 +38,13 @@ export function parseAntigravityHookRecord(
     typeof envelope.hookEventName === 'string'
       ? envelope.hookEventName
       : 'UNKNOWN';
-  const conversationId =
-    typeof envelope.conversationId === 'string' &&
-    envelope.conversationId.trim().length > 0
-      ? envelope.conversationId
-      : undefined;
+  const conversationId = trimNonEmpty(envelope.conversationId);
   const occurredAt =
     typeof raw.capturedAt === 'string' &&
     !Number.isNaN(Date.parse(raw.capturedAt))
       ? new Date(Date.parse(raw.capturedAt)).toISOString()
       : ctx.receivedAt;
-  const discoveredTranscriptPath =
-    typeof envelope.transcriptPath === 'string' &&
-    envelope.transcriptPath.trim().length > 0
-      ? envelope.transcriptPath
-      : undefined;
+  const discoveredTranscriptPath = trimNonEmpty(envelope.transcriptPath);
 
   const baseSource = {
     harness: 'antigravity' as const,
@@ -116,10 +83,12 @@ export function parseAntigravityHookRecord(
       typeof envelope.toolCall.id === 'string'
         ? envelope.toolCall.id
         : `line-${ctx.lineNumber}`;
-    const input = shapeArgs(envelope.toolCall.args, ctx.detailProfile);
+    const input = shapeToolArgs(envelope.toolCall.args, ctx.detailProfile);
 
     return {
       discoveredTranscriptPath,
+      conversationId,
+      hasToolHook: true,
       events: [
         {
           nativeId: `ag-hook:${conversationId ?? 'none'}:pre:${callId}`,
@@ -163,6 +132,8 @@ export function parseAntigravityHookRecord(
 
     return {
       discoveredTranscriptPath,
+      conversationId,
+      hasToolHook: true,
       events: [
         {
           nativeId: `ag-hook:${conversationId ?? 'none'}:post:${callId}`,

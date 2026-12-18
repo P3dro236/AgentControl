@@ -16,6 +16,7 @@ import {
   isTrustedTranscriptPath,
   textReferencesProjectRoot,
 } from '../../src/adapters/harness/antigravity';
+import { buildDiagnosticRuleContent } from '../../src/adapters/harness/antigravity/collector-template';
 import { CANONICAL_EVENT_TYPES } from '../../src/core/events';
 import { IngestEventsUseCase } from '../../src/core/use-cases/ingest-events';
 import { RegisterProjectUseCase } from '../../src/core/use-cases/manage-projects';
@@ -433,6 +434,308 @@ describe('AntigravityAdapter (E2E e contrato)', () => {
       const summary = adapter.syncProject(project);
       expect(summary.sessionsDiscovered).toBe(0);
       expect(summary.sourcesRead).toBe(1);
+    } finally {
+      persistence.close();
+    }
+  });
+
+  it('evita duplicar tool.* no modo hibrido hooks+transcript mantendo enriquecimento do transcript', () => {
+    const root = makeTempDir('ac-ag-hybrid-');
+    const dataDir = join(root, 'data');
+    const geminiHome = join(root, '.gemini');
+    const projectDir = join(root, 'repo');
+    const convId = 'conv-hybrid-1';
+    const logsDir = join(
+      geminiHome,
+      'antigravity',
+      'brain',
+      convId,
+      '.system_generated',
+      'logs',
+    );
+    mkdirSync(projectDir, { recursive: true });
+    mkdirSync(logsDir, { recursive: true });
+
+    const transcriptPath = join(logsDir, 'transcript.jsonl');
+    writeFileSync(
+      transcriptPath,
+      `${[
+        JSON.stringify({
+          step_index: 0,
+          source: 'USER_EXPLICIT',
+          type: 'USER_INPUT',
+          created_at: '2026-12-18T02:00:00.000Z',
+          content: `Inspecione ${projectDir}`,
+        }),
+        JSON.stringify({
+          step_index: 1,
+          source: 'MODEL',
+          type: 'PLANNER_RESPONSE',
+          created_at: '2026-12-18T02:00:01.000Z',
+          model: '   ',
+          tool_calls: [{ name: 'read_file', args: { Path: '"README.md"' } }],
+        }),
+        JSON.stringify({
+          step_index: 2,
+          source: 'MODEL',
+          type: 'GENERIC',
+          created_at: '2026-12-18T02:00:02.000Z',
+          content: 'conteudo',
+        }),
+      ].join('\n')}\n`,
+      'utf8',
+    );
+
+    const persistence = new SqlitePersistence(':memory:');
+    persistence.migrate(ALL_MIGRATIONS);
+    try {
+      const { project } = new RegisterProjectUseCase(
+        persistence.projects,
+        sha256Hex,
+      ).execute({ name: 'repo', rootPath: projectDir });
+
+      const streamDir = join(dataDir, 'streams', project.id);
+      mkdirSync(streamDir, { recursive: true });
+      writeFileSync(
+        join(streamDir, 'antigravity-hooks.jsonl'),
+        `${[
+          JSON.stringify({
+            capturedAt: '2026-12-18T02:00:00.000Z',
+            payload: {
+              hookEventName: 'SessionStart',
+              conversationId: convId,
+              transcriptPath,
+            },
+          }),
+          JSON.stringify({
+            capturedAt: '2026-12-18T02:00:01.000Z',
+            payload: {
+              hookEventName: 'PreToolUse',
+              conversationId: convId,
+              transcriptPath,
+              toolCall: {
+                id: 'call-1',
+                name: 'read_file',
+                args: { Path: 'README.md' },
+              },
+            },
+          }),
+          JSON.stringify({
+            capturedAt: '2026-12-18T02:00:02.000Z',
+            payload: {
+              hookEventName: 'PostToolUse',
+              conversationId: convId,
+              transcriptPath,
+              toolCall: { id: 'call-1', name: 'read_file' },
+            },
+          }),
+        ].join('\n')}\n`,
+        'utf8',
+      );
+
+      const adapter = new AntigravityAdapter({
+        persistence,
+        ingestEvents: new IngestEventsUseCase(persistence, sha256Hex),
+        dataDir,
+        geminiHomeDir: geminiHome,
+      });
+
+      adapter.syncProject(project);
+      const events = persistence.events.query({
+        projectId: project.id,
+        limit: 100,
+      });
+      const toolStarted = events.filter(
+        (e) => e.event.type === CANONICAL_EVENT_TYPES.TOOL_STARTED,
+      );
+      const toolCompleted = events.filter(
+        (e) => e.event.type === CANONICAL_EVENT_TYPES.TOOL_COMPLETED,
+      );
+      const userInputs = events.filter(
+        (e) => e.event.type === CANONICAL_EVENT_TYPES.AGENT_MESSAGE_RECEIVED,
+      );
+      expect(toolStarted).toHaveLength(1);
+      expect(toolCompleted).toHaveLength(1);
+      expect(userInputs).toHaveLength(1);
+    } finally {
+      persistence.close();
+    }
+  });
+
+  it('reconstroi pendingTools apos reiniciar adaptador com tool_call em aberto', () => {
+    const root = makeTempDir('ac-ag-restart-');
+    const dataDir = join(root, 'data');
+    const geminiHome = join(root, '.gemini');
+    const projectDir = join(root, 'repo');
+    const convId = 'conv-restart-1';
+    const logsDir = join(
+      geminiHome,
+      'antigravity',
+      'brain',
+      convId,
+      '.system_generated',
+      'logs',
+    );
+    mkdirSync(projectDir, { recursive: true });
+    mkdirSync(logsDir, { recursive: true });
+
+    const transcriptPath = join(logsDir, 'transcript.jsonl');
+    const line1 = JSON.stringify({
+      step_index: 0,
+      source: 'USER_EXPLICIT',
+      type: 'USER_INPUT',
+      created_at: '2026-12-18T02:00:00.000Z',
+      content: `Abra ${projectDir}`,
+    });
+    const line2 = JSON.stringify({
+      step_index: 1,
+      source: 'MODEL',
+      type: 'PLANNER_RESPONSE',
+      created_at: '2026-12-18T02:00:01.000Z',
+      tool_calls: [{ name: 'write_file', args: { Path: '"src/new.ts"' } }],
+    });
+    writeFileSync(transcriptPath, `${line1}\n${line2}\n`, 'utf8');
+
+    const persistence = new SqlitePersistence(':memory:');
+    persistence.migrate(ALL_MIGRATIONS);
+    try {
+      const { project } = new RegisterProjectUseCase(
+        persistence.projects,
+        sha256Hex,
+      ).execute({ name: 'repo', rootPath: projectDir });
+      const ingestEvents = new IngestEventsUseCase(persistence, sha256Hex);
+
+      const firstAdapter = new AntigravityAdapter({
+        persistence,
+        ingestEvents,
+        dataDir,
+        geminiHomeDir: geminiHome,
+      });
+      firstAdapter.syncProject(project);
+
+      // Simula chegada do resultado apos reiniciar o processo (nova instancia do adaptador).
+      const line3 = JSON.stringify({
+        step_index: 2,
+        source: 'MODEL',
+        type: 'GENERIC',
+        created_at: '2026-12-18T02:00:02.000Z',
+        content: 'Created file.',
+      });
+      writeFileSync(
+        transcriptPath,
+        `${line1}\n${line2}\n${line3}\n{malformed-json\n`,
+        'utf8',
+      );
+
+      const secondAdapter = new AntigravityAdapter({
+        persistence,
+        ingestEvents,
+        dataDir,
+        geminiHomeDir: geminiHome,
+      });
+      const summary = secondAdapter.syncProject(project);
+      expect(summary.diagnosticsEmitted).toBeGreaterThanOrEqual(1);
+
+      const events = persistence.events.query({
+        projectId: project.id,
+        limit: 100,
+      });
+      const started = events.find(
+        (e) => e.event.type === CANONICAL_EVENT_TYPES.TOOL_STARTED,
+      );
+      const completed = events.find(
+        (e) => e.event.type === CANONICAL_EVENT_TYPES.TOOL_COMPLETED,
+      );
+      const fileCreated = events.find(
+        (e) => e.event.type === CANONICAL_EVENT_TYPES.FILE_CREATED,
+      );
+      expect(completed?.event.data.toolName).toBe('write_file');
+      expect(completed?.event.correlationId).toBe(started?.event.correlationId);
+      expect(completed?.event.fidelity).toBe('native');
+      expect(fileCreated?.event.data.path).toBe('src/new.ts');
+    } finally {
+      persistence.close();
+    }
+  });
+
+  it('rejeita metacaracteres de shell, sanitiza YAML, preserva backup original e exibe remocao de regra no preview', () => {
+    const rule = buildDiagnosticRuleContent('Proj\n---\ninjected: true');
+    expect(rule).not.toContain('\ninjected: true');
+    expect(rule).toContain('description: "');
+
+    const root = makeTempDir('ac-ag-shell-');
+    const projectDir = join(root, 'repo');
+    mkdirSync(projectDir, { recursive: true });
+    const persistence = new SqlitePersistence(':memory:');
+    persistence.migrate(ALL_MIGRATIONS);
+    try {
+      const { project } = new RegisterProjectUseCase(
+        persistence.projects,
+        sha256Hex,
+      ).execute({ name: 'repo', rootPath: projectDir });
+
+      for (const badDir of ['%TEMP%', 'a!b', 'a^b', 'a;b', 'a&b', 'a\0b']) {
+        const badAdapter = new AntigravityAdapter({
+          persistence,
+          ingestEvents: new IngestEventsUseCase(persistence, sha256Hex),
+          dataDir: join(root, badDir),
+          geminiHomeDir: join(root, '.gemini'),
+        });
+        expect(() =>
+          badAdapter.previewConfiguration({
+            project,
+            detailProfile: 'essential',
+            enableDiagnosticRule: false,
+          }),
+        ).toThrow(/caracteres inválidos/i);
+      }
+
+      const dataDir = join(root, 'data');
+      const agentsDir = join(projectDir, '.agents');
+      mkdirSync(agentsDir, { recursive: true });
+      const originalHooks = '{"user-hook":{"enabled":true}}\n';
+      writeFileSync(join(agentsDir, 'hooks.json'), originalHooks, 'utf8');
+
+      const adapter = new AntigravityAdapter({
+        persistence,
+        ingestEvents: new IngestEventsUseCase(persistence, sha256Hex),
+        dataDir,
+        geminiHomeDir: join(root, '.gemini'),
+      });
+      adapter.applyConfiguration({
+        project,
+        detailProfile: 'diagnostic',
+        enableDiagnosticRule: true,
+        authorized: true,
+      });
+      expect(readFileSync(join(agentsDir, 'hooks.json.bak'), 'utf8')).toBe(
+        originalHooks,
+      );
+
+      // Preview ao voltar para essential deve listar remocao da regra diagnostica.
+      const downgradePreview = adapter.previewConfiguration({
+        project,
+        detailProfile: 'essential',
+        enableDiagnosticRule: false,
+      });
+      const deleteEntry = downgradePreview.files.find(
+        (f) => f.action === 'delete',
+      );
+      expect(deleteEntry?.path).toContain('agent-control-observability.md');
+
+      adapter.applyConfiguration({
+        project,
+        detailProfile: 'essential',
+        enableDiagnosticRule: false,
+        authorized: true,
+      });
+      expect(
+        existsSync(join(agentsDir, 'rules', 'agent-control-observability.md')),
+      ).toBe(false);
+      // Backup original do usuario deve permanecer intacto apos reconfiguracao.
+      expect(readFileSync(join(agentsDir, 'hooks.json.bak'), 'utf8')).toBe(
+        originalHooks,
+      );
     } finally {
       persistence.close();
     }

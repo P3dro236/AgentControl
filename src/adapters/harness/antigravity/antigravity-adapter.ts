@@ -32,11 +32,12 @@ import {
   resolveAntigravityProjectPaths,
   uninstallAntigravityConfiguration,
 } from './hooks-configurator';
+import { ADAPTER_VERSION } from './parser-utils';
 import {
   ANTIGRAVITY_CAPABILITIES,
   detectAntigravityInstallation,
   discoverProjectTranscripts,
-  isTrustedTranscriptPath,
+  isSafeExistingTranscriptPath,
 } from './session-discovery';
 import {
   createTranscriptCorrelationState,
@@ -45,9 +46,9 @@ import {
 } from './transcript-parser';
 
 const CHUNK_SIZE_BYTES = 64 * 1024;
+const MAX_BATCH_BYTES = 4 * 1024 * 1024;
 const HEADER_BYTES = 512;
 const NEWLINE_BYTE = 0x0a;
-const ADAPTER_VERSION = '0.2.0';
 
 export interface AntigravityAdapterOptions {
   readonly persistence: PersistencePort;
@@ -126,7 +127,12 @@ function readIncrementalLines(
   let lineNumber = existingCursor?.lineNumber ?? 0;
   let resetDetected = false;
 
-  const fd = openSync(filePath, 'r');
+  let fd: number;
+  try {
+    fd = openSync(filePath, 'r');
+  } catch {
+    return null;
+  }
   try {
     fileSize = fstatSync(fd).size;
     if (existingCursor) {
@@ -152,7 +158,8 @@ function readIncrementalLines(
       fileSize > 0
         ? readPrefixFromFd(fd, Math.min(fileSize, HEADER_BYTES))
         : undefined;
-    rawChunk = readRangeFromFd(fd, byteOffset, fileSize);
+    const batchEnd = Math.min(fileSize, byteOffset + MAX_BATCH_BYTES);
+    rawChunk = readRangeFromFd(fd, byteOffset, batchEnd);
   } finally {
     closeSync(fd);
   }
@@ -207,6 +214,65 @@ function readIncrementalLines(
 function inferConversationIdFromPath(transcriptPath: string): string {
   // .../<conversationId>/.system_generated/logs/transcript.jsonl
   return basename(dirname(dirname(dirname(transcriptPath)))) || 'unknown';
+}
+
+function reconstructPendingTools(
+  transcriptPath: string,
+  upToByteOffset: number,
+  projectId: string,
+  conversationId: string,
+  receivedAt: string,
+): TranscriptCorrelationState {
+  const state = createTranscriptCorrelationState();
+  if (upToByteOffset <= 0) {
+    return state;
+  }
+  let fd: number;
+  try {
+    fd = openSync(transcriptPath, 'r');
+  } catch {
+    return state;
+  }
+  try {
+    const limit = Math.min(fstatSync(fd).size, upToByteOffset);
+    let pos = 0;
+    let carry = '';
+    while (pos < limit) {
+      const toRead = Math.min(CHUNK_SIZE_BYTES, limit - pos);
+      const buf = Buffer.allocUnsafe(toRead);
+      const read = readSync(fd, buf, 0, toRead, pos);
+      if (read <= 0) {
+        break;
+      }
+      pos += read;
+      const text = carry + buf.subarray(0, read).toString('utf8');
+      const parts = text.split('\n');
+      carry = parts.pop() ?? '';
+      for (const part of parts) {
+        const line = part.endsWith('\r') ? part.slice(0, -1) : part;
+        if (line.trim().length === 0) {
+          continue;
+        }
+        try {
+          const parsed: unknown = JSON.parse(line);
+          parseAntigravityTranscriptRecord(parsed, {
+            projectId,
+            conversationId,
+            sourcePath: transcriptPath,
+            detailProfile: 'essential',
+            receivedAt,
+            state,
+            skipToolLifecycleEvents: true,
+          });
+        } catch {
+          // Ignora linhas malformadas ao reconstruir fila pendente.
+        }
+      }
+    }
+  } finally {
+    closeSync(fd);
+  }
+  return state;
 }
 
 export class AntigravityAdapter implements HarnessAdapterPort {
@@ -294,6 +360,7 @@ export class AntigravityAdapter implements HarnessAdapterPort {
     let sourcesRead = 0;
 
     const linkedTranscripts = new Map<string, string>();
+    const sessionsWithHookTools = new Set<string>();
 
     // 1. Ler stream de hooks do projeto.
     const hookSourceKey = `antigravity:hooks:${project.id}`;
@@ -317,9 +384,12 @@ export class AntigravityAdapter implements HarnessAdapterPort {
             receivedAt: nowIso,
             lineNumber,
           });
+          if (out.hasToolHook && out.conversationId) {
+            sessionsWithHookTools.add(out.conversationId);
+          }
           if (
             out.discoveredTranscriptPath &&
-            isTrustedTranscriptPath(
+            isSafeExistingTranscriptPath(
               out.discoveredTranscriptPath,
               this.#geminiHomeDir,
               this.#platform,
@@ -349,6 +419,13 @@ export class AntigravityAdapter implements HarnessAdapterPort {
       });
       eventsAccepted += res.acceptedCount;
       duplicatesSkipped += res.duplicateCount;
+      diagnosticsEmitted += this.#recordRejectedDiagnostics(
+        project.id,
+        paths.streamFilePath,
+        hookRead.nextCursor.lineNumber,
+        nowIso,
+        res.rejected.length,
+      );
     }
 
     // 2. Descobrir transcripts em andamento no diretório brain do Antigravity.
@@ -365,32 +442,59 @@ export class AntigravityAdapter implements HarnessAdapterPort {
       transcriptPath,
       conversationId,
     ] of linkedTranscripts.entries()) {
+      if (
+        !isSafeExistingTranscriptPath(
+          transcriptPath,
+          this.#geminiHomeDir,
+          this.#platform,
+        )
+      ) {
+        continue;
+      }
       const existingSession =
         this.#persistence.sessions.findById(conversationId);
       if (existingSession && existingSession.projectId !== project.id) {
         continue;
       }
       const sourceKey = `antigravity:transcript:${project.id}:${conversationId}`;
+      const existingCursor = this.#persistence.cursors.findByKey(sourceKey);
       const tRead = readIncrementalLines(
         transcriptPath,
         sourceKey,
         project.id,
-        this.#persistence.cursors.findByKey(sourceKey),
+        existingCursor,
         nowIso,
       );
       if (!tRead?.changed) {
         continue;
       }
       sourcesRead += 1;
-      if (tRead.resetDetected || !this.#transcriptStates.has(sourceKey)) {
-        this.#transcriptStates.set(
-          sourceKey,
-          createTranscriptCorrelationState(),
-        );
+      let state: TranscriptCorrelationState;
+      if (tRead.resetDetected) {
+        state = createTranscriptCorrelationState();
+        this.#transcriptStates.set(sourceKey, state);
+      } else {
+        const cached = this.#transcriptStates.get(sourceKey);
+        if (cached) {
+          state = cached;
+        } else if (existingCursor && existingCursor.byteOffset > 0) {
+          state = reconstructPendingTools(
+            transcriptPath,
+            existingCursor.byteOffset,
+            project.id,
+            conversationId,
+            nowIso,
+          );
+          this.#transcriptStates.set(sourceKey, state);
+        } else {
+          state = createTranscriptCorrelationState();
+          this.#transcriptStates.set(sourceKey, state);
+        }
       }
-      const state =
-        this.#transcriptStates.get(sourceKey) ??
-        createTranscriptCorrelationState();
+
+      const skipToolLifecycleEvents =
+        sessionsWithHookTools.has(conversationId) ||
+        this.#hasPersistedHookToolEvents(project.id, conversationId);
 
       const tEvents: IngestEventInput[] = [];
       for (const { lineNumber, text } of tRead.lines) {
@@ -403,6 +507,7 @@ export class AntigravityAdapter implements HarnessAdapterPort {
             detailProfile,
             receivedAt: nowIso,
             state,
+            skipToolLifecycleEvents,
           });
           tEvents.push(...normalized);
         } catch {
@@ -419,11 +524,22 @@ export class AntigravityAdapter implements HarnessAdapterPort {
         }
       }
 
+      if (state.pendingTools.length === 0) {
+        this.#transcriptStates.delete(sourceKey);
+      }
+
       const res = this.#ingestEvents.execute(tEvents, {
         cursor: tRead.nextCursor,
       });
       eventsAccepted += res.acceptedCount;
       duplicatesSkipped += res.duplicateCount;
+      diagnosticsEmitted += this.#recordRejectedDiagnostics(
+        project.id,
+        transcriptPath,
+        tRead.nextCursor.lineNumber,
+        nowIso,
+        res.rejected.length,
+      );
     }
 
     return {
@@ -441,6 +557,58 @@ export class AntigravityAdapter implements HarnessAdapterPort {
       project.id,
       'antigravity',
     );
+  }
+
+  #hasPersistedHookToolEvents(projectId: string, sessionId: string): boolean {
+    for (const type of [
+      CANONICAL_EVENT_TYPES.TOOL_STARTED,
+      CANONICAL_EVENT_TYPES.TOOL_COMPLETED,
+      CANONICAL_EVENT_TYPES.TOOL_FAILED,
+    ]) {
+      const existing = this.#persistence.events.query({
+        projectId,
+        sessionId,
+        type,
+        limit: 50,
+      });
+      if (
+        existing.some((row) =>
+          row.event.source.originalEventType?.startsWith('hook:'),
+        )
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  #recordRejectedDiagnostics(
+    projectId: string,
+    sourcePath: string,
+    lineNumber: number,
+    nowIso: string,
+    rejectedCount: number,
+  ): number {
+    if (rejectedCount <= 0) {
+      return 0;
+    }
+    this.#ingestEvents.execute([
+      {
+        source: {
+          harness: 'agent-control',
+          adapterVersion: ADAPTER_VERSION,
+          sourcePath,
+        },
+        projectId,
+        occurredAt: nowIso,
+        receivedAt: nowIso,
+        sequence: lineNumber,
+        type: CANONICAL_EVENT_TYPES.ADAPTER_DIAGNOSTIC,
+        data: { code: 'EVENTS_REJECTED', count: rejectedCount, sourcePath },
+        fidelity: 'derived',
+      },
+    ]);
+    return rejectedCount;
   }
 
   #diagnosticEvent(

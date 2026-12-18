@@ -74,5 +74,6 @@ export { ALL_MIGRATIONS } from './migrations';
 export { SqliteCursorRepository } from './sqlite-cursor-repository';
 export { SqliteDatabase } from './sqlite-database';
 export { SqliteEventRepository } from './sqlite-event-repository';
+export { SqliteIntegrationRepository } from './sqlite-integration-repository';
 export { SqliteProjectRepository } from './sqlite-project-repository';
 export { SqliteSessionRepository } from './sqlite-session-repository';

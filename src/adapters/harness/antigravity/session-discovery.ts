@@ -5,6 +5,7 @@ import {
   openSync,
   readdirSync,
   readSync,
+  realpathSync,
 } from 'node:fs';
 import { join, posix, resolve, win32 } from 'node:path';
 import type {
@@ -82,6 +83,64 @@ export function isTrustedTranscriptPath(
       if (SAFE_CONVERSATION_ID_REGEX.test(conversationId)) {
         return true;
       }
+    }
+  }
+  return false;
+}
+
+export function isSafeExistingTranscriptPath(
+  candidatePath: string,
+  geminiHomeDir: string,
+  platform: string = process.platform,
+): boolean {
+  if (!isTrustedTranscriptPath(candidatePath, geminiHomeDir, platform)) {
+    return false;
+  }
+  const homeAbs = resolve(geminiHomeDir);
+  if (!isRealDirectory(homeAbs)) {
+    return false;
+  }
+  const candidateAbs = resolve(candidatePath);
+  const normalizedCandidate = normalizeForMatch(candidateAbs, platform);
+  const normalizedHome = normalizeForMatch(homeAbs, platform);
+
+  for (const product of PRODUCT_DIRS) {
+    const prefix = `${normalizedHome}/${product}/brain/`;
+    const suffix = '/.system_generated/logs/transcript.jsonl';
+    if (
+      !normalizedCandidate.startsWith(prefix) ||
+      !normalizedCandidate.endsWith(suffix)
+    ) {
+      continue;
+    }
+    const conversationId = normalizedCandidate.slice(
+      prefix.length,
+      normalizedCandidate.length - suffix.length,
+    );
+    const productDir = join(homeAbs, product);
+    const brainDir = join(productDir, 'brain');
+    const convDir = join(brainDir, conversationId);
+    const sysDir = join(convDir, '.system_generated');
+    const logsDir = join(sysDir, 'logs');
+    if (
+      !isRealDirectory(productDir) ||
+      !isRealDirectory(brainDir) ||
+      !isRealDirectory(convDir) ||
+      !isRealDirectory(sysDir) ||
+      !isRealDirectory(logsDir)
+    ) {
+      return false;
+    }
+    try {
+      const stats = lstatSync(candidateAbs);
+      if (stats.isSymbolicLink() || !stats.isFile()) {
+        return false;
+      }
+      const realBrain = normalizeForMatch(realpathSync(brainDir), platform);
+      const realFile = normalizeForMatch(realpathSync(candidateAbs), platform);
+      return realFile.startsWith(`${realBrain}/`);
+    } catch {
+      return false;
     }
   }
   return false;
@@ -194,15 +253,16 @@ export function discoverProjectTranscripts(
 
     for (const conversationId of entries) {
       const convDir = join(brainDir, conversationId);
-      if (!isRealDirectory(convDir)) {
+      const sysDir = join(convDir, '.system_generated');
+      const logsDir = join(sysDir, 'logs');
+      if (
+        !isRealDirectory(convDir) ||
+        !isRealDirectory(sysDir) ||
+        !isRealDirectory(logsDir)
+      ) {
         continue;
       }
-      const transcriptPath = join(
-        convDir,
-        '.system_generated',
-        'logs',
-        'transcript.jsonl',
-      );
+      const transcriptPath = join(logsDir, 'transcript.jsonl');
       try {
         const stats = lstatSync(transcriptPath);
         if (!stats.isSymbolicLink() && stats.isFile()) {

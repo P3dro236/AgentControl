@@ -36,8 +36,8 @@ function createUseCase(shouldThrow = false): GetSystemHealthUseCase {
       return {
         engine: 'node:sqlite',
         journalMode: 'WAL',
-        schemaVersion: 2,
-        appliedMigrations: 2,
+        schemaVersion: 3,
+        appliedMigrations: 3,
         healthy: true,
       };
     },
