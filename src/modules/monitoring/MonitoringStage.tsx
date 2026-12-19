@@ -1,5 +1,11 @@
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
+import type { LiveCaptureState } from '../../app/useLiveCaptureSync';
 import { collectProjectFileChanges } from '../../core/domain/session-graph';
+import {
+  ActivityIcon,
+  PanelLeftIcon,
+  PauseIcon,
+} from '../../shared/components/Icons';
 import type {
   GraphLayoutId,
   PersistedEvent,
@@ -35,8 +41,18 @@ const STAGE_TABS: readonly (readonly [WorkspaceTab, string])[] = [
   ['integration', 'Integração e Eventos'],
 ];
 
+const LIVE_SYNC_LABELS: Record<LiveCaptureState, string> = {
+  live: 'Ao vivo',
+  syncing: 'Sincronizando…',
+  paused: 'Pausado',
+  manual: 'Manual',
+  attention: 'Atenção',
+};
+
 interface MonitoringStageProps {
-  readonly statusState: StatusLoadState;
+  readonly railOpen: boolean;
+  readonly liveSyncState: LiveCaptureState;
+  readonly liveSyncPaused: boolean;
   readonly selectedProject: ProjectRecord | null;
   readonly events: readonly PersistedEvent[];
   readonly graph: SessionGraphModel | null;
@@ -45,6 +61,10 @@ interface MonitoringStageProps {
   readonly activeTab: WorkspaceTab;
   readonly focusedDiffPath: string | null;
   readonly openCreateSkillSignal?: number;
+  readonly integrationVersion?: number;
+  readonly optionsOpen?: boolean;
+  readonly onToggleRail: () => void;
+  readonly onLiveSyncClick: () => void;
   readonly onChangeTab: (tab: WorkspaceTab) => void;
   readonly onChangeGraphLayout: (layout: GraphLayoutId) => void;
   readonly onOpenFileDiff: (relativePath: string) => void;
@@ -53,7 +73,7 @@ interface MonitoringStageProps {
   readonly onProjectUpdated?: (project: ProjectRecord) => void;
   readonly onInspectSessionInGraph?: (sessionId: string) => void;
   readonly onSessionDeleted?: (sessionId: string) => void;
-  readonly onOpenDiagnostics?: () => void;
+  readonly onOpenCaptureOptions?: () => void;
 }
 
 function summarizeEventPayload(record: PersistedEvent): string {
@@ -86,7 +106,9 @@ function formatTime(iso: string): string {
 }
 
 export function MonitoringStage({
-  statusState,
+  railOpen,
+  liveSyncState,
+  liveSyncPaused,
   selectedProject,
   events,
   graph,
@@ -95,6 +117,10 @@ export function MonitoringStage({
   activeTab,
   focusedDiffPath,
   openCreateSkillSignal = 0,
+  integrationVersion = 0,
+  optionsOpen = false,
+  onToggleRail,
+  onLiveSyncClick,
   onChangeTab,
   onChangeGraphLayout,
   onOpenFileDiff,
@@ -103,7 +129,7 @@ export function MonitoringStage({
   onProjectUpdated,
   onInspectSessionInGraph,
   onSessionDeleted,
-  onOpenDiagnostics,
+  onOpenCaptureOptions,
 }: MonitoringStageProps) {
   const scopeKey = `${selectedProject?.id ?? ''}:${graph?.session?.id ?? ''}`;
   const [selectionState, setSelectionState] = useState<{
@@ -166,28 +192,74 @@ export function MonitoringStage({
 
   return (
     <main className="monitoring-stage" aria-label="Monitoramento de execução">
-      <div className="stage-tabs" role="tablist" aria-label="Visões do projeto">
-        {STAGE_TABS.map(([id, label], index) => (
+      <div className="stage-bar">
+        <button
+          type="button"
+          className="stage-bar-icon-btn"
+          aria-label={
+            railOpen ? 'Recolher barra lateral' : 'Expandir barra lateral'
+          }
+          aria-expanded={railOpen}
+          aria-controls="workspace-left-rail"
+          onClick={onToggleRail}
+        >
+          <PanelLeftIcon size={15} />
+        </button>
+
+        <span className="stage-bar-divider" aria-hidden="true" />
+
+        <div
+          className="stage-tabs"
+          role="tablist"
+          aria-label="Visões do projeto"
+        >
+          {STAGE_TABS.map(([id, label], index) => (
+            <button
+              key={id}
+              ref={(el) => {
+                tabRefs.current[id] = el;
+              }}
+              id={`stage-tab-${id}`}
+              type="button"
+              role="tab"
+              tabIndex={activeTab === id ? 0 : -1}
+              aria-selected={activeTab === id}
+              aria-controls={`stage-panel-${id}`}
+              className={
+                activeTab === id ? 'stage-tab stage-tab--active' : 'stage-tab'
+              }
+              onClick={() => onChangeTab(id)}
+              onKeyDown={(event) => handleTabKeyDown(event, index)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <div className="stage-bar-right">
+          <span className="stage-project-label">
+            {selectedProject ? selectedProject.name : 'Monitoramento'}
+          </span>
           <button
-            key={id}
-            ref={(el) => {
-              tabRefs.current[id] = el;
-            }}
-            id={`stage-tab-${id}`}
             type="button"
-            role="tab"
-            tabIndex={activeTab === id ? 0 : -1}
-            aria-selected={activeTab === id}
-            aria-controls={`stage-panel-${id}`}
-            className={
-              activeTab === id ? 'stage-tab stage-tab--active' : 'stage-tab'
+            className={`live-sync-btn live-sync-btn--${liveSyncState}`}
+            aria-label={
+              liveSyncState === 'manual'
+                ? 'Captura manual. Abrir opções de captura e detalhamento'
+                : liveSyncPaused
+                  ? 'Captura pausada. Clique para retomar'
+                  : 'Captura automática ativa. Clique para pausar'
             }
-            onClick={() => onChangeTab(id)}
-            onKeyDown={(event) => handleTabKeyDown(event, index)}
+            onClick={onLiveSyncClick}
           >
-            {label}
+            {liveSyncPaused ? (
+              <PauseIcon size={13} />
+            ) : (
+              <ActivityIcon size={13} />
+            )}
+            <span>{LIVE_SYNC_LABELS[liveSyncState]}</span>
           </button>
-        ))}
+        </div>
       </div>
 
       <div
@@ -214,6 +286,7 @@ export function MonitoringStage({
                 key={selection.id}
                 graph={graph}
                 selection={selection}
+                escapeDisabled={optionsOpen}
                 onClose={() => setSelection(null)}
                 onOpenFileDiff={onOpenFileDiff}
               />
@@ -265,7 +338,10 @@ export function MonitoringStage({
               <>
                 <AntigravityPanel
                   project={selectedProject}
+                  mode="status"
+                  refreshVersion={integrationVersion}
                   onSynced={onRefreshEvents}
+                  onOpenSettings={onOpenCaptureOptions}
                 />
 
                 <section
@@ -334,75 +410,6 @@ export function MonitoringStage({
           </div>
         )}
       </div>
-
-      <footer className="status-bar">
-        {statusState.kind === 'loading' && (
-          <span className="status-bar-item" role="status">
-            <span className="status-dot status-dot--muted" aria-hidden="true" />
-            Verificando runtime…
-          </span>
-        )}
-        {statusState.kind === 'error' && (
-          <span className="status-bar-item status-bar-item--error" role="alert">
-            <span className="status-dot status-dot--error" aria-hidden="true" />
-            {statusState.message}
-          </span>
-        )}
-        {statusState.kind === 'ready' && (
-          <span
-            className={
-              statusState.status.persistence.healthy &&
-              statusState.status.ipc.contextIsolated &&
-              statusState.status.ipc.sandboxed
-                ? 'status-bar-item status-bar-item--ok'
-                : 'status-bar-item status-bar-item--warning'
-            }
-          >
-            <span
-              className={
-                statusState.status.persistence.healthy &&
-                statusState.status.ipc.contextIsolated &&
-                statusState.status.ipc.sandboxed
-                  ? 'status-dot status-dot--ok'
-                  : 'status-dot status-dot--warning'
-              }
-              aria-hidden="true"
-            />
-            {statusState.status.persistence.healthy &&
-            statusState.status.ipc.contextIsolated &&
-            statusState.status.ipc.sandboxed
-              ? 'Conectado'
-              : 'Atenção'}
-          </span>
-        )}
-
-        {selectedProject && (
-          <>
-            <span className="status-bar-sep" aria-hidden="true">
-              ·
-            </span>
-            <span className="status-bar-item status-bar-project">
-              {selectedProject.name}
-            </span>
-          </>
-        )}
-
-        <span className="status-bar-spacer" />
-
-        <span className="status-bar-hint tabular" aria-hidden="true">
-          Ctrl+B · Ctrl+.
-        </span>
-
-        {onOpenDiagnostics && (
-          <button
-            type="button"
-            className="status-bar-action"
-            onClick={onOpenDiagnostics}
-          >
-            Diagnósticos
-          </button>
-        )}
-      </footer>
     </main>
   );
 }

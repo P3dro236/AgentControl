@@ -418,7 +418,9 @@ function StageHarness({ initialTab }: { readonly initialTab: WorkspaceTab }) {
   const [activeTab, setActiveTab] = useState<WorkspaceTab>(initialTab);
   return (
     <MonitoringStage
-      statusState={{ kind: 'ready', status: SYSTEM_STATUS }}
+      railOpen={true}
+      liveSyncState="manual"
+      liveSyncPaused={false}
       selectedProject={PROJECT}
       events={[]}
       graph={null}
@@ -426,6 +428,8 @@ function StageHarness({ initialTab }: { readonly initialTab: WorkspaceTab }) {
       graphLayout="hierarchy"
       activeTab={activeTab}
       focusedDiffPath={null}
+      onToggleRail={vi.fn()}
+      onLiveSyncClick={vi.fn()}
       onChangeTab={setActiveTab}
       onChangeGraphLayout={vi.fn()}
       onOpenFileDiff={vi.fn()}

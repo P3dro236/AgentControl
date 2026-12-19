@@ -12,6 +12,7 @@ import type { GraphSelection } from './SessionGraphCanvas';
 interface GraphInspectorPanelProps {
   readonly graph: SessionGraphModel;
   readonly selection: GraphSelection;
+  readonly escapeDisabled?: boolean;
   readonly onClose: () => void;
   readonly onOpenFileDiff: (relativePath: string) => void;
 }
@@ -66,6 +67,7 @@ function invocationStatusLabel(status: string): string {
 export function GraphInspectorPanel({
   graph,
   selection,
+  escapeDisabled = false,
   onClose,
   onOpenFileDiff,
 }: GraphInspectorPanelProps) {
@@ -99,6 +101,9 @@ export function GraphInspectorPanel({
   }, [onClose]);
 
   useEffect(() => {
+    if (escapeDisabled) {
+      return undefined;
+    }
     const handleKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.key !== 'Escape') {
         return;
@@ -107,10 +112,10 @@ export function GraphInspectorPanel({
       event.stopPropagation();
       handleClose();
     };
-    // Capture phase garante que Escape feche o inspetor antes do RightDrawer em App.tsx.
+    // Capture phase fecha o inspetor sem interferir quando OptionsView está aberto.
     window.addEventListener('keydown', handleKeyDown, true);
     return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [handleClose]);
+  }, [escapeDisabled, handleClose]);
 
   const toggleCommand = (id: string) => {
     setExpandedCommands((prev) => {

@@ -5,13 +5,11 @@ import {
   type WorkspaceTab,
 } from '../modules/monitoring/MonitoringStage';
 import { ProjectsRail } from '../modules/projects/ProjectsRail';
-import { RightDrawer } from '../modules/settings/RightDrawer';
 import {
-  ActivityIcon,
-  PanelLeftIcon,
-  PanelRightIcon,
-  PauseIcon,
-} from '../shared/components/Icons';
+  type OptionsCategory,
+  OptionsView,
+} from '../modules/settings/OptionsView';
+import { SettingsIcon } from '../shared/components/Icons';
 import type {
   GraphLayoutId,
   PersistedEvent,
@@ -19,10 +17,7 @@ import type {
   SessionGraphModel,
   SessionRecord,
 } from '../shared/ipc/contracts';
-import {
-  type LiveCaptureState,
-  useLiveCaptureSync,
-} from './useLiveCaptureSync';
+import { useLiveCaptureSync } from './useLiveCaptureSync';
 
 const RAIL_STORAGE_KEY = 'agent-control:rail-open';
 const NARROW_VIEWPORT_PX = 960;
@@ -68,18 +63,13 @@ function isEditableTarget(target: EventTarget | null): boolean {
   return target instanceof HTMLElement && target.isContentEditable;
 }
 
-const LIVE_SYNC_LABELS: Record<LiveCaptureState, string> = {
-  live: 'Ao vivo',
-  syncing: 'Sincronizando…',
-  paused: 'Pausado',
-  manual: 'Manual',
-  attention: 'Atenção',
-};
-
 export function App() {
   const [railOpen, setRailOpen] = useState<boolean>(readInitialRailOpen);
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [diagnosticsOpenSignal, setDiagnosticsOpenSignal] = useState(0);
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  const [optionsCategory, setOptionsCategory] =
+    useState<OptionsCategory>('capture');
+  const [optionsOpenSignal, setOptionsOpenSignal] = useState(0);
+  const [integrationVersion, setIntegrationVersion] = useState(0);
   const [statusState, setStatusState] = useState<StatusLoadState>({
     kind: 'loading',
   });
@@ -105,8 +95,35 @@ export function App() {
   const manualEmptySessionRef = useRef(false);
   const layoutModifiedByUserRef = useRef(false);
   const selectedSessionIdRef = useRef<string | null>(null);
-  const drawerToggleRef = useRef<HTMLButtonElement>(null);
+  const optionsToggleRef = useRef<HTMLButtonElement>(null);
   selectedSessionIdRef.current = selectedSessionId;
+
+  const openOptions = useCallback((category?: OptionsCategory) => {
+    setOptionsOpen(true);
+    if (category) {
+      setOptionsCategory(category);
+      setOptionsOpenSignal((n) => n + 1);
+    }
+  }, []);
+
+  const closeOptions = useCallback(() => {
+    setOptionsOpen(false);
+    queueMicrotask(() => {
+      optionsToggleRef.current?.focus();
+    });
+  }, []);
+
+  const toggleOptions = useCallback(() => {
+    setOptionsOpen((current) => {
+      const next = !current;
+      if (!next) {
+        queueMicrotask(() => {
+          optionsToggleRef.current?.focus();
+        });
+      }
+      return next;
+    });
+  }, []);
 
   const toggleRail = useCallback(() => {
     setRailOpen((current) => {
@@ -130,16 +147,26 @@ export function App() {
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
+  // Capture-phase Escape garante que Opções feche antes de outros painéis (ex.: GraphInspectorPanel).
   useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        if (!event.defaultPrevented && drawerOpen) {
-          setDrawerOpen(false);
-          drawerToggleRef.current?.focus();
-        }
+    if (!optionsOpen) {
+      return undefined;
+    }
+    const handleEscapeCapture = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') {
         return;
       }
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      closeOptions();
+    };
+    window.addEventListener('keydown', handleEscapeCapture, true);
+    return () =>
+      window.removeEventListener('keydown', handleEscapeCapture, true);
+  }, [optionsOpen, closeOptions]);
 
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
       if (isEditableTarget(event.target)) {
         return;
       }
@@ -157,7 +184,10 @@ export function App() {
         }
         if (key === '.' || key === ',') {
           event.preventDefault();
-          setDrawerOpen((current) => !current);
+          toggleOptions();
+          return;
+        }
+        if (optionsOpen) {
           return;
         }
         const tabIndex = Number(event.key) - 1;
@@ -178,7 +208,7 @@ export function App() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [drawerOpen, toggleRail]);
+  }, [optionsOpen, toggleOptions, toggleRail]);
 
   const loadSessionGraph = useCallback(
     async (projectId: string, sessionId: string) => {
@@ -403,19 +433,22 @@ export function App() {
 
   const handleOpenDrawerModule = useCallback(
     (moduleId: 'files' | 'context' | 'skills' | 'create-skill' | 'history') => {
-      setActiveTab(
+      const targetTab: WorkspaceTab =
         moduleId === 'context'
           ? 'memory'
           : moduleId === 'skills' || moduleId === 'create-skill'
             ? 'skills'
             : moduleId === 'history'
               ? 'history'
-              : 'files',
-      );
+              : 'files';
+      setActiveTab(targetTab);
       if (moduleId === 'create-skill') {
         setOpenCreateSkillSignal((n) => n + 1);
       }
-      setDrawerOpen(false);
+      setOptionsOpen(false);
+      queueMicrotask(() => {
+        document.getElementById(`stage-tab-${targetTab}`)?.focus();
+      });
     },
     [],
   );
@@ -505,10 +538,18 @@ export function App() {
     onSynced: handleLiveSynced,
   });
 
-  const handleOpenDiagnostics = useCallback(() => {
-    setDrawerOpen(true);
-    setDiagnosticsOpenSignal((n) => n + 1);
-  }, []);
+  const handleIntegrationChanged = useCallback(() => {
+    setIntegrationVersion((n) => n + 1);
+    liveSync.refreshIntegration();
+  }, [liveSync]);
+
+  const handleLiveSyncClick = useCallback(() => {
+    if (liveSync.state === 'manual') {
+      openOptions('capture');
+    } else {
+      liveSync.togglePause();
+    }
+  }, [liveSync, openOptions]);
 
   const handleRefresh = useCallback(() => {
     liveSync.refreshIntegration();
@@ -532,75 +573,11 @@ export function App() {
 
   return (
     <div className="app-shell">
-      <header className="topbar">
-        <div className="topbar-left">
-          <button
-            type="button"
-            className="topbar-icon-btn"
-            aria-label={
-              railOpen ? 'Recolher barra lateral' : 'Expandir barra lateral'
-            }
-            aria-expanded={railOpen}
-            aria-controls="workspace-left-rail"
-            onClick={toggleRail}
-          >
-            <PanelLeftIcon size={15} />
-          </button>
-
-          <div className="topbar-brand">
-            <span className="brand-mark" aria-hidden="true" />
-            <span className="brand-title">Agent Control</span>
-            <span className="brand-separator" aria-hidden="true">
-              /
-            </span>
-            <span className="brand-view">
-              {selectedProject ? selectedProject.name : 'Monitoramento'}
-            </span>
-          </div>
-        </div>
-
-        <div className="topbar-actions">
-          <button
-            type="button"
-            className={`live-sync-btn live-sync-btn--${liveSync.state}`}
-            aria-label={
-              liveSync.state === 'manual'
-                ? 'Captura manual. Abrir configurações de integração'
-                : liveSync.paused
-                  ? 'Captura pausada. Clique para retomar'
-                  : 'Captura automática ativa. Clique para pausar'
-            }
-            onClick={() => {
-              if (liveSync.state === 'manual') {
-                setActiveTab('integration');
-              } else {
-                liveSync.togglePause();
-              }
-            }}
-          >
-            {liveSync.paused ? (
-              <PauseIcon size={13} />
-            ) : (
-              <ActivityIcon size={13} />
-            )}
-            <span>{LIVE_SYNC_LABELS[liveSync.state]}</span>
-          </button>
-
-          <button
-            ref={drawerToggleRef}
-            type="button"
-            className="drawer-toggle"
-            aria-expanded={drawerOpen}
-            aria-controls="workspace-right-drawer"
-            onClick={() => setDrawerOpen((current) => !current)}
-          >
-            <PanelRightIcon size={15} />
-            <span>Configurações</span>
-          </button>
-        </div>
-      </header>
-
-      <div className="workspace-body">
+      <div
+        className="workspace-body"
+        aria-hidden={optionsOpen}
+        inert={optionsOpen}
+      >
         <ProjectsRail
           open={railOpen}
           projects={projects}
@@ -614,7 +591,9 @@ export function App() {
           onRegisterProjectPath={registerPath}
         />
         <MonitoringStage
-          statusState={statusState}
+          railOpen={railOpen}
+          liveSyncState={liveSync.state}
+          liveSyncPaused={liveSync.paused}
           selectedProject={selectedProject}
           events={events}
           graph={graph}
@@ -623,6 +602,10 @@ export function App() {
           activeTab={activeTab}
           focusedDiffPath={focusedDiffPath}
           openCreateSkillSignal={openCreateSkillSignal}
+          integrationVersion={integrationVersion}
+          optionsOpen={optionsOpen}
+          onToggleRail={toggleRail}
+          onLiveSyncClick={handleLiveSyncClick}
           onChangeTab={setActiveTab}
           onChangeGraphLayout={(layout) => void handleChangeGraphLayout(layout)}
           onOpenFileDiff={handleOpenFileDiff}
@@ -631,17 +614,114 @@ export function App() {
           onProjectUpdated={handleProjectUpdated}
           onInspectSessionInGraph={handleInspectSessionInGraph}
           onSessionDeleted={handleSessionDeleted}
-          onOpenDiagnostics={handleOpenDiagnostics}
-        />
-        <RightDrawer
-          open={drawerOpen}
-          graphLayout={graphLayout}
-          statusState={statusState}
-          diagnosticsOpenSignal={diagnosticsOpenSignal}
-          onChangeGraphLayout={(layout) => void handleChangeGraphLayout(layout)}
-          onOpenModule={handleOpenDrawerModule}
+          onOpenCaptureOptions={() => openOptions('capture')}
         />
       </div>
+
+      <footer
+        className="status-bar app-bottom-bar"
+        aria-hidden={optionsOpen}
+        inert={optionsOpen}
+      >
+        <button
+          ref={optionsToggleRef}
+          type="button"
+          className={
+            optionsOpen
+              ? 'options-corner-btn options-corner-btn--active'
+              : 'options-corner-btn'
+          }
+          aria-expanded={optionsOpen}
+          aria-controls="workspace-options-view"
+          onClick={toggleOptions}
+        >
+          <SettingsIcon size={14} />
+          <span>Opções</span>
+        </button>
+
+        <span className="status-bar-divider" aria-hidden="true" />
+
+        {statusState.kind === 'loading' && (
+          <span className="status-bar-item" role="status">
+            <span className="status-dot status-dot--muted" aria-hidden="true" />
+            Verificando runtime…
+          </span>
+        )}
+        {statusState.kind === 'error' && (
+          <span className="status-bar-item status-bar-item--error" role="alert">
+            <span className="status-dot status-dot--error" aria-hidden="true" />
+            {statusState.message}
+          </span>
+        )}
+        {statusState.kind === 'ready' && (
+          <span
+            className={
+              statusState.status.persistence.healthy &&
+              statusState.status.ipc.contextIsolated &&
+              statusState.status.ipc.sandboxed
+                ? 'status-bar-item status-bar-item--ok'
+                : 'status-bar-item status-bar-item--warning'
+            }
+          >
+            <span
+              className={
+                statusState.status.persistence.healthy &&
+                statusState.status.ipc.contextIsolated &&
+                statusState.status.ipc.sandboxed
+                  ? 'status-dot status-dot--ok'
+                  : 'status-dot status-dot--warning'
+              }
+              aria-hidden="true"
+            />
+            {statusState.status.persistence.healthy &&
+            statusState.status.ipc.contextIsolated &&
+            statusState.status.ipc.sandboxed
+              ? 'Conectado'
+              : 'Atenção'}
+          </span>
+        )}
+
+        {selectedProject && (
+          <>
+            <span className="status-bar-sep" aria-hidden="true">
+              ·
+            </span>
+            <span className="status-bar-item status-bar-project">
+              {selectedProject.name}
+            </span>
+          </>
+        )}
+
+        <span className="status-bar-spacer" />
+
+        <span className="status-bar-hint tabular" aria-hidden="true">
+          Ctrl+B · Ctrl+.
+        </span>
+
+        <button
+          type="button"
+          className="status-bar-action"
+          onClick={() => openOptions('diagnostics')}
+        >
+          Diagnósticos
+        </button>
+      </footer>
+
+      <OptionsView
+        open={optionsOpen}
+        initialCategory={optionsCategory}
+        openSignal={optionsOpenSignal}
+        selectedProject={selectedProject}
+        graphLayout={graphLayout}
+        statusState={statusState}
+        integrationVersion={integrationVersion}
+        onClose={closeOptions}
+        onChangeGraphLayout={(layout) => void handleChangeGraphLayout(layout)}
+        onProjectUpdated={handleProjectUpdated}
+        onIntegrationChanged={handleIntegrationChanged}
+        onRefreshEvents={handleRefresh}
+        onOpenModule={handleOpenDrawerModule}
+      />
     </div>
   );
 }

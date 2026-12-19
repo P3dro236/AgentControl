@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/app/App';
 import {
@@ -528,14 +534,15 @@ describe('App shell da Fase 1', () => {
     expect(screen.getByText(/v3 · 3 migrações/)).toBeTruthy();
     expect(screen.getByText('Isolado + Sandbox')).toBeTruthy();
 
-    const toggle = screen.getByRole('button', { name: 'Configurações' });
-    const drawer = document.getElementById('workspace-right-drawer');
+    const toggle = screen.getByRole('button', { name: 'Opções' });
+    const optionsView = document.getElementById('workspace-options-view');
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    expect(drawer?.getAttribute('aria-hidden')).toBe('true');
+    expect(optionsView?.getAttribute('aria-hidden')).toBe('true');
 
     fireEvent.click(toggle);
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
-    expect(drawer?.getAttribute('aria-hidden')).toBe('false');
+    expect(optionsView?.getAttribute('aria-hidden')).toBe('false');
+    expect(optionsView?.classList.contains('options-overlay--open')).toBe(true);
   });
 
   it('exibe projetos registrados, sessao observada tardiamente e eventos persistidos', async () => {
@@ -748,6 +755,18 @@ describe('App shell da Fase 1', () => {
 
     expect(await screen.findByText(/Integração · Antigravity/)).toBeTruthy();
     expect(await screen.findByText(/Instalação local detectada/)).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: 'Configurar perfil nas Opções' }),
+    ).toBeTruthy();
+    expect(screen.queryByRole('radio', { name: /Diagnóstico/ })).toBeNull();
+
+    // Abre Opções direto na seção Captura e Detalhamento para configurar o perfil.
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Configurar perfil nas Opções' }),
+    );
+    expect(
+      await screen.findByRole('radio', { name: /Diagnóstico/ }),
+    ).toBeTruthy();
 
     fireEvent.click(screen.getByRole('radio', { name: /Diagnóstico/ }));
     expect(
@@ -834,6 +853,11 @@ describe('App shell da Fase 1', () => {
 
     render(<App />);
     fireEvent.click(screen.getByRole('tab', { name: 'Integração e Eventos' }));
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: 'Configurar perfil nas Opções',
+      }),
+    );
     const previewBtn = (await screen.findByRole('button', {
       name: 'Revisar alterações',
     })) as HTMLButtonElement;
@@ -842,8 +866,10 @@ describe('App shell da Fase 1', () => {
     fireEvent.click(previewBtn);
     expect(previewBtn.disabled).toBe(true);
 
-    // Troca para o Projeto Dois enquanto o preview do Projeto Um ainda esta pendente.
+    // Fecha Opções para trocar para o Projeto Dois enquanto o preview do Projeto Um ainda esta pendente.
+    fireEvent.click(screen.getByRole('button', { name: 'Fechar opções' }));
     fireEvent.click(screen.getByRole('button', { name: /Projeto Dois/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Opções' }));
     const previewBtnAfterSwitch = (await screen.findByRole('button', {
       name: 'Revisar alterações',
     })) as HTMLButtonElement;
@@ -1788,8 +1814,8 @@ describe('App shell da Fase 1', () => {
       await screen.findByText(/\$ npx skills add vercel-labs\/agent-skills/),
     ).toBeTruthy();
 
-    // Abre RightDrawer e salva/remove credencial (SO).
-    fireEvent.click(screen.getByRole('button', { name: 'Configurações' }));
+    // Abre Opções e salva/remove credencial (SO).
+    fireEvent.click(screen.getByRole('button', { name: 'Opções' }));
     fireEvent.change(
       await screen.findByLabelText('Identificador da credencial'),
       { target: { value: 'openai-api-key' } },
@@ -2037,8 +2063,8 @@ describe('App shell da Fase 1', () => {
 
     render(<App />);
 
-    // 1. Configuração de IA na gaveta direita + rejeição de modelo Gemini legado + listagem confirmada.
-    fireEvent.click(screen.getByRole('button', { name: 'Configurações' }));
+    // 1. Configuração de IA em Opções + rejeição de modelo Gemini legado + listagem confirmada.
+    fireEvent.click(screen.getByRole('button', { name: 'Opções' }));
     const modelInput = (await screen.findByLabelText(
       'Identificador do modelo de IA',
     )) as HTMLInputElement;
@@ -2385,8 +2411,8 @@ describe('App shell da Fase 1', () => {
 
     render(<App />);
 
-    // Abre pelo atalho do RightDrawer
-    fireEvent.click(screen.getByRole('button', { name: 'Configurações' }));
+    // Abre pelo atalho em Opções
+    fireEvent.click(screen.getByRole('button', { name: 'Opções' }));
     fireEvent.click(
       await screen.findByRole('button', { name: /Histórico e métricas/ }),
     );
@@ -2494,29 +2520,94 @@ describe('App shell da Fase 1', () => {
     expect(rail?.classList.contains('projects-rail--collapsed')).toBe(true);
   });
 
-  it('alterna RightDrawer via Ctrl+. e fecha via Escape, sem badges de fase, e expande Diagnosticos', async () => {
-    setBridge(createBridge());
+  it('remove barra superior, move controle lateral/ao vivo para a stage-bar e expande Opcoes em tela cheia a partir do canto inferior esquerdo', async () => {
+    const setContextLocationMock = vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        id: 'proj-1',
+        name: 'AgentControl',
+        rootPath: '/repos/agent-control',
+        memoryLocation: 'central',
+        createdAt: '2026-12-18T00:00:00.000Z',
+        updatedAt: '2026-12-18T00:00:00.000Z',
+      },
+    });
+    setBridge(
+      createBridge({
+        listProjects: vi.fn().mockResolvedValue({
+          ok: true,
+          data: [
+            {
+              id: 'proj-1',
+              name: 'AgentControl',
+              rootPath: '/repos/agent-control',
+              memoryLocation: 'project',
+              createdAt: '2026-12-18T00:00:00.000Z',
+              updatedAt: '2026-12-18T00:00:00.000Z',
+            },
+          ],
+        }),
+        setContextLocation: setContextLocationMock,
+      }),
+    );
     render(<App />);
     await screen.findByText('node:sqlite (WAL)');
+
+    // Topbar, ponto laranja e título da marca foram removidos.
+    expect(document.querySelector('.topbar')).toBeNull();
+    expect(document.querySelector('.brand-mark')).toBeNull();
+    expect(screen.queryByText('Agent Control')).toBeNull();
+
+    // Controles de retrair barra lateral e status ao vivo estão na stage-bar.
+    const stageBar = document.querySelector('.stage-bar');
+    expect(stageBar).not.toBeNull();
+    expect(
+      stageBar?.querySelector('button[aria-label="Recolher barra lateral"]'),
+    ).not.toBeNull();
+    expect(stageBar?.querySelector('.live-sync-btn')).not.toBeNull();
 
     // Ausência de badges de fase na UI principal
     expect(screen.queryByText(/Ativo · F[3-7]/)).toBeNull();
     expect(screen.queryByText(/^Fase \d+$/)).toBeNull();
 
-    const drawer = document.getElementById('workspace-right-drawer');
-    const drawerToggle = screen.getByRole('button', { name: 'Configurações' });
-    expect(drawerToggle.getAttribute('aria-expanded')).toBe('false');
-    expect(drawer?.getAttribute('aria-hidden')).toBe('true');
-    expect(drawer?.hasAttribute('inert')).toBe(true);
+    // Botão Opções fixo no canto inferior esquerdo permanece visível com barra lateral recolhida.
+    fireEvent.keyDown(window, { key: 'b', ctrlKey: true });
+    const optionsView = document.getElementById('workspace-options-view');
+    const optionsToggle = screen.getByRole('button', { name: 'Opções' });
+    expect(optionsToggle.closest('.app-bottom-bar')).not.toBeNull();
+    expect(optionsToggle.getAttribute('aria-expanded')).toBe('false');
+    expect(optionsView?.getAttribute('aria-hidden')).toBe('true');
+    expect(optionsView?.hasAttribute('inert')).toBe(true);
 
-    // Abre via Ctrl+.
+    // Abre via Ctrl+. e verifica isolamento modal (inert/aria-hidden no fundo)
     fireEvent.keyDown(window, { key: '.', ctrlKey: true });
-    expect(drawerToggle.getAttribute('aria-expanded')).toBe('true');
-    expect(drawer?.getAttribute('aria-hidden')).toBe('false');
-    expect(drawer?.hasAttribute('inert')).toBe(false);
+    expect(optionsToggle.getAttribute('aria-expanded')).toBe('true');
+    expect(optionsView?.getAttribute('aria-hidden')).toBe('false');
+    expect(optionsView?.hasAttribute('inert')).toBe(false);
+    expect(optionsView?.classList.contains('options-overlay--open')).toBe(true);
+    expect(
+      document.querySelector('.workspace-body')?.hasAttribute('inert'),
+    ).toBe(true);
+    expect(
+      document.querySelector('.app-bottom-bar')?.hasAttribute('inert'),
+    ).toBe(true);
+
+    // Permite alterar a localização da memória operacional dentro de Opções.
+    fireEvent.click(
+      screen.getByRole('radio', { name: /Pasta central do aplicativo/ }),
+    );
+    expect(setContextLocationMock).toHaveBeenCalledWith({
+      projectId: 'proj-1',
+      memoryLocation: 'central',
+    });
+    expect(
+      await screen.findByText(
+        'Localização da memória alterada para a pasta central.',
+      ),
+    ).toBeTruthy();
 
     // Expande <details> de Diagnósticos e verifica detalhes técnicos
-    const diagnosticsDetails = drawer?.querySelector(
+    const diagnosticsDetails = optionsView?.querySelector(
       'details.drawer-diagnostics',
     ) as HTMLDetailsElement | null;
     expect(diagnosticsDetails).not.toBeNull();
@@ -2532,14 +2623,28 @@ describe('App shell da Fase 1', () => {
     expect(screen.getByText('Electron 45.8.2 · Node 24.22.3')).toBeTruthy();
     expect(screen.getByText('Saudável')).toBeTruthy();
 
-    // Move foco para dentro do drawer e fecha via Escape, restaurando foco no botão Configurações
+    // Move foco para dentro de Opções e fecha via Escape, restaurando foco no botão Opções
     (summary as HTMLElement).focus();
-    expect(document.activeElement).not.toBe(drawerToggle);
+    expect(document.activeElement).not.toBe(optionsToggle);
     fireEvent.keyDown(window, { key: 'Escape' });
-    expect(drawerToggle.getAttribute('aria-expanded')).toBe('false');
-    expect(drawer?.getAttribute('aria-hidden')).toBe('true');
-    expect(drawer?.hasAttribute('inert')).toBe(true);
-    expect(document.activeElement).toBe(drawerToggle);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(optionsToggle.getAttribute('aria-expanded')).toBe('false');
+    expect(optionsView?.getAttribute('aria-hidden')).toBe('true');
+    expect(optionsView?.hasAttribute('inert')).toBe(true);
+    expect(document.activeElement).toBe(optionsToggle);
+
+    // Reabre e fecha pelo botão Fechar opções.
+    fireEvent.click(optionsToggle);
+    expect(optionsView?.classList.contains('options-overlay--open')).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Fechar opções' }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(optionsView?.classList.contains('options-overlay--open')).toBe(
+      false,
+    );
   });
 
   it('troca entre as 6 abas via Ctrl+1..6 e ignora Ctrl+1 quando foco esta em input', async () => {
@@ -2660,5 +2765,155 @@ describe('App shell da Fase 1', () => {
     // Home volta para a primeira aba (Fluxograma)
     fireEvent.keyDown(getTab('Histórico'), { key: 'Home' });
     assertActiveTab('graph', 'Fluxograma');
+  });
+
+  it('prioriza Escape em OptionsView sem fechar GraphInspectorPanel e fecha inspetor no segundo Escape', async () => {
+    setBridge(
+      createBridge({
+        listProjects: vi.fn().mockResolvedValue({
+          ok: true,
+          data: [
+            {
+              id: 'proj-1',
+              name: 'AgentControl',
+              rootPath: '/repos/agent-control',
+              memoryLocation: 'project',
+              createdAt: '2026-12-18T00:00:00.000Z',
+              updatedAt: '2026-12-18T00:00:00.000Z',
+            },
+          ],
+        }),
+        listSessions: vi.fn().mockResolvedValue({
+          ok: true,
+          data: [
+            {
+              id: 'sess-1',
+              projectId: 'proj-1',
+              harness: 'antigravity',
+              title: 'Sessão Ativa',
+              status: 'running',
+              observedLate: false,
+              firstEventAt: '2026-12-18T10:00:00.000Z',
+              lastEventAt: '2026-12-18T10:05:00.000Z',
+              eventCount: 1,
+              createdAt: '2026-12-18T10:00:00.000Z',
+              updatedAt: '2026-12-18T10:05:00.000Z',
+            },
+          ],
+        }),
+        getSessionGraph: vi.fn().mockResolvedValue({
+          ok: true,
+          data: {
+            projectId: 'proj-1',
+            session: {
+              id: 'sess-1',
+              projectId: 'proj-1',
+              harness: 'antigravity',
+              title: 'Sessão Ativa',
+              status: 'running',
+              observedLate: false,
+              firstEventAt: '2026-12-18T10:00:00.000Z',
+              lastEventAt: '2026-12-18T10:05:00.000Z',
+              eventCount: 1,
+              createdAt: '2026-12-18T10:00:00.000Z',
+              updatedAt: '2026-12-18T10:05:00.000Z',
+            },
+            state: 'active',
+            incompleteDataReasons: [],
+            isTruncated: false,
+            actors: [
+              {
+                id: 'sess-1',
+                kind: 'agent',
+                label: 'Agente principal',
+                status: 'running',
+                fidelity: 'native',
+                isActive: true,
+                observedLate: false,
+                firstSeenAt: '2026-12-18T10:00:00.000Z',
+                lastSeenAt: '2026-12-18T10:05:00.000Z',
+                messageSentCount: 0,
+                messageReceivedCount: 0,
+                toolInvocationCount: 0,
+                failedToolCount: 0,
+                touchedFileCount: 0,
+              },
+            ],
+            tools: [],
+            edges: [],
+            messages: [],
+            fileChanges: [],
+            timeline: [],
+          },
+        }),
+      }),
+    );
+
+    render(<App />);
+    expect(await screen.findByTestId('graph-active-canvas')).toBeTruthy();
+
+    // 1. Abre GraphInspectorPanel primeiro.
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Agente Agente principal' }),
+    );
+    expect(
+      screen.getByRole('complementary', {
+        name: 'Inspetor de Agente principal',
+      }),
+    ).toBeTruthy();
+
+    // 2. Abre OptionsView por cima.
+    fireEvent.click(screen.getByRole('button', { name: 'Opções' }));
+    const optionsView = document.getElementById('workspace-options-view');
+    expect(optionsView?.classList.contains('options-overlay--open')).toBe(true);
+
+    // 3. Primeiro Escape fecha APENAS OptionsView; o inspetor permanece montado.
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(optionsView?.classList.contains('options-overlay--open')).toBe(
+      false,
+    );
+    expect(
+      screen.getByRole('complementary', {
+        name: 'Inspetor de Agente principal',
+      }),
+    ).toBeTruthy();
+
+    // 4. Segundo Escape fecha o GraphInspectorPanel.
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(
+      screen.queryByRole('complementary', {
+        name: 'Inspetor de Agente principal',
+      }),
+    ).toBeNull();
+  });
+
+  it('abre Opcoes direto em Diagnosticos com foco na categoria alvo e estado vazio honesto sem projeto', async () => {
+    setBridge(createBridge());
+    render(<App />);
+    await screen.findByText('node:sqlite (WAL)');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Diagnósticos' }));
+    const optionsView = document.getElementById('workspace-options-view');
+    expect(optionsView?.classList.contains('options-overlay--open')).toBe(true);
+
+    const diagnosticsBtn = screen.getByRole('button', {
+      name: 'Diagnósticos e Atalhos',
+    });
+    expect(diagnosticsBtn.getAttribute('aria-current')).toBe('true');
+    expect(document.activeElement).toBe(diagnosticsBtn);
+
+    const diagnosticsDetails = optionsView?.querySelector(
+      'details.drawer-diagnostics',
+    ) as HTMLDetailsElement | null;
+    expect(diagnosticsDetails?.open).toBe(true);
+
+    expect(
+      screen.getByText(
+        'Selecione ou registre um projeto na barra lateral para configurar o perfil de detalhamento do Antigravity.',
+      ),
+    ).toBeTruthy();
   });
 });
