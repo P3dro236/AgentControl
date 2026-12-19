@@ -14,14 +14,13 @@ import {
   DEFAULT_AI_TIMEOUT_MS,
   getAiProviderSpec,
   isAiProviderId,
-  isLegacyGeminiModel,
-  isNonTextGeminiModel,
   isValidAiRequestId,
   MAX_AI_RESPONSE_BYTES,
   normalizeOrRejectModelId,
   parseAdaptiveQuestionnaireOutput,
   parseGeneratedSkillOutput,
   parseMarkdownEditOutput,
+  type RemoteModelCapabilities,
 } from '../../core/domain/ai';
 import { isValidCredentialKey } from '../../core/domain/credentials';
 import type {
@@ -377,7 +376,7 @@ function extractRemoteModelIds(
   const record = payload as Record<string, unknown>;
   const candidates: {
     readonly id: string;
-    readonly supportedGenerationMethods?: readonly string[];
+    readonly capabilities?: RemoteModelCapabilities;
   }[] = [];
 
   if (providerId === 'google-gemini' && Array.isArray(record.models)) {
@@ -390,10 +389,24 @@ function extractRemoteModelIds(
               (m): m is string => typeof m === 'string',
             )
           : undefined;
+        const outputTokenLimit =
+          typeof entry.outputTokenLimit === 'number' &&
+          Number.isFinite(entry.outputTokenLimit)
+            ? entry.outputTokenLimit
+            : undefined;
+        const capabilities: RemoteModelCapabilities | undefined =
+          methods !== undefined || outputTokenLimit !== undefined
+            ? {
+                ...(methods !== undefined
+                  ? { supportedGenerationMethods: methods }
+                  : {}),
+                ...(outputTokenLimit !== undefined ? { outputTokenLimit } : {}),
+              }
+            : undefined;
         if (typeof name === 'string') {
           candidates.push({
-            id: name.replace(/^models\//, ''),
-            ...(methods ? { supportedGenerationMethods: methods } : {}),
+            id: name,
+            ...(capabilities ? { capabilities } : {}),
           });
         }
       }
@@ -411,16 +424,11 @@ function extractRemoteModelIds(
 
   const unique = new Set<string>();
   for (const candidate of candidates) {
-    const trimmed = candidate.id.trim();
-    if (providerId === 'google-gemini') {
-      if (
-        isLegacyGeminiModel(trimmed) ||
-        isNonTextGeminiModel(trimmed, candidate.supportedGenerationMethods)
-      ) {
-        continue;
-      }
-    }
-    const validation = normalizeOrRejectModelId(providerId, trimmed);
+    const validation = normalizeOrRejectModelId(
+      providerId,
+      candidate.id,
+      candidate.capabilities,
+    );
     if (validation.ok) {
       unique.add(validation.model);
     }
@@ -506,13 +514,19 @@ export class HttpAiGateway implements AiGatewayPort {
         ) {
           continue;
         }
-        const models = entryRec.models.filter(
-          (m): m is string =>
-            typeof m === 'string' && normalizeOrRejectModelId(spec.id, m).ok,
-        );
+        const normalizedSet = new Set<string>();
+        for (const item of entryRec.models) {
+          if (typeof item !== 'string') {
+            continue;
+          }
+          const check = normalizeOrRejectModelId(spec.id, item);
+          if (check.ok) {
+            normalizedSet.add(check.model);
+          }
+        }
         result[spec.id] = {
           providerId: spec.id,
-          models,
+          models: Array.from(normalizedSet),
           fetchedAt: entryRec.fetchedAt,
         };
       }

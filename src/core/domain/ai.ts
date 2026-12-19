@@ -30,34 +30,79 @@ export const MAX_AI_RESPONSE_BYTES = 1024 * 1024;
 export const DEFAULT_AI_TIMEOUT_MS = 60_000;
 
 export const LEGACY_GEMINI_MODEL_PREFIXES = [
+  'gemini-1.0-',
   'gemini-1.5-',
   'gemini-2.0-',
   'gemini-2.5-',
-  'gemini-4-argon',
+  'gemini-4-argon-',
 ] as const;
 
-const NON_TEXT_GEMINI_MODEL_TOKENS = [
+const LEGACY_GEMINI_EXACT_MODELS: ReadonlySet<string> = new Set([
+  'gemini-pro',
+  'gemini-pro-vision',
+  'gemini-4-argon',
+]);
+
+// Tokens por segmento (separados por "-", "_", ".", "/", ":") que identificam
+// modelos não textuais ou incompatíveis com geração síncrona de Markdown/JSON em qualquer provedor.
+const NON_TEXT_MODEL_TOKENS: ReadonlySet<string> = new Set([
   'lyria',
   'music',
   'imagen',
+  'image',
   'veo',
+  'video',
   'genie',
+  'sora',
+  'omni',
   'embedding',
-  'embed-',
-  '-embed',
+  'embed',
+  'rerank',
   'tts',
   'audio',
   'chirp',
+  'whisper',
+  'speech',
+  'voice',
   'transcribe',
   'translate',
-  'nano-banana',
-  '-image',
-  'image-',
+  'live',
+  'realtime',
+  'dialog',
+  'vision',
   'robotics',
-  '-live',
-  'live-',
+  'decision',
+  'moderation',
+  'aqa',
+  'bison',
+  'gecko',
+  'learnlm',
+  'paligemma',
+  'shieldgemma',
+  'babbage',
+  'davinci',
+  'curie',
+  'ada',
+  'instruct',
+  'antigravity',
+]);
+
+const NON_TEXT_MODEL_PHRASES = [
+  'nano-banana',
   'computer-use',
+  'deep-research',
+  'dall-e',
 ] as const;
+
+const TEXT_GENERATION_METHODS: ReadonlySet<string> = new Set([
+  'generateContent',
+  'createInteraction',
+]);
+
+export interface RemoteModelCapabilities {
+  readonly supportedGenerationMethods?: readonly string[];
+  readonly outputTokenLimit?: number;
+}
 
 const textEncoder = new TextEncoder();
 
@@ -130,39 +175,75 @@ export function getAiProviderSpec(providerId: AiProviderId): AiProviderSpec {
   return spec;
 }
 
+function stripGeminiModelPrefix(value: string): string {
+  return value.replace(/^(?:models\/)+/i, '');
+}
+
+function normalizeModelIdForCheck(
+  providerId: AiProviderId,
+  modelId: string,
+): string {
+  const trimmed = modelId.trim();
+  const stripped =
+    providerId === 'google-gemini' ? stripGeminiModelPrefix(trimmed) : trimmed;
+  return stripped.toLowerCase();
+}
+
 export function isLegacyGeminiModel(modelId: string): boolean {
-  const normalized = modelId
-    .trim()
-    .toLowerCase()
-    .replace(/^(?:models\/)+/, '');
+  const normalized = normalizeModelIdForCheck('google-gemini', modelId);
+  if (LEGACY_GEMINI_EXACT_MODELS.has(normalized)) {
+    return true;
+  }
   return LEGACY_GEMINI_MODEL_PREFIXES.some(
     (prefix) => normalized === prefix || normalized.startsWith(prefix),
   );
+}
+
+export function isNonTextModel(
+  providerId: AiProviderId,
+  modelId: string,
+  capabilities?: RemoteModelCapabilities,
+): boolean {
+  const normalized = normalizeModelIdForCheck(providerId, modelId);
+  const tokens = normalized.split(/[-_./:]+/).filter(Boolean);
+  if (tokens.some((token) => NON_TEXT_MODEL_TOKENS.has(token))) {
+    return true;
+  }
+  const canonicalTokens = `-${tokens.join('-')}-`;
+  if (
+    NON_TEXT_MODEL_PHRASES.some((phrase) =>
+      canonicalTokens.includes(`-${phrase}-`),
+    )
+  ) {
+    return true;
+  }
+  if (
+    typeof capabilities?.outputTokenLimit === 'number' &&
+    Number.isFinite(capabilities.outputTokenLimit) &&
+    capabilities.outputTokenLimit <= 0
+  ) {
+    return true;
+  }
+  const methods = capabilities?.supportedGenerationMethods;
+  if (
+    Array.isArray(methods) &&
+    methods.length > 0 &&
+    !methods.some((method) => TEXT_GENERATION_METHODS.has(method))
+  ) {
+    return true;
+  }
+  return false;
 }
 
 export function isNonTextGeminiModel(
   modelId: string,
   supportedGenerationMethods?: readonly string[],
 ): boolean {
-  const normalized = modelId
-    .trim()
-    .toLowerCase()
-    .replace(/^(?:models\/)+/, '');
-  if (
-    normalized === 'aqa' ||
-    normalized.startsWith('aqa-') ||
-    NON_TEXT_GEMINI_MODEL_TOKENS.some((token) => normalized.includes(token))
-  ) {
-    return true;
-  }
-  if (
-    Array.isArray(supportedGenerationMethods) &&
-    supportedGenerationMethods.length > 0 &&
-    !supportedGenerationMethods.includes('generateContent')
-  ) {
-    return true;
-  }
-  return false;
+  return isNonTextModel(
+    'google-gemini',
+    modelId,
+    supportedGenerationMethods ? { supportedGenerationMethods } : undefined,
+  );
 }
 
 export type ModelIdValidationResult =
@@ -177,11 +258,12 @@ export type ModelIdValidationResult =
 export function normalizeOrRejectModelId(
   providerId: AiProviderId,
   rawModel: string,
+  capabilities?: RemoteModelCapabilities,
 ): ModelIdValidationResult {
   const rawTrimmed = rawModel.trim();
   const trimmed =
     providerId === 'google-gemini'
-      ? rawTrimmed.replace(/^models\//i, '')
+      ? stripGeminiModelPrefix(rawTrimmed)
       : rawTrimmed;
   if (trimmed.length === 0) {
     return {
@@ -212,23 +294,20 @@ export function normalizeOrRejectModelId(
         'ID de modelo inválido. Use apenas letras, números, ".", "_", ":", "/" e "-".',
     };
   }
-  if (providerId === 'google-gemini') {
-    if (isLegacyGeminiModel(trimmed)) {
-      return {
-        ok: false,
-        code: 'DEPRECATED_MODEL',
-        message: `O modelo legado "${trimmed}" foi descontinuado. Utilize "${DEFAULT_GEMINI_MODEL}" ou outro modelo atual.`,
-        suggestedReplacement: DEFAULT_GEMINI_MODEL,
-      };
-    }
-    if (isNonTextGeminiModel(trimmed)) {
-      return {
-        ok: false,
-        code: 'INVALID_MODEL_ID',
-        message: `O modelo "${trimmed}" não suporta geração textual de Markdown/JSON.`,
-      };
-    }
-    return { ok: true, model: trimmed };
+  if (providerId === 'google-gemini' && isLegacyGeminiModel(trimmed)) {
+    return {
+      ok: false,
+      code: 'DEPRECATED_MODEL',
+      message: `O modelo legado "${trimmed}" foi descontinuado. Utilize "${DEFAULT_GEMINI_MODEL}" ou outro modelo atual.`,
+      suggestedReplacement: DEFAULT_GEMINI_MODEL,
+    };
+  }
+  if (isNonTextModel(providerId, trimmed, capabilities)) {
+    return {
+      ok: false,
+      code: 'INVALID_MODEL_ID',
+      message: `O modelo "${trimmed}" não suporta geração textual de Markdown/JSON.`,
+    };
   }
   return { ok: true, model: trimmed };
 }

@@ -13,6 +13,8 @@ import type {
   CredentialReference,
 } from '../../shared/ipc/contracts';
 
+const EMPTY_MODELS: readonly string[] = [];
+
 interface AiSettingsSectionProps {
   readonly open: boolean;
   readonly credentialsVersion: number;
@@ -127,12 +129,19 @@ export function AiSettingsSection({
 
   const providers = snapshot?.providers ?? BUILTIN_AI_PROVIDERS;
   const activeSpec = getAiProviderSpec(providerId);
-  const discovered = snapshot?.discoveredModels[providerId]?.models ?? [];
+  const discovered =
+    snapshot?.discoveredModels[providerId]?.models ?? EMPTY_MODELS;
 
   const availableModels = useMemo(() => {
-    const set = new Set<string>([...activeSpec.curatedModels, ...discovered]);
+    const set = new Set<string>();
+    for (const model of [...activeSpec.curatedModels, ...discovered]) {
+      const check = normalizeOrRejectModelId(providerId, model);
+      if (check.ok) {
+        set.add(check.model);
+      }
+    }
     return Array.from(set);
-  }, [activeSpec, discovered]);
+  }, [activeSpec, discovered, providerId]);
 
   const modelValidation = useMemo(
     () => normalizeOrRejectModelId(providerId, modelInput),

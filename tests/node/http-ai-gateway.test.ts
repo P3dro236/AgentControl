@@ -207,6 +207,15 @@ describe('HttpAiGateway', () => {
             name: 'models/gemini-4-image',
             supportedGenerationMethods: ['generateContent'],
           },
+          { name: 'models/gemini-omni-1.2-flash' },
+          { name: 'models/gemini-decision-1', outputTokenLimit: 0 },
+          { name: 'models/deep-research-preview-04-2026' },
+          { name: 'models/antigravity-preview-09-2026' },
+          {
+            name: 'models/zero-output-model',
+            supportedGenerationMethods: ['generateContent'],
+            outputTokenLimit: 0,
+          },
           { name: 'models/genie-4' },
           {
             name: 'models/custom-non-text',
@@ -216,14 +225,21 @@ describe('HttpAiGateway', () => {
             name: 'models/gemini-4-hydrogen',
             supportedGenerationMethods: ['generateContent', 'countTokens'],
           },
-          { name: 'models/gemini-4-neon' },
+          {
+            name: 'models/gemini-4-neon',
+            supportedGenerationMethods: ['createInteraction'],
+          },
         ],
       }),
     );
 
     const gateway = new HttpAiGateway({
       preferences: prefs,
-      credentialStore: createMemoryCredentials({ 'gemini-key': 'gem-secret' }),
+      credentialStore: createMemoryCredentials({
+        'gemini-key': 'gem-secret',
+        'openai-key': 'oai-secret',
+        'anthropic-key': 'ant-secret',
+      }),
       fetchFn,
     });
 
@@ -236,6 +252,50 @@ describe('HttpAiGateway', () => {
     expect(
       gateway.getConfigSnapshot().discoveredModels['google-gemini']?.models,
     ).toEqual(['gemini-4-hydrogen', 'gemini-4-neon']);
+
+    // Também filtra modelos não textuais retornados pela API da OpenAI.
+    fetchFn.mockResolvedValueOnce(
+      jsonResponse({
+        data: [
+          { id: 'dall-e-3' },
+          { id: 'whisper-1' },
+          { id: 'tts-1' },
+          { id: 'text-embedding-3-small' },
+          { id: 'gpt-4o-realtime-preview' },
+          { id: 'omni-moderation-latest' },
+          { id: 'sora-2' },
+          { id: 'gpt-3.5-turbo-instruct' },
+          { id: 'gpt-5.2' },
+          { id: 'gpt-4o-mini' },
+        ],
+      }),
+    );
+    const openAiCached = await gateway.listRemoteModels({
+      requestId: 'req-models-oai-1',
+      providerId: 'openai',
+      credentialKey: 'openai-key',
+    });
+    expect(openAiCached.models).toEqual(['gpt-4o-mini', 'gpt-5.2']);
+
+    // Também filtra modelos não textuais retornados pela API da Anthropic.
+    fetchFn.mockResolvedValueOnce(
+      jsonResponse({
+        data: [
+          { id: 'claude-embed-v1' },
+          { id: 'claude-sonnet-4-5' },
+          { id: 'claude-haiku-4-5' },
+        ],
+      }),
+    );
+    const anthropicCached = await gateway.listRemoteModels({
+      requestId: 'req-models-ant-1',
+      providerId: 'anthropic',
+      credentialKey: 'anthropic-key',
+    });
+    expect(anthropicCached.models).toEqual([
+      'claude-haiku-4-5',
+      'claude-sonnet-4-5',
+    ]);
   });
 
   it('sanitizes pre-populated cached non-text Gemini models and rejects saving them', () => {
@@ -261,8 +321,19 @@ describe('HttpAiGateway', () => {
             'imagen-4.0-generate-001',
             'gemini-embedding-001',
             'gemini-4-live',
-            'gemini-4-hydrogen',
+            'models/gemini-4-hydrogen',
+            '  gemini-4-hydrogen  ',
           ],
+          fetchedAt: now,
+        },
+        openai: {
+          providerId: 'openai',
+          models: ['dall-e-3', 'whisper-1', '  gpt-5.2  ', 'gpt-5.2'],
+          fetchedAt: now,
+        },
+        anthropic: {
+          providerId: 'anthropic',
+          models: ['claude-embed-v1', 'claude-sonnet-4-5'],
           fetchedAt: now,
         },
       }),
@@ -278,6 +349,10 @@ describe('HttpAiGateway', () => {
     expect(snapshot.config.model).toBe('gemini-4-hydrogen');
     expect(snapshot.discoveredModels['google-gemini']?.models).toEqual([
       'gemini-4-hydrogen',
+    ]);
+    expect(snapshot.discoveredModels.openai?.models).toEqual(['gpt-5.2']);
+    expect(snapshot.discoveredModels.anthropic?.models).toEqual([
+      'claude-sonnet-4-5',
     ]);
     expect(() =>
       gateway.setConfig({
