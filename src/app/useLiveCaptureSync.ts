@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-export type LiveCaptureState =
-  'live' | 'syncing' | 'paused' | 'manual' | 'attention';
+export type LiveCaptureState = 'live' | 'paused' | 'manual' | 'attention';
 
 const BASE_POLL_MS = 4000;
 const ERROR_BACKOFF_MS = [8000, 16000, 30000] as const;
@@ -24,7 +23,6 @@ export function useLiveCaptureSync({
 }: UseLiveCaptureSyncOptions): UseLiveCaptureSyncResult {
   const [hasIntegration, setHasIntegration] = useState(false);
   const [paused, setPaused] = useState(false);
-  const [isSyncing, setIsSyncing] = useState(false);
   const [hasError, setHasError] = useState(false);
 
   const inFlightRef = useRef(false);
@@ -110,7 +108,6 @@ export function useLiveCaptureSync({
     const bridge = window.agentControl;
     if (!projectId || !hasIntegration || paused || !bridge) {
       clearTimer();
-      setIsSyncing(false);
       return undefined;
     }
 
@@ -131,7 +128,6 @@ export function useLiveCaptureSync({
         return;
       }
       inFlightRef.current = true;
-      setIsSyncing(true);
       let nextDelay = BASE_POLL_MS;
 
       try {
@@ -168,7 +164,6 @@ export function useLiveCaptureSync({
       } finally {
         inFlightRef.current = false;
         if (active) {
-          setIsSyncing(false);
           scheduleNext(nextDelay);
         }
       }
@@ -203,8 +198,6 @@ export function useLiveCaptureSync({
       state = 'paused';
     } else if (hasError) {
       state = 'attention';
-    } else if (isSyncing) {
-      state = 'syncing';
     } else {
       state = 'live';
     }

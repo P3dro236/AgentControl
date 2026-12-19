@@ -54,7 +54,6 @@ const STAGE_TABS: readonly (readonly [WorkspaceTab, string])[] = [
 
 const LIVE_SYNC_LABELS: Record<LiveCaptureState, string> = {
   live: 'Ao vivo',
-  syncing: 'Sincronizando…',
   paused: 'Pausado',
   manual: 'Manual',
   attention: 'Atenção',

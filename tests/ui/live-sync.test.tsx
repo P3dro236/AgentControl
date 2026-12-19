@@ -310,4 +310,53 @@ describe('useLiveCaptureSync (Fase A)', () => {
     });
     expect(syncMock).toHaveBeenCalledTimes(3);
   });
+
+  it('mantem botao estavel em Ao vivo e sem mudar classe/cor durante sincronizacao periodica em andamento', async () => {
+    vi.useFakeTimers();
+    setDocumentHidden(false);
+
+    let resolveSync: ((value: unknown) => void) | undefined;
+    const syncMock = vi.fn().mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveSync = resolve;
+        }),
+    );
+
+    setBridge(createLiveSyncBridge({ syncAntigravity: syncMock }));
+
+    render(<App />);
+    await flushMicrotasks();
+
+    const indicator = screen.getByRole('button', {
+      name: 'Captura automática ativa. Clique para pausar',
+    });
+    expect(indicator.textContent).toContain('Ao vivo');
+    expect(indicator.classList.contains('live-sync-btn--live')).toBe(true);
+
+    // Dispara ciclo de 4s deixando a requisição em andamento.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4000);
+    });
+    expect(syncMock).toHaveBeenCalledTimes(1);
+    expect(indicator.textContent).toContain('Ao vivo');
+    expect(indicator.textContent).not.toContain('Sincronizando');
+    expect(indicator.classList.contains('live-sync-btn--live')).toBe(true);
+    expect(indicator.classList.contains('live-sync-btn--syncing')).toBe(false);
+
+    await act(async () => {
+      resolveSync?.({
+        ok: true,
+        data: {
+          eventsAccepted: 0,
+          duplicatesSkipped: 0,
+          newCursor: 'c-1',
+          syncedAt: '2026-12-18T00:00:04.000Z',
+          warnings: [],
+        },
+      });
+      await Promise.resolve();
+    });
+    expect(indicator.classList.contains('live-sync-btn--live')).toBe(true);
+  });
 });

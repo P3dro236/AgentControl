@@ -98,11 +98,6 @@ body,
   border-color: var(--color-border-strong);
 }
 
-.live-sync-btn--syncing {
-  color: var(--color-accent-solid);
-  border-color: var(--color-accent-solid);
-}
-
 .live-sync-btn--paused {
   color: var(--color-text-muted);
 }
