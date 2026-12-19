@@ -3462,6 +3462,10 @@ body,
   overflow: hidden;
 }
 
+.skills-terminal-slot {
+  flex-shrink: 0;
+}
+
 .skills-terminal {
   flex-shrink: 0;
   height: 290px;

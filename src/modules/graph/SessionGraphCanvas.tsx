@@ -367,6 +367,7 @@ export function SessionGraphCanvas({
         if (pendingPersistRef.current) {
           pendingPersistRef.current = false;
           persistStoredPositions(overridesRef.current);
+          setOverridesByScope(overridesRef.current);
         }
       }
     }
@@ -453,6 +454,7 @@ export function SessionGraphCanvas({
     if (pendingPersistRef.current) {
       pendingPersistRef.current = false;
       persistStoredPositions(overridesRef.current);
+      setOverridesByScope(overridesRef.current);
     }
     prevResetKeyRef.current = resetKey;
     pendingFitRef.current = true;
@@ -583,6 +585,7 @@ export function SessionGraphCanvas({
     if (pendingPersistRef.current) {
       pendingPersistRef.current = false;
       persistStoredPositions(overridesRef.current);
+      setOverridesByScope(overridesRef.current);
     }
     setDraggingKey(null);
     setIsPanning(false);

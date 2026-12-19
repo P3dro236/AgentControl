@@ -137,6 +137,11 @@ export function OptionsView({
   const contentRef = useRef<HTMLDivElement | null>(null);
   const programmaticScrollUntilRef = useRef(0);
   const scrollRafRef = useRef<number | null>(null);
+  const resizeObserverRef = useRef<ResizeObserver | null>(null);
+  const resizeDisconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
+  const lastClickedCategoryRef = useRef<OptionsCategory | null>(null);
   const openRef = useRef(open);
   openRef.current = open;
   const memoryReqIdRef = useRef(0);
@@ -152,6 +157,14 @@ export function OptionsView({
     ) {
       cancelAnimationFrame(scrollRafRef.current);
       scrollRafRef.current = null;
+    }
+    if (resizeObserverRef.current) {
+      resizeObserverRef.current.disconnect();
+      resizeObserverRef.current = null;
+    }
+    if (resizeDisconnectTimerRef.current !== null) {
+      clearTimeout(resizeDisconnectTimerRef.current);
+      resizeDisconnectTimerRef.current = null;
     }
   }, []);
 
@@ -205,6 +218,27 @@ export function OptionsView({
           scrollToCategory(id);
         });
       }
+      // Observa redimensionamento assíncrono do conteúdo (ex.: Diagnósticos montando) e re-alinha o scroll.
+      const container = contentRef.current;
+      if (container && typeof ResizeObserver === 'function') {
+        const inner = container.firstElementChild ?? container;
+        const observer = new ResizeObserver(() => {
+          if (!openRef.current) {
+            observer.disconnect();
+            return;
+          }
+          scrollToCategory(id);
+        });
+        observer.observe(inner);
+        resizeObserverRef.current = observer;
+        resizeDisconnectTimerRef.current = setTimeout(() => {
+          observer.disconnect();
+          if (resizeObserverRef.current === observer) {
+            resizeObserverRef.current = null;
+          }
+          resizeDisconnectTimerRef.current = null;
+        }, 600);
+      }
     },
     [cancelPendingScrollRaf, scrollToCategory],
   );
@@ -218,14 +252,32 @@ export function OptionsView({
       return;
     }
     let nextCategory: OptionsCategory = 'capture';
+    const lastCategoryId =
+      OPTIONS_CATEGORIES[OPTIONS_CATEGORIES.length - 1]?.id ?? 'diagnostics';
     const atBottom =
       container.scrollHeight > container.clientHeight &&
       container.scrollTop + container.clientHeight >=
         container.scrollHeight - 24;
 
-    if (atBottom) {
-      nextCategory =
-        OPTIONS_CATEGORIES[OPTIONS_CATEGORIES.length - 1]?.id ?? 'diagnostics';
+    const lastSectionEl = sectionRefs.current[lastCategoryId];
+    const containerRectForBottom = container.getBoundingClientRect();
+    const scaleYForBottom =
+      container.clientHeight > 0 && containerRectForBottom.height > 0
+        ? containerRectForBottom.height / container.clientHeight
+        : 1;
+    const lastSectionNearTop = lastSectionEl
+      ? (lastSectionEl.getBoundingClientRect().top -
+          containerRectForBottom.top) /
+          scaleYForBottom <
+        container.clientHeight
+      : true;
+
+    if (
+      atBottom &&
+      lastSectionNearTop &&
+      lastClickedCategoryRef.current !== 'credentials'
+    ) {
+      nextCategory = lastCategoryId;
     } else {
       const containerRect = container.getBoundingClientRect();
       const scaleY =
@@ -249,6 +301,29 @@ export function OptionsView({
       setActiveCategory(nextCategory);
     }
   };
+
+  useEffect(() => {
+    const el = contentRef.current;
+    if (!el || !open) {
+      return undefined;
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.key === 'ArrowUp' ||
+        event.key === 'ArrowDown' ||
+        event.key === 'PageUp' ||
+        event.key === 'PageDown' ||
+        event.key === 'Home' ||
+        event.key === 'End' ||
+        event.key === ' '
+      ) {
+        lastClickedCategoryRef.current = null;
+        cancelPendingScrollRaf();
+      }
+    };
+    el.addEventListener('keydown', handleKeyDown);
+    return () => el.removeEventListener('keydown', handleKeyDown);
+  }, [open, cancelPendingScrollRaf]);
 
   useEffect(() => {
     return () => {
@@ -286,6 +361,7 @@ export function OptionsView({
 
     if (signalChanged) {
       prevOpenSignalRef.current = openSignal;
+      lastClickedCategoryRef.current = initialCategory;
       setActiveCategory(initialCategory);
       if (initialCategory === 'diagnostics') {
         setDiagnosticsOpen(true);
@@ -310,6 +386,7 @@ export function OptionsView({
   ]);
 
   const handleSelectCategory = (id: OptionsCategory) => {
+    lastClickedCategoryRef.current = id;
     const needsDetailsExpand = id === 'diagnostics' && !diagnosticsOpen;
     setActiveCategory(id);
     if (id === 'diagnostics') {
@@ -435,6 +512,18 @@ export function OptionsView({
             ref={contentRef}
             className="options-content"
             onScroll={handleContentScroll}
+            onWheel={() => {
+              lastClickedCategoryRef.current = null;
+              cancelPendingScrollRaf();
+            }}
+            onPointerDown={() => {
+              lastClickedCategoryRef.current = null;
+              cancelPendingScrollRaf();
+            }}
+            onTouchStart={() => {
+              lastClickedCategoryRef.current = null;
+              cancelPendingScrollRaf();
+            }}
           >
             <div className="options-content-inner">
               <section

@@ -262,4 +262,51 @@ describe('history-analytics domain', () => {
     expect(overview.improvementRecommendations).toHaveLength(1);
     expect(overview.improvementRecommendations[0]?.id).toBe('clean-scope');
   });
+
+  it('M-09: rejeita rollover ISO invalido, detecta truncamento parcial no overview e propaga truncamento na comparacao', () => {
+    expect(
+      normalizeHistoryDateRange('2026-02-30T10:00:00Z', undefined).ok,
+    ).toBe(false);
+    expect(
+      normalizeHistoryDateRange('2026-12-19T12:00:00Z', '2026-12-19T10:00:00Z')
+        .ok,
+    ).toBe(false);
+
+    const partialSession = makeSession({
+      id: 's-partial',
+      eventCount: 10,
+      startedAt: '2026-12-18T10:00:00.000Z',
+      endedAt: '2026-12-18T10:00:05.000Z',
+    });
+    const oneFact = makeEvent(1, {
+      id: 'pf-1',
+      sessionId: 's-partial',
+      type: 'tool.completed',
+      data: { toolName: 'read_file' },
+    });
+    const overview = buildProjectAnalyticsOverview({
+      projectId: 'p1',
+      projectName: 'Demo',
+      sessions: [partialSession],
+      eventFacts: [oneFact],
+      filter: { projectId: 'p1' },
+      isTruncated: true,
+    });
+    expect(overview.sessions[0]?.eventsOmittedByTruncation).toBe(true);
+
+    const comp = compareSessionExecutions({
+      projectId: 'p1',
+      projectName: 'Demo',
+      baseSession: partialSession,
+      baseFacts: [oneFact],
+      candidateSession: makeSession({ id: 's-ok', eventCount: 1 }),
+      candidateFacts: [
+        makeEvent(2, { id: 'c-1', sessionId: 's-ok', type: 'tool.completed' }),
+      ],
+      isTruncatedBase: true,
+      isTruncatedCandidate: false,
+    });
+    expect(comp.base.eventsOmittedByTruncation).toBe(true);
+    expect(comp.candidate.eventsOmittedByTruncation).toBeFalsy();
+  });
 });

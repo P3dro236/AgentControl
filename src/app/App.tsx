@@ -119,8 +119,10 @@ export function App() {
   const pinnedHistorySessionIdRef = useRef<string | null>(null);
   const layoutModifiedByUserRef = useRef(false);
   const selectedSessionIdRef = useRef<string | null>(null);
+  const selectedProjectIdRef = useRef<string | null>(null);
   const optionsToggleRef = useRef<HTMLButtonElement>(null);
   selectedSessionIdRef.current = selectedSessionId;
+  selectedProjectIdRef.current = selectedProjectId;
 
   const openOptions = useCallback((category?: OptionsCategory) => {
     setOptionsOpen(true);
@@ -256,6 +258,7 @@ export function App() {
         }
         if (res.ok) {
           setGraph(res.data);
+          setProjectError(null);
           if (
             res.data === null &&
             pinnedHistorySessionIdRef.current === sessionId
@@ -305,6 +308,9 @@ export function App() {
         return;
       }
 
+      if (sessionsRes.ok && eventsRes.ok) {
+        setProjectError(null);
+      }
       if (sessionsRes.ok) {
         const nextSessions = sessionsRes.data;
         setSessions(nextSessions);
@@ -445,6 +451,20 @@ export function App() {
     void loadSessionGraph(selectedProjectId, selectedSessionId);
   }, [selectedProjectId, selectedSessionId, loadSessionGraph]);
 
+  const handleSelectProject = useCallback((projectId: string | null) => {
+    if (projectId === selectedProjectIdRef.current) {
+      return;
+    }
+    manualEmptySessionRef.current = false;
+    pinnedHistorySessionIdRef.current = null;
+    setSelectedSessionId(null);
+    setFocusedDiffPath(null);
+    setGraph(null);
+    setGraphLoading(false);
+    graphRequestIdRef.current += 1;
+    setSelectedProjectId(projectId);
+  }, []);
+
   const handleSelectSession = useCallback((sessionId: string | null) => {
     manualEmptySessionRef.current = sessionId === null;
     pinnedHistorySessionIdRef.current = null;
@@ -462,6 +482,8 @@ export function App() {
       const result = await bridge.setGraphLayout({ layout });
       if (!result.ok) {
         setProjectError(result.error.message);
+      } else {
+        setProjectError(null);
       }
     } catch {
       setProjectError('Não foi possível persistir o layout do fluxograma.');
@@ -565,14 +587,14 @@ export function App() {
             ? prev
             : [project, ...prev],
         );
-        setSelectedProjectId(project.id);
+        handleSelectProject(project.id);
         return true;
       } catch {
         setProjectError('Erro inesperado ao registrar projeto.');
         return false;
       }
     },
-    [],
+    [handleSelectProject],
   );
 
   const handlePickProject = useCallback(async () => {
@@ -626,6 +648,7 @@ export function App() {
   }, [liveSync, openOptions]);
 
   const handleRefresh = useCallback(() => {
+    setProjectError(null);
     liveSync.refreshIntegration();
     if (!selectedProjectId) {
       return;
@@ -661,7 +684,7 @@ export function App() {
           sessions={sessions}
           selectedSessionId={selectedSessionId}
           errorMessage={projectError}
-          onSelectProject={setSelectedProjectId}
+          onSelectProject={handleSelectProject}
           onSelectSession={handleSelectSession}
           onPickProject={() => void handlePickProject()}
           onRegisterProjectPath={registerPath}

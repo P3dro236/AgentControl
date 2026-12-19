@@ -194,6 +194,7 @@ export function MemoryWorkspacePanel({
           contextVersionRef.current === version &&
           statusReqRef.current === reqId
         ) {
+          setStatus(null);
           setErrorMessage('Erro inesperado ao consultar memória operacional.');
         }
       } finally {
@@ -223,7 +224,11 @@ export function MemoryWorkspacePanel({
     if (restored.tabs.length > 0) {
       setView('editor');
     }
+    setStatus(null);
     setConsistency(null);
+    if (effectiveScope === 'global') {
+      setView((current) => (current === 'consistency' ? 'editor' : current));
+    }
     setPendingOps(0);
     setSaving(false);
     setErrorMessage(null);
@@ -249,6 +254,7 @@ export function MemoryWorkspacePanel({
       }
       const existing = tabs.find((t) => t.relativePath === relativePath);
       if (existing) {
+        fileReqRef.current += 1;
         setActivePath(relativePath);
         setView('editor');
         return;
@@ -599,7 +605,10 @@ export function MemoryWorkspacePanel({
                 ...item,
                 savedContent: doc.content,
                 content: doc.content,
-                past: [],
+                past:
+                  item.content !== item.savedContent
+                    ? [...item.past, item.content].slice(-MAX_HISTORY_ENTRIES)
+                    : [],
                 future: [],
                 updatedAt: doc.updatedAt,
               }
@@ -673,6 +682,7 @@ export function MemoryWorkspacePanel({
         return;
       }
       setConsistency(res.data);
+      fileReqRef.current += 1;
       setView('consistency');
     } catch {
       if (
@@ -778,7 +788,10 @@ export function MemoryWorkspacePanel({
                   ? 'rail-action-btn rail-action-btn--primary'
                   : 'rail-action-btn'
               }
-              onClick={() => setView('onboarding')}
+              onClick={() => {
+                fileReqRef.current += 1;
+                setView('onboarding');
+              }}
             >
               Onboarding
             </button>
@@ -1226,6 +1239,7 @@ export function MemoryWorkspacePanel({
                     ) : undefined
                   }
                   onSelectTab={(path) => {
+                    fileReqRef.current += 1;
                     setActivePath(path);
                     setAiEditOpen(false);
                   }}

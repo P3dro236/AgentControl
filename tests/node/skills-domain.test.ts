@@ -131,4 +131,38 @@ describe('skills domain (Fase 5)', () => {
     const raw = `${esc}[32mOK${esc}[0m\r\n${esc}]0;title${bel}linha 2\tok`;
     expect(stripAnsiSequences(raw)).toBe('OK\nlinha 2\tok');
   });
+
+  it('M-08: faz round-trip de escapes YAML, exige --- de fechamento, suporta bloco >/| e ignora chaves aninhadas/fences', () => {
+    const md = buildInitialSkillMarkdown({
+      name: 'Skill "Quoted" \\ Path',
+      categoryLabel: 'Workflow',
+      description: 'Desc com "aspas" e \\ barra',
+    });
+    const parsed = extractSkillMetadataFromMarkdown(md, 'fallback');
+    expect(parsed.displayName).toBe('Skill "Quoted" \\ Path');
+    expect(parsed.description).toBe('Desc com "aspas" e \\ barra');
+
+    const blockYaml = [
+      '---',
+      'name: Block Skill',
+      'meta:',
+      '  name: NestedShouldBeIgnored',
+      'description: >',
+      '  Primeira linha',
+      '  segunda linha',
+      '---',
+      '',
+      '~~~md',
+      '# Fake Heading Inside Fence',
+      '~~~',
+    ].join('\n');
+    const blockParsed = extractSkillMetadataFromMarkdown(blockYaml, 'fb');
+    expect(blockParsed.displayName).toBe('Block Skill');
+    expect(blockParsed.description).toBe('Primeira linha segunda linha');
+
+    const unclosed = '---\nname: Ignored\nSem fechamento\n\n# Real Heading';
+    expect(extractSkillMetadataFromMarkdown(unclosed, 'fb').displayName).toBe(
+      'Real Heading',
+    );
+  });
 });

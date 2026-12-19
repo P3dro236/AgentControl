@@ -245,6 +245,7 @@ export function SkillsWorkspacePanel({
       return;
     }
     if (tabs.some((t) => t.relativePath === relativePath)) {
+      fileReqRef.current += 1;
       setActivePath(relativePath);
       setActiveAction(null);
       return;
@@ -524,6 +525,14 @@ export function SkillsWorkspacePanel({
     if (!bridge || !activeSkill || !project) {
       return;
     }
+    const activeTabIsDirty =
+      activeTab !== null && activeTab.content !== activeTab.savedContent;
+    if (transferMode === 'move' && activeTabIsDirty) {
+      setErrorMessage(
+        'Salve ou descarte as alterações não salvas antes de mover a skill.',
+      );
+      return;
+    }
     const targetScope: SkillScope =
       effectiveScope === 'project' ? 'global' : 'project';
     const version = contextVersionRef.current;
@@ -555,7 +564,9 @@ export function SkillsWorkspacePanel({
       setFeedback(
         transferMode === 'move'
           ? `Skill movida para ${targetLabel}.`
-          : `Skill copiada para ${targetLabel}.`,
+          : activeTabIsDirty
+            ? `Cópia criada em ${targetLabel} (versão salva em disco).`
+            : `Skill copiada para ${targetLabel}.`,
       );
       void loadLibrary(effectiveScope, project);
     } catch {
@@ -760,7 +771,10 @@ export function SkillsWorkspacePanel({
                 ...item,
                 savedContent: doc.content,
                 content: doc.content,
-                past: [],
+                past:
+                  item.content !== item.savedContent
+                    ? [...item.past, item.content].slice(-MAX_HISTORY_ENTRIES)
+                    : [],
                 future: [],
                 updatedAt: doc.updatedAt,
               }
@@ -1063,6 +1077,7 @@ export function SkillsWorkspacePanel({
       <div className="memory-main">
         {aiCreateOpen && (
           <AiCreateSkillPanel
+            key={project?.id ?? 'no-project'}
             defaultScope={effectiveScope}
             project={project}
             onCreated={handleAiSkillCreated}
@@ -1273,6 +1288,7 @@ export function SkillsWorkspacePanel({
               ) : undefined
             }
             onSelectTab={(path) => {
+              fileReqRef.current += 1;
               setActivePath(path);
               setActiveAction(null);
               setAiEditOpen(false);
@@ -1288,14 +1304,14 @@ export function SkillsWorkspacePanel({
           />
         </div>
 
-        {terminalOpen && (
+        <div className="skills-terminal-slot" hidden={!terminalOpen}>
           <SkillsTerminalPanel
             scope={effectiveScope}
             project={project}
             onClose={() => setTerminalOpen(false)}
             onCommandFinished={() => void loadLibrary(effectiveScope, project)}
           />
-        )}
+        </div>
       </div>
     </div>
   );

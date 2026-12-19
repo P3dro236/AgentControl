@@ -366,4 +366,29 @@ describe('ai domain', () => {
       updatedMarkdown: '# Estado\n\nFase 6.\n',
     });
   });
+
+  it('M-11: extrai bloco JSON cercado mesmo com prosa contendo {chaves} ao redor', () => {
+    const wrapped = [
+      'Segue o resultado para o campo {updatedMarkdown}:',
+      '```json',
+      '{"summary":"OK","updatedMarkdown":"# Novo"}',
+      '```',
+      'Qualquer dúvida sobre {summary}, avise.',
+    ].join('\n');
+    const parsed = parseMarkdownEditOutput(wrapped);
+    expect(parsed).toEqual({
+      summary: 'OK',
+      updatedMarkdown: '# Novo\n',
+    });
+
+    // JSON puro valido contendo snippet cercado dentro de string deve vencer o regex de fence.
+    const nestedFence = JSON.stringify({
+      summary: 'Com exemplo',
+      updatedMarkdown: 'Exemplo:\n```json\n{}\n```\n',
+    });
+    expect(parseMarkdownEditOutput(nestedFence)).toEqual({
+      summary: 'Com exemplo',
+      updatedMarkdown: 'Exemplo:\n```json\n{}\n```\n',
+    });
+  });
 });

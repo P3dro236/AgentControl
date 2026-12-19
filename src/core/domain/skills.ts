@@ -141,14 +141,19 @@ export interface ExtractedSkillMetadata {
 
 function unquoteYaml(value: string): string {
   const trimmed = value.trim();
-  if (
-    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
-    (trimmed.startsWith("'") && trimmed.endsWith("'"))
-  ) {
-    return trimmed.slice(1, -1).trim();
+  if (trimmed.length >= 2 && trimmed.startsWith('"') && trimmed.endsWith('"')) {
+    return trimmed
+      .slice(1, -1)
+      .replace(/\\(["\\])/g, '$1')
+      .trim();
+  }
+  if (trimmed.length >= 2 && trimmed.startsWith("'") && trimmed.endsWith("'")) {
+    return trimmed.slice(1, -1).replace(/''/g, "'").trim();
   }
   return trimmed;
 }
+
+const FENCE_OPEN_REGEX = /^(`{3,}|~{3,})/;
 
 export function extractSkillMetadataFromMarkdown(
   markdown: string,
@@ -161,44 +166,118 @@ export function extractSkillMetadataFromMarkdown(
   let bodyStart = 0;
 
   if (lines[0]?.trim() === '---') {
+    let closingIdx = -1;
     for (let i = 1; i < lines.length; i += 1) {
-      if (lines[i]?.trim() === '---') {
-        bodyStart = i + 1;
+      const trimmed = lines[i]?.trim() ?? '';
+      if (trimmed === '---' || trimmed === '...') {
+        closingIdx = i;
         break;
       }
-      const line = lines[i] ?? '';
-      const colonIdx = line.indexOf(':');
-      if (colonIdx <= 0) {
-        continue;
-      }
-      const key = line.slice(0, colonIdx).trim().toLowerCase();
-      const val = unquoteYaml(line.slice(colonIdx + 1));
-      if (key === 'name' && val.length > 0) {
-        name = val;
-      } else if (key === 'description' && val.length > 0) {
-        description = val;
-      } else if (key === 'category' && val.length > 0) {
-        frontmatterCategory = val;
+    }
+    if (closingIdx > 0) {
+      bodyStart = closingIdx + 1;
+      for (let i = 1; i < closingIdx; i += 1) {
+        const line = lines[i] ?? '';
+        // Aceita apenas chaves de nível 0 (ignora propriedades aninhadas).
+        if (/^\s/.test(line)) {
+          continue;
+        }
+        const colonIdx = line.indexOf(':');
+        if (colonIdx <= 0) {
+          continue;
+        }
+        const key = line.slice(0, colonIdx).trim().toLowerCase();
+        const rawVal = line.slice(colonIdx + 1).trim();
+        let val = '';
+        if (/^[|>][+-]?$/.test(rawVal)) {
+          const isFolded = rawVal.startsWith('>');
+          const blockLines: string[] = [];
+          while (i + 1 < closingIdx) {
+            const nextLine = lines[i + 1] ?? '';
+            if (/^\s+/.test(nextLine)) {
+              i += 1;
+              blockLines.push(nextLine.trim());
+              continue;
+            }
+            if (nextLine.trim().length === 0) {
+              // Inclui linha vazia apenas se houver continuação indentada antes do fechamento.
+              let lookahead = i + 2;
+              while (
+                lookahead < closingIdx &&
+                (lines[lookahead] ?? '').trim().length === 0
+              ) {
+                lookahead += 1;
+              }
+              if (
+                lookahead < closingIdx &&
+                /^\s+/.test(lines[lookahead] ?? '')
+              ) {
+                i += 1;
+                blockLines.push('');
+                continue;
+              }
+            }
+            break;
+          }
+          val = (
+            isFolded ? blockLines.join(' ') : blockLines.join('\n')
+          ).trim();
+        } else {
+          val = unquoteYaml(rawVal);
+        }
+        if (key === 'name' && val.length > 0) {
+          name = val;
+        } else if (key === 'description' && val.length > 0) {
+          description = val;
+        } else if (key === 'category' && val.length > 0) {
+          frontmatterCategory = val;
+        }
       }
     }
   }
 
+  let activeFenceChar: string | null = null;
+  let activeFenceLen = 0;
   for (let i = bodyStart; i < lines.length; i += 1) {
     const trimmed = (lines[i] ?? '').trim();
-    if (trimmed.length === 0) {
+    const fenceMatch = FENCE_OPEN_REGEX.exec(trimmed);
+    if (fenceMatch?.[1]) {
+      const marker = fenceMatch[1];
+      const markerChar = marker[0] ?? '`';
+      const rest = trimmed.slice(marker.length);
+      if (activeFenceChar === null) {
+        if (markerChar === '`' && rest.includes('`')) {
+          // CommonMark: info string de fence com crase não pode conter crase.
+        } else {
+          activeFenceChar = markerChar;
+          activeFenceLen = marker.length;
+          continue;
+        }
+      } else if (
+        markerChar === activeFenceChar &&
+        marker.length >= activeFenceLen &&
+        rest.trim().length === 0
+      ) {
+        activeFenceChar = null;
+        activeFenceLen = 0;
+        continue;
+      }
+    }
+    if (activeFenceChar !== null || trimmed.length === 0) {
+      continue;
+    }
+    if (/^[-*_]{3,}$/.test(trimmed)) {
       continue;
     }
     if (!name && trimmed.startsWith('# ')) {
       name = trimmed.slice(2).trim();
       continue;
     }
-    if (
-      !description &&
-      !trimmed.startsWith('#') &&
-      !trimmed.startsWith('```')
-    ) {
+    if (!description && !trimmed.startsWith('#')) {
       description = trimmed.slice(0, 180);
-      break;
+      if (name) {
+        break;
+      }
     }
   }
 

@@ -197,8 +197,10 @@ export function ProjectFilesPanel({
   useEffect(() => {
     setTree(null);
     setTreeError(null);
+    setTreeLoading(false);
     setDiff(null);
     setDiffError(null);
+    setDiffLoading(false);
     setSelectedPath(null);
     diffReqRef.current += 1;
     if (!projectId) {
@@ -207,6 +209,9 @@ export function ProjectFilesPanel({
     void loadTree(projectId);
     return () => {
       treeReqRef.current += 1;
+      diffReqRef.current += 1;
+      setTreeLoading(false);
+      setDiffLoading(false);
     };
   }, [projectId, loadTree]);
 
@@ -218,6 +223,7 @@ export function ProjectFilesPanel({
     void loadDiff(projectId, initialSelectedPath);
     return () => {
       diffReqRef.current += 1;
+      setDiffLoading(false);
     };
   }, [projectId, initialSelectedPath, loadDiff]);
 

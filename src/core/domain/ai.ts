@@ -671,14 +671,6 @@ function extractJsonObject(rawText: string): Record<string, unknown> {
     );
   }
 
-  let candidate = trimmed;
-  const fenceMatch = /^```(?:json)?\s*\r?\n?([\s\S]*?)\r?\n?```$/i.exec(
-    trimmed,
-  );
-  if (fenceMatch?.[1]) {
-    candidate = fenceMatch[1].trim();
-  }
-
   const tryParse = (text: string): unknown | null => {
     try {
       return JSON.parse(text);
@@ -686,23 +678,40 @@ function extractJsonObject(rawText: string): Record<string, unknown> {
       return null;
     }
   };
+  const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+    value !== null && typeof value === 'object' && !Array.isArray(value);
 
-  let parsed = tryParse(candidate);
-  if (parsed === null) {
-    const firstBrace = candidate.indexOf('{');
-    const lastBrace = candidate.lastIndexOf('}');
+  // Tenta JSON puro primeiro (evita que trechos ```json {}``` dentro de strings capturem objeto falso).
+  let parsed: unknown | null = tryParse(trimmed);
+  if (!isPlainObject(parsed)) {
+    const fencedRegex = /```(?:json)?\s*\r?\n?([\s\S]*?)\r?\n?```/gi;
+    for (const match of trimmed.matchAll(fencedRegex)) {
+      const block = match[1]?.trim();
+      if (!block) {
+        continue;
+      }
+      const blockParsed = tryParse(block);
+      if (isPlainObject(blockParsed)) {
+        parsed = blockParsed;
+        break;
+      }
+    }
+  }
+  if (!isPlainObject(parsed)) {
+    const firstBrace = trimmed.indexOf('{');
+    const lastBrace = trimmed.lastIndexOf('}');
     if (firstBrace !== -1 && lastBrace > firstBrace) {
-      parsed = tryParse(candidate.slice(firstBrace, lastBrace + 1));
+      parsed = tryParse(trimmed.slice(firstBrace, lastBrace + 1));
     }
   }
 
-  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+  if (!isPlainObject(parsed)) {
     throw new AiOutputValidationError(
       'INVALID_AI_JSON',
       'A resposta do provedor não contém um objeto JSON válido.',
     );
   }
-  return parsed as Record<string, unknown>;
+  return parsed;
 }
 
 export function parseAdaptiveQuestionnaireOutput(

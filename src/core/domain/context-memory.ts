@@ -334,7 +334,7 @@ export interface AnalyzeMemoryConsistencyInput {
   readonly checkedAt: string;
 }
 
-const FENCED_CODE_REGEX = /```[\s\S]*?```/g;
+const FENCE_MARKER_REGEX = /^\s*(`{3,}|~{3,})/;
 const MARKDOWN_LINK_REGEX = /!?\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
 const INLINE_CODE_REGEX = /`([^`\n]+)`/g;
 const NPM_RUN_REGEX = /\bnpm\s+run\s+([a-zA-Z0-9:_-]+)/g;
@@ -383,16 +383,61 @@ function dirnamePosix(relPath: string): string {
   return idx === -1 ? '' : relPath.slice(0, idx);
 }
 
-function extractDeclaredMajor(versionRange: string): number | null {
-  const match = /(\d+)/.exec(versionRange);
-  if (!match?.[1]) {
-    return null;
+function extractDeclaredMajors(versionRange: string): Set<number> {
+  const majors = new Set<number>();
+  for (const branch of versionRange.split('||')) {
+    const trimmed = branch.trim();
+    if (!trimmed) {
+      continue;
+    }
+    if (trimmed === '*' || /^x$/i.test(trimmed)) {
+      return new Set();
+    }
+    const match = /(\d+)/.exec(trimmed);
+    if (match?.[1]) {
+      majors.add(Number.parseInt(match[1], 10));
+    }
   }
-  return Number.parseInt(match[1], 10);
+  return majors;
 }
 
 function stripFencedBlocks(content: string): string {
-  return content.replace(FENCED_CODE_REGEX, '');
+  const lines = content.replace(/\r\n/g, '\n').split('\n');
+  const kept: string[] = [];
+  let activeChar: string | null = null;
+  let activeLen = 0;
+
+  for (const line of lines) {
+    const match = FENCE_MARKER_REGEX.exec(line);
+    if (match?.[1]) {
+      const marker = match[1];
+      const ch = marker[0] ?? '`';
+      const rest = line.slice(match[0].length);
+      if (activeChar === null) {
+        // CommonMark: cerca com crase não pode conter crase na info string.
+        if (ch === '`' && rest.includes('`')) {
+          kept.push(line);
+          continue;
+        }
+        activeChar = ch;
+        activeLen = marker.length;
+        continue;
+      }
+      if (
+        ch === activeChar &&
+        marker.length >= activeLen &&
+        rest.trim().length === 0
+      ) {
+        activeChar = null;
+        activeLen = 0;
+        continue;
+      }
+    }
+    if (activeChar === null) {
+      kept.push(line);
+    }
+  }
+  return kept.join('\n');
 }
 
 export function analyzeMemoryConsistency(
@@ -433,10 +478,11 @@ export function analyzeMemoryConsistency(
     : null;
   const declaredDeps = new Map<string, string>();
   if (input.packageJson) {
+    // Precedência: dependencies > devDependencies > peerDependencies.
     for (const bucket of [
-      input.packageJson.dependencies,
-      input.packageJson.devDependencies,
       input.packageJson.peerDependencies,
+      input.packageJson.devDependencies,
+      input.packageJson.dependencies,
     ]) {
       if (!bucket) {
         continue;
@@ -465,8 +511,32 @@ export function analyzeMemoryConsistency(
       ) {
         continue;
       }
-      const withoutAnchor = rawTarget.split('#')[0] ?? '';
+      const withoutAnchor = (rawTarget.split('#')[0] ?? '').replace(/\\/g, '/');
       if (withoutAnchor.length === 0) {
+        continue;
+      }
+      if (withoutAnchor.startsWith('//')) {
+        continue;
+      }
+      if (withoutAnchor.startsWith('/')) {
+        const rootRel = resolvePosixRelative(
+          '',
+          withoutAnchor.replace(/^\/+/, ''),
+        );
+        if (
+          input.memoryIsInsideProject &&
+          rootRel.length > 0 &&
+          !rootRel.startsWith('../') &&
+          !input.projectPathExists(rootRel)
+        ) {
+          pushFinding({
+            category: 'broken_path',
+            severity: 'warning',
+            documentPath: doc.relativePath,
+            reference: rawTarget,
+            message: `Caminho ausente no projeto: ${rootRel}.`,
+          });
+        }
         continue;
       }
       const resolved = resolvePosixRelative(docDir, withoutAnchor);
@@ -547,8 +617,8 @@ export function analyzeMemoryConsistency(
               message: `"${pkgName}" ausente em package.json.`,
             });
           } else {
-            const declaredMajor = extractDeclaredMajor(declaredRange);
-            if (declaredMajor !== null && declaredMajor !== citedMajor) {
+            const declaredMajors = extractDeclaredMajors(declaredRange);
+            if (declaredMajors.size > 0 && !declaredMajors.has(citedMajor)) {
               pushFinding({
                 category: 'dependency_mismatch',
                 severity: 'warning',

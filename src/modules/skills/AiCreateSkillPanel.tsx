@@ -65,11 +65,32 @@ export function AiCreateSkillPanel({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const activeRequestIdRef = useRef<string | null>(null);
+  const projectIdRef = useRef<string | null>(project?.id ?? null);
   const createdTargetRef = useRef<{
     readonly key: string;
     readonly relativePath: string;
   } | null>(null);
   const mountedRef = useRef(true);
+
+  // Cancela requisições em voo e limpa destino criado quando o projeto muda (mesmo em escopo Global).
+  useEffect(() => {
+    const nextProjectId = project?.id ?? null;
+    if (projectIdRef.current !== nextProjectId) {
+      projectIdRef.current = nextProjectId;
+      const reqId = activeRequestIdRef.current;
+      activeRequestIdRef.current = null;
+      if (reqId && window.agentControl) {
+        void window.agentControl.cancelAiRequest({ requestId: reqId });
+      }
+      createdTargetRef.current = null;
+      setSending(false);
+      setSaving(false);
+      setErrorMessage(null);
+      if (!nextProjectId) {
+        setScope('global');
+      }
+    }
+  }, [project?.id]);
 
   const refreshConfig = useCallback(async () => {
     const bridge = window.agentControl;
@@ -301,7 +322,8 @@ export function AiCreateSkillPanel({
 
     setSaving(true);
     setErrorMessage(null);
-    const targetKey = `${effectiveScope}:${project?.id ?? ''}:${chosenCategory}:${cleanSlug}`;
+    const submitProjectId = project?.id ?? null;
+    const targetKey = `${effectiveScope}:${submitProjectId ?? ''}:${chosenCategory}:${cleanSlug}`;
     try {
       let relativePath =
         createdTargetRef.current?.key === targetKey
@@ -319,13 +341,13 @@ export function AiCreateSkillPanel({
               }
             : {
                 scope: 'project',
-                projectId: project?.id,
+                projectId: submitProjectId ?? undefined,
                 name: cleanSlug,
                 category: chosenCategory,
                 description: draft.summary,
               },
         );
-        if (!mountedRef.current) {
+        if (!mountedRef.current || projectIdRef.current !== submitProjectId) {
           return;
         }
         if (!createRes.ok) {
@@ -345,12 +367,12 @@ export function AiCreateSkillPanel({
             }
           : {
               scope: 'project',
-              projectId: project?.id,
+              projectId: submitProjectId ?? undefined,
               relativePath,
               content: markdownInput,
             },
       );
-      if (!mountedRef.current) {
+      if (!mountedRef.current || projectIdRef.current !== submitProjectId) {
         return;
       }
       if (!writeRes.ok) {
@@ -360,11 +382,11 @@ export function AiCreateSkillPanel({
 
       onCreated(writeRes.data, effectiveScope);
     } catch {
-      if (mountedRef.current) {
+      if (mountedRef.current && projectIdRef.current === submitProjectId) {
         setErrorMessage('Erro inesperado ao gravar a skill gerada.');
       }
     } finally {
-      if (mountedRef.current) {
+      if (mountedRef.current && projectIdRef.current === submitProjectId) {
         setSaving(false);
       }
     }

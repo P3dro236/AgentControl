@@ -860,4 +860,74 @@ describe('Fase C — Memória, Skills & Integração', () => {
       screen.queryByText(/A credencial selecionada foi removida/i),
     ).toBeNull();
   });
+
+  it('A-22 e M-20: bloqueia Mover em aba dirty e exige confirmacao antes de Recarregar do disco', async () => {
+    const bridge = createBridge({
+      transferSkill: vi.fn().mockResolvedValue({ ok: true, data: {} }),
+      readSkill: vi.fn().mockResolvedValue({
+        ok: true,
+        data: {
+          scope: 'project',
+          relativePath: 'workflow/deploy/SKILL.md',
+          absolutePath:
+            '/repos/agent-control/.agents/skills/workflow/deploy/SKILL.md',
+          slug: 'deploy',
+          displayName: 'Deploy Projeto',
+          description: 'Guia',
+          categoryFolder: 'workflow',
+          categoryLabel: 'Workflow',
+          content: '# Original\n',
+          sizeBytes: 12,
+          updatedAt: '2026-12-19T00:00:00.000Z',
+        },
+      }),
+    });
+    Object.defineProperty(window, 'agentControl', {
+      value: bridge,
+      configurable: true,
+    });
+
+    render(<SkillsWorkspacePanel project={PROJECT} />);
+    const skillBtn = await screen.findByText('Deploy Projeto');
+    fireEvent.click(skillBtn);
+    await screen.findByText('Original');
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Mais opções do editor' }),
+    );
+    fireEvent.click(
+      screen.getByRole('menuitem', { name: 'Alternar para modo Raw' }),
+    );
+    const textarea = (await screen.findByLabelText(
+      /Editor Markdown Raw/,
+    )) as HTMLTextAreaElement;
+    fireEvent.change(textarea, { target: { value: '# Editado\n' } });
+
+    // M-20: Recarregar do disco em aba dirty exige confirmacao inline e preserva Undo.
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Mais opções do editor' }),
+    );
+    fireEvent.click(
+      screen.getByRole('menuitem', { name: 'Recarregar do disco' }),
+    );
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+    expect(textarea.value).toBe('# Editado\n');
+
+    // A-22: Mover skill dirty e bloqueado sem perder alteracoes.
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Copiar/Mover escopo' }),
+    );
+    fireEvent.change(screen.getByLabelText('Operação de transferência'), {
+      target: { value: 'move' },
+    });
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Confirmar movimentação' }),
+    );
+    expect(
+      await screen.findByText(
+        /Salve ou descarte as alterações não salvas antes de mover a skill/i,
+      ),
+    ).toBeTruthy();
+    expect(bridge.transferSkill).not.toHaveBeenCalled();
+  });
 });

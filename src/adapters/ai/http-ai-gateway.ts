@@ -386,12 +386,23 @@ function buildProviderModelsHeaders(
   };
 }
 
-function extractRemoteModelIds(
+const MAX_MODEL_PAGES = 10;
+
+function extractRemoteModelsPage(
   providerId: AiProviderId,
   payload: unknown,
-): readonly string[] {
-  if (!payload || typeof payload !== 'object') {
-    return [];
+): {
+  readonly models: readonly {
+    readonly id: string;
+    readonly capabilities?: RemoteModelCapabilities;
+  }[];
+  readonly nextCursor?: string;
+} {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    throw new HttpAiGatewayError(
+      'AI_INVALID_RESPONSE',
+      'O provedor retornou uma resposta inválida ao listar modelos.',
+    );
   }
   const record = payload as Record<string, unknown>;
   const candidates: {
@@ -399,7 +410,13 @@ function extractRemoteModelIds(
     readonly capabilities?: RemoteModelCapabilities;
   }[] = [];
 
-  if (providerId === 'google-gemini' && Array.isArray(record.models)) {
+  if (providerId === 'google-gemini') {
+    if (!Array.isArray(record.models)) {
+      throw new HttpAiGatewayError(
+        'AI_INVALID_RESPONSE',
+        'A resposta do Gemini não contém a lista "models".',
+      );
+    }
     for (const item of record.models) {
       if (item && typeof item === 'object') {
         const entry = item as Record<string, unknown>;
@@ -431,17 +448,49 @@ function extractRemoteModelIds(
         }
       }
     }
-  } else if (Array.isArray(record.data)) {
-    for (const item of record.data) {
-      if (item && typeof item === 'object') {
-        const id = (item as Record<string, unknown>).id;
-        if (typeof id === 'string') {
-          candidates.push({ id });
-        }
+    const nextToken =
+      typeof record.nextPageToken === 'string' &&
+      record.nextPageToken.trim().length > 0
+        ? record.nextPageToken.trim()
+        : undefined;
+    return {
+      models: candidates,
+      ...(nextToken ? { nextCursor: nextToken } : {}),
+    };
+  }
+
+  if (!Array.isArray(record.data)) {
+    throw new HttpAiGatewayError(
+      'AI_INVALID_RESPONSE',
+      'A resposta do provedor não contém a lista "data".',
+    );
+  }
+  for (const item of record.data) {
+    if (item && typeof item === 'object') {
+      const id = (item as Record<string, unknown>).id;
+      if (typeof id === 'string') {
+        candidates.push({ id });
       }
     }
   }
+  if (
+    providerId === 'anthropic' &&
+    record.has_more === true &&
+    typeof record.last_id === 'string' &&
+    record.last_id.trim().length > 0
+  ) {
+    return { models: candidates, nextCursor: record.last_id.trim() };
+  }
+  return { models: candidates };
+}
 
+function finalizeRemoteModelIds(
+  providerId: AiProviderId,
+  candidates: readonly {
+    readonly id: string;
+    readonly capabilities?: RemoteModelCapabilities;
+  }[],
+): readonly string[] {
   const unique = new Set<string>();
   for (const candidate of candidates) {
     const validation = normalizeOrRejectModelId(
@@ -836,23 +885,49 @@ export class HttpAiGateway implements AiGatewayPort {
     }
     const apiKey = this.#resolveApiKey(input.credentialKey);
     const spec = getAiProviderSpec(input.providerId);
-    const url = `https://${spec.host}${spec.modelsPath}`;
+    const baseUrl = `https://${spec.host}${spec.modelsPath}`;
+    const headers = buildProviderModelsHeaders(input.providerId, apiKey);
+    const collectedCandidates: {
+      readonly id: string;
+      readonly capabilities?: RemoteModelCapabilities;
+    }[] = [];
+    const seenCursors = new Set<string>();
+    let cursor: string | undefined;
 
-    const json = await this.#executeJsonRequest({
-      requestId: input.requestId,
-      url,
-      method: 'GET',
-      headers: buildProviderModelsHeaders(input.providerId, apiKey),
-      apiKey,
-    });
-    if (this.#disposed) {
-      throw new HttpAiGatewayError(
-        'AI_CANCELED',
-        'Requisição de IA cancelada pelo encerramento do aplicativo.',
-      );
+    for (let page = 0; page < MAX_MODEL_PAGES; page += 1) {
+      const url = cursor
+        ? input.providerId === 'google-gemini'
+          ? `${baseUrl}?pageToken=${encodeURIComponent(cursor)}`
+          : `${baseUrl}?after_id=${encodeURIComponent(cursor)}`
+        : baseUrl;
+
+      const json = await this.#executeJsonRequest({
+        requestId: input.requestId,
+        url,
+        method: 'GET',
+        headers,
+        apiKey,
+      });
+      if (this.#disposed) {
+        throw new HttpAiGatewayError(
+          'AI_CANCELED',
+          'Requisição de IA cancelada pelo encerramento do aplicativo.',
+        );
+      }
+
+      const parsedPage = extractRemoteModelsPage(input.providerId, json);
+      collectedCandidates.push(...parsedPage.models);
+      if (!parsedPage.nextCursor || seenCursors.has(parsedPage.nextCursor)) {
+        break;
+      }
+      seenCursors.add(parsedPage.nextCursor);
+      cursor = parsedPage.nextCursor;
     }
 
-    const models = extractRemoteModelIds(input.providerId, json);
+    const models = finalizeRemoteModelIds(
+      input.providerId,
+      collectedCandidates,
+    );
     const fetchedAt = this.#now().toISOString();
     const cacheEntry: AiDiscoveredModelsCache = {
       providerId: input.providerId,

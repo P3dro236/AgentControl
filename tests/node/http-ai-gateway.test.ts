@@ -586,4 +586,84 @@ describe('HttpAiGateway', () => {
     await expect(pending).rejects.toMatchObject({ code: 'AI_CANCELED' });
     expect(setSpy).not.toHaveBeenCalled();
   });
+
+  it('M-29: pagina nextPageToken no Gemini e rejeita payload invalido sem sobrescrever cache', async () => {
+    const prefs = createMemoryPrefs();
+    const fetchFn = vi
+      .fn()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          models: [{ name: 'models/gemini-4-hydrogen' }],
+          nextPageToken: 'tok-2',
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          models: [{ name: 'models/gemini-4-neon' }],
+        }),
+      )
+      .mockResolvedValueOnce(jsonResponse({ unexpected: true }));
+
+    const gateway = new HttpAiGateway({
+      preferences: prefs,
+      credentialStore: createMemoryCredentials({ 'gemini-key': 'sk-gem' }),
+      fetchFn,
+    });
+    gateway.setConfig({
+      providerId: 'google-gemini',
+      model: 'gemini-4-hydrogen',
+      credentialKey: 'gemini-key',
+    });
+
+    const listed = await gateway.listRemoteModels({
+      requestId: 'req-page-1',
+      providerId: 'google-gemini',
+      credentialKey: 'gemini-key',
+    });
+    expect(listed.models).toEqual(['gemini-4-hydrogen', 'gemini-4-neon']);
+    expect(String(fetchFn.mock.calls[1]?.[0])).toContain('pageToken=tok-2');
+
+    await expect(
+      gateway.listRemoteModels({
+        requestId: 'req-bad-shape',
+        providerId: 'google-gemini',
+        credentialKey: 'gemini-key',
+      }),
+    ).rejects.toMatchObject({ code: 'AI_INVALID_RESPONSE' });
+
+    expect(
+      gateway.getConfigSnapshot().discoveredModels['google-gemini']?.models,
+    ).toEqual(['gemini-4-hydrogen', 'gemini-4-neon']);
+
+    // Paginacao Anthropic via has_more + last_id -> after_id.
+    const anthFetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          data: [{ id: 'claude-sonnet-4-5' }],
+          has_more: true,
+          last_id: 'claude-sonnet-4-5',
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          data: [{ id: 'claude-opus-4-5' }],
+          has_more: false,
+        }),
+      );
+    const anthGateway = new HttpAiGateway({
+      preferences: createMemoryPrefs(),
+      credentialStore: createMemoryCredentials({ 'anth-key': 'sk-ant' }),
+      fetchFn: anthFetch,
+    });
+    const anthListed = await anthGateway.listRemoteModels({
+      requestId: 'req-anth-page',
+      providerId: 'anthropic',
+      credentialKey: 'anth-key',
+    });
+    expect(anthListed.models).toEqual(['claude-opus-4-5', 'claude-sonnet-4-5']);
+    expect(String(anthFetch.mock.calls[1]?.[0])).toContain(
+      'after_id=claude-sonnet-4-5',
+    );
+  });
 });

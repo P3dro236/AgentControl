@@ -5,7 +5,10 @@ import {
   useRef,
   useState,
 } from 'react';
-import type { EventCategoryFilter } from '../../core/domain/history-analytics';
+import {
+  type EventCategoryFilter,
+  UNASSIGNED_SESSION_FILTER,
+} from '../../core/domain/history-analytics';
 import {
   SESSION_STATUSES,
   type SessionStatus,
@@ -107,6 +110,29 @@ export function HistoryWorkspacePanel({
   const overviewReqRef = useRef(0);
   const compareReqRef = useRef(0);
   const eventsReqRef = useRef(0);
+  const baseSessionIdRef = useRef(baseSessionId);
+  baseSessionIdRef.current = baseSessionId;
+  const candidateSessionIdRef = useRef(candidateSessionId);
+  candidateSessionIdRef.current = candidateSessionId;
+  const clearedFilterPendingRef = useRef(false);
+  const prevOverviewSessionIdsRef = useRef<Set<string>>(new Set());
+  const appliedDatesRef = useRef<{
+    readonly fromDate?: string;
+    readonly toDate?: string;
+  }>({});
+  appliedDatesRef.current = {
+    fromDate: overview?.filter.fromDate,
+    toDate: overview?.filter.toDate,
+  };
+  const submittedEventFilterRef = useRef<{
+    readonly query: string;
+    readonly sessionId: string;
+    readonly category: EventCategoryFilter;
+    readonly fidelity: '' | EventFidelity;
+    readonly onlyFailures: boolean;
+    readonly fromDate?: string;
+    readonly toDate?: string;
+  } | null>(null);
   const tabRefs = useRef<
     Partial<Record<HistorySubView, HTMLButtonElement | null>>
   >({});
@@ -168,6 +194,9 @@ export function HistoryWorkspacePanel({
     ],
   );
 
+  const appliedFromDate = overview?.filter.fromDate;
+  const appliedToDate = overview?.filter.toDate;
+
   const loadOverviewAndStorage = useCallback(
     async (
       targetProjectId: string,
@@ -197,29 +226,57 @@ export function HistoryWorkspacePanel({
           return;
         }
         if (ovRes.ok) {
+          clearedFilterPendingRef.current = false;
           setOverview(ovRes.data);
-          setBaseSessionId((prev) => {
-            if (
-              prev &&
-              ovRes.data.sessions.some((s) => s.session.id === prev)
-            ) {
-              return prev;
-            }
-            return (
-              ovRes.data.sessions[1]?.session.id ??
-              ovRes.data.sessions[0]?.session.id ??
-              ''
-            );
-          });
-          setCandidateSessionId((prev) => {
-            if (
-              prev &&
-              ovRes.data.sessions.some((s) => s.session.id === prev)
-            ) {
-              return prev;
-            }
-            return ovRes.data.sessions[0]?.session.id ?? '';
-          });
+          const sessionIds = new Set(
+            ovRes.data.sessions.map((s) => s.session.id),
+          );
+          const prevIds = prevOverviewSessionIdsRef.current;
+          const sessionsChanged =
+            sessionIds.size !== prevIds.size ||
+            [...sessionIds].some((id) => !prevIds.has(id));
+          prevOverviewSessionIdsRef.current = sessionIds;
+
+          setEvSessionId((prev) =>
+            prev && prev !== UNASSIGNED_SESSION_FILTER && !sessionIds.has(prev)
+              ? ''
+              : prev,
+          );
+          const submittedSid = submittedEventFilterRef.current?.sessionId;
+          const submittedMissing = Boolean(
+            submittedSid &&
+              submittedSid !== UNASSIGNED_SESSION_FILTER &&
+              !sessionIds.has(submittedSid),
+          );
+          if (submittedMissing) {
+            submittedEventFilterRef.current = null;
+          }
+          const datesChanged =
+            ovRes.data.filter.fromDate !== appliedDatesRef.current.fromDate ||
+            ovRes.data.filter.toDate !== appliedDatesRef.current.toDate;
+          if (datesChanged || sessionsChanged || submittedMissing) {
+            setEventsResult(null);
+            setEvOffset(0);
+          }
+
+          // Lê refs sincronizadas após `await` para nunca sobrescrever escolha manual em voo.
+          const currentCand = candidateSessionIdRef.current;
+          const currentBase = baseSessionIdRef.current;
+          const nextFirst = ovRes.data.sessions[0]?.session.id ?? '';
+          const nextSecond = ovRes.data.sessions[1]?.session.id ?? '';
+          const nextCandidate = sessionIds.has(currentCand)
+            ? currentCand
+            : nextFirst;
+          const nextBase =
+            sessionIds.has(currentBase) && currentBase !== nextCandidate
+              ? currentBase
+              : (ovRes.data.sessions.find((s) => s.session.id !== nextCandidate)
+                  ?.session.id ?? nextSecond);
+          const resolvedBase = nextBase === nextCandidate ? '' : nextBase;
+          candidateSessionIdRef.current = nextCandidate;
+          baseSessionIdRef.current = resolvedBase;
+          setCandidateSessionId(nextCandidate);
+          setBaseSessionId(resolvedBase);
         } else {
           setErrorMessage(ovRes.error.message);
         }
@@ -282,6 +339,9 @@ export function HistoryWorkspacePanel({
     setEvOnlyFailures(false);
     setEvQuery('');
     setEvOffset(0);
+    submittedEventFilterRef.current = null;
+    clearedFilterPendingRef.current = false;
+    prevOverviewSessionIdsRef.current = new Set();
 
     if (project) {
       void loadOverviewAndStorage(project.id, { projectId: project.id });
@@ -344,14 +404,17 @@ export function HistoryWorkspacePanel({
       project &&
       subView === 'compare' &&
       baseSessionId &&
-      candidateSessionId
+      candidateSessionId &&
+      baseSessionId !== candidateSessionId
     ) {
       void loadComparison(project.id, baseSessionId, candidateSessionId);
+    } else {
+      compareReqRef.current += 1;
+      setComparison(null);
+      setLoadingCompare(false);
     }
   }, [project, subView, baseSessionId, candidateSessionId, loadComparison]);
 
-  const appliedFromDate = overview?.filter.fromDate;
-  const appliedToDate = overview?.filter.toDate;
   const hasAppliedOverviewFilter = Boolean(
     overview &&
       (overview.filter.query ||
@@ -364,10 +427,32 @@ export function HistoryWorkspacePanel({
   );
 
   const loadEvents = useCallback(
-    async (projectId: string, offset: number) => {
+    async (
+      projectId: string,
+      offset: number,
+      options?: {
+        readonly useSubmitted?: boolean;
+        readonly forceClearDates?: boolean;
+      },
+    ) => {
       const bridge = window.agentControl;
       if (!bridge) {
         return;
+      }
+      const filterSnapshot =
+        options?.useSubmitted && submittedEventFilterRef.current
+          ? submittedEventFilterRef.current
+          : {
+              query: evQuery.trim(),
+              sessionId: evSessionId,
+              category: evCategory,
+              fidelity: evFidelity,
+              onlyFailures: evOnlyFailures,
+              fromDate: options?.forceClearDates ? undefined : appliedFromDate,
+              toDate: options?.forceClearDates ? undefined : appliedToDate,
+            };
+      if (!options?.useSubmitted) {
+        submittedEventFilterRef.current = filterSnapshot;
       }
       const version = projectVersionRef.current;
       const reqId = eventsReqRef.current + 1;
@@ -377,13 +462,19 @@ export function HistoryWorkspacePanel({
       try {
         const res = await bridge.searchHistoryEvents({
           projectId,
-          ...(evSessionId ? { sessionId: evSessionId } : {}),
-          category: evCategory,
-          ...(evFidelity ? { fidelity: evFidelity } : {}),
-          ...(evOnlyFailures ? { onlyFailures: true } : {}),
-          ...(evQuery.trim() ? { query: evQuery.trim() } : {}),
-          ...(appliedFromDate ? { fromDate: appliedFromDate } : {}),
-          ...(appliedToDate ? { toDate: appliedToDate } : {}),
+          ...(filterSnapshot.sessionId
+            ? { sessionId: filterSnapshot.sessionId }
+            : {}),
+          category: filterSnapshot.category,
+          ...(filterSnapshot.fidelity
+            ? { fidelity: filterSnapshot.fidelity }
+            : {}),
+          ...(filterSnapshot.onlyFailures ? { onlyFailures: true } : {}),
+          ...(filterSnapshot.query ? { query: filterSnapshot.query } : {}),
+          ...(filterSnapshot.fromDate
+            ? { fromDate: filterSnapshot.fromDate }
+            : {}),
+          ...(filterSnapshot.toDate ? { toDate: filterSnapshot.toDate } : {}),
           limit: EVENT_PAGE_SIZE,
           offset,
         });
@@ -430,10 +521,17 @@ export function HistoryWorkspacePanel({
   );
 
   useEffect(() => {
-    if (project && subView === 'events' && eventsResult === null) {
-      void loadEvents(project.id, 0);
+    if (
+      project &&
+      subView === 'events' &&
+      eventsResult === null &&
+      !loadingOverview
+    ) {
+      const forceClearDates = clearedFilterPendingRef.current;
+      clearedFilterPendingRef.current = false;
+      void loadEvents(project.id, 0, { forceClearDates });
     }
-  }, [project, subView, eventsResult, loadEvents]);
+  }, [project, subView, eventsResult, loadingOverview, loadEvents]);
 
   const handleClearFilters = () => {
     setQueryInput('');
@@ -443,10 +541,11 @@ export function HistoryWorkspacePanel({
     setFromDate('');
     setToDate('');
     setOnlyFailures(false);
-    if (appliedFromDate || appliedToDate) {
-      setEventsResult(null);
-      setEvOffset(0);
-    }
+    submittedEventFilterRef.current = null;
+    clearedFilterPendingRef.current = true;
+    eventsReqRef.current += 1;
+    setEventsResult(null);
+    setEvOffset(0);
     if (project) {
       void loadOverviewAndStorage(project.id, { projectId: project.id });
     }
@@ -488,11 +587,17 @@ export function HistoryWorkspacePanel({
       }
       setEventsResult(null);
       setEvOffset(0);
+      if (submittedEventFilterRef.current?.sessionId === sessionId) {
+        submittedEventFilterRef.current = null;
+      }
       if (evSessionId === sessionId) {
         setEvSessionId('');
       }
       onSessionDeleted(sessionId);
-      void loadOverviewAndStorage(project.id);
+      void loadOverviewAndStorage(
+        project.id,
+        overview?.filter ?? { projectId: project.id },
+      );
     } catch {
       if (mountedRef.current && projectVersionRef.current === version) {
         setErrorMessage('Erro inesperado ao excluir sessão.');
@@ -882,7 +987,11 @@ export function HistoryWorkspacePanel({
             onChangeCategory={setEvCategory}
             onChangeFidelity={setEvFidelity}
             onChangeOnlyFailures={setEvOnlyFailures}
-            onSearch={(nextOffset) => void loadEvents(project.id, nextOffset)}
+            onSearch={(nextOffset) =>
+              void loadEvents(project.id, nextOffset, {
+                useSubmitted: nextOffset > 0,
+              })
+            }
           />
         )}
 

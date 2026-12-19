@@ -61,6 +61,7 @@ export function AntigravityPanel({
   );
 
   const requestIdRef = useRef(0);
+  const projectEpochRef = useRef(0);
   const prevRefreshVersionRef = useRef(refreshVersion);
   const selfMutatedRef = useRef(false);
 
@@ -117,6 +118,7 @@ export function AntigravityPanel({
   );
 
   useEffect(() => {
+    projectEpochRef.current += 1;
     selfMutatedRef.current = false;
     setBusy(false);
     setErrorMessage(null);
@@ -127,6 +129,7 @@ export function AntigravityPanel({
     setSyncSummary(null);
     void loadStatus(project.id);
     return () => {
+      projectEpochRef.current += 1;
       requestIdRef.current += 1;
     };
   }, [project.id, loadStatus]);
@@ -154,8 +157,8 @@ export function AntigravityPanel({
     if (!bridge) {
       return;
     }
-    const requestId = requestIdRef.current;
-    const isCurrent = () => requestIdRef.current === requestId;
+    const epoch = projectEpochRef.current;
+    const isCurrent = () => projectEpochRef.current === epoch;
     setBusy(true);
     setErrorMessage(null);
     try {
@@ -274,16 +277,16 @@ export function AntigravityPanel({
   };
 
   const handleCopyPrompt = async (promptText: string) => {
-    const requestId = requestIdRef.current;
+    const epoch = projectEpochRef.current;
     try {
       if (navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(promptText);
-        if (requestIdRef.current === requestId) {
+        if (projectEpochRef.current === epoch) {
           setCopiedPrompt(true);
         }
       }
     } catch {
-      if (requestIdRef.current === requestId) {
+      if (projectEpochRef.current === epoch) {
         setErrorMessage('Não foi possível copiar o prompt automaticamente.');
       }
     }

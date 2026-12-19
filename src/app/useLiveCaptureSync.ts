@@ -27,6 +27,7 @@ export function useLiveCaptureSync({
 
   const inFlightRef = useRef(false);
   const errorCountRef = useRef(0);
+  const statusRequestIdRef = useRef(0);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onSyncedRef = useRef(onSynced);
   onSyncedRef.current = onSynced;
@@ -43,6 +44,8 @@ export function useLiveCaptureSync({
   const refreshIntegration = useCallback(() => {
     const bridge = window.agentControl;
     const currentProjectId = projectIdRef.current;
+    const reqId = statusRequestIdRef.current + 1;
+    statusRequestIdRef.current = reqId;
     if (!currentProjectId || !bridge) {
       setHasIntegration(false);
       return;
@@ -50,12 +53,18 @@ export function useLiveCaptureSync({
     bridge
       .getAntigravityStatus({ projectId: currentProjectId })
       .then((res) => {
-        if (projectIdRef.current === currentProjectId) {
+        if (
+          statusRequestIdRef.current === reqId &&
+          projectIdRef.current === currentProjectId
+        ) {
           setHasIntegration(res.ok && res.data.integration !== null);
         }
       })
       .catch(() => {
-        if (projectIdRef.current === currentProjectId) {
+        if (
+          statusRequestIdRef.current === reqId &&
+          projectIdRef.current === currentProjectId
+        ) {
           setHasIntegration(false);
         }
       });
@@ -74,32 +83,35 @@ export function useLiveCaptureSync({
 
   // Verifica se a integração Antigravity está habilitada para o projeto atual.
   useEffect(() => {
-    let active = true;
+    const reqId = statusRequestIdRef.current + 1;
+    statusRequestIdRef.current = reqId;
     errorCountRef.current = 0;
     setHasError(false);
+    setHasIntegration(false);
 
     const bridge = window.agentControl;
     if (!projectId || !bridge) {
-      setHasIntegration(false);
       return undefined;
     }
 
     bridge
       .getAntigravityStatus({ projectId })
       .then((res) => {
-        if (!active) {
+        if (statusRequestIdRef.current !== reqId) {
           return;
         }
         setHasIntegration(res.ok && res.data.integration !== null);
       })
       .catch(() => {
-        if (active) {
+        if (statusRequestIdRef.current === reqId) {
           setHasIntegration(false);
         }
       });
 
     return () => {
-      active = false;
+      if (statusRequestIdRef.current === reqId) {
+        statusRequestIdRef.current += 1;
+      }
     };
   }, [projectId]);
 

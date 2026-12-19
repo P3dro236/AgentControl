@@ -93,7 +93,13 @@ export function HistoryCompareSection({
         <button
           type="button"
           className="rail-action-btn"
-          disabled={!comparison || exporting}
+          disabled={
+            !comparison ||
+            exporting ||
+            !baseSessionId ||
+            !candidateSessionId ||
+            baseSessionId === candidateSessionId
+          }
           onClick={onExportComparison}
         >
           Exportar comparação (.md)
@@ -448,8 +454,9 @@ export function HistoryEventsSection({
         <section className="history-card">
           <div className="ai-scope-header">
             <span className="memory-field-caption tabular">
-              Exibindo {result.events.length} de {result.totalMatching} eventos
-              (a partir do item {result.offset + 1})
+              {result.totalMatching === 0
+                ? '0 eventos encontrados'
+                : `Exibindo ${result.events.length} de ${result.totalMatching} eventos (a partir do item ${result.offset + 1})`}
             </span>
             <div className="history-row-actions">
               <button

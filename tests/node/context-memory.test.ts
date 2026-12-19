@@ -128,4 +128,87 @@ describe('context-memory domain (Fase 4)', () => {
     ).toBe(false);
     expect(report.reconciliationPrompt).toContain('confirmação');
   });
+
+  it('M-10: respeita precedencia dependencies > dev > peer, faixas ||, cercas ~~~ e links com barra invertida', () => {
+    const report = analyzeMemoryConsistency({
+      projectId: 'p1',
+      projectName: 'demo',
+      memoryRootPath: '/repo/.agent-control',
+      documents: [
+        {
+          relativePath: 'STACK.md',
+          content: [
+            'Usamos `react@19`, `node-lib@20` e `win-link` [doc](..\\docs\\ok.md).',
+            '~~~~md',
+            '```',
+            'Não deve vazar `npm run ghost-in-tilde-fence`',
+            '```',
+            '~~~~',
+          ].join('\n'),
+        },
+      ],
+      requiredMissingOrEmpty: [],
+      packageJson: {
+        name: 'demo',
+        scripts: { test: 'vitest' },
+        dependencies: { react: '^19.0.0' },
+        devDependencies: { react: '^18.0.0' },
+        peerDependencies: { react: '^17.0.0', 'node-lib': '^18 || ^20' },
+      },
+      hasSourceFiles: true,
+      projectPathExists: (rel) => rel === 'docs/ok.md',
+      memoryPathExists: () => false,
+      memoryIsInsideProject: true,
+      checkedAt: '2026-12-19T00:00:00.000Z',
+    });
+
+    expect(report.findings.some((f) => f.reference === 'react@19')).toBe(false);
+    expect(report.findings.some((f) => f.reference === 'node-lib@20')).toBe(
+      false,
+    );
+    expect(
+      report.findings.some(
+        (f) => f.reference === 'npm run ghost-in-tilde-fence',
+      ),
+    ).toBe(false);
+    expect(report.findings.some((f) => f.category === 'broken_path')).toBe(
+      false,
+    );
+
+    // CommonMark: ```inline``` nao abre fence; //host e faixa ^18 || * nao geram falsos positivos.
+    const edge = analyzeMemoryConsistency({
+      projectId: 'p1',
+      projectName: 'demo',
+      memoryRootPath: '/repo/.agent-control',
+      documents: [
+        {
+          relativePath: 'NOTE.md',
+          content: [
+            '```inline``` e `npm run missing-after-inline`',
+            'Veja [cdn](//cdn.example.com/a.js) e `flex-lib@99`.',
+          ].join('\n'),
+        },
+      ],
+      requiredMissingOrEmpty: [],
+      packageJson: {
+        name: 'demo',
+        scripts: { test: 'vitest' },
+        dependencies: { 'flex-lib': '^18 || *' },
+      },
+      hasSourceFiles: true,
+      projectPathExists: () => false,
+      memoryPathExists: () => false,
+      memoryIsInsideProject: true,
+      checkedAt: '2026-12-19T00:00:00.000Z',
+    });
+    expect(
+      edge.findings.some((f) => f.reference === 'npm run missing-after-inline'),
+    ).toBe(true);
+    expect(
+      edge.findings.some((f) => f.reference === '//cdn.example.com/a.js'),
+    ).toBe(false);
+    expect(edge.findings.some((f) => f.reference === 'flex-lib@99')).toBe(
+      false,
+    );
+  });
 });

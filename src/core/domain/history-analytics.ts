@@ -264,9 +264,33 @@ export interface HistoryStorageInfo {
 }
 
 const DATE_ONLY_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+const STRICT_ISO_REGEX =
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 
 function parseValidIsoMs(raw: string | undefined): number | null {
   if (!raw) {
+    return null;
+  }
+  const match = STRICT_ISO_REGEX.exec(raw);
+  if (!match) {
+    return null;
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = Number(match[6]);
+  // Rejeita datas/horários impossíveis que sofreriam rollover silencioso (ex.: 2026-02-30).
+  const check = new Date(Date.UTC(year, month - 1, day, hour, minute, second));
+  if (
+    check.getUTCFullYear() !== year ||
+    check.getUTCMonth() !== month - 1 ||
+    check.getUTCDate() !== day ||
+    hour > 23 ||
+    minute > 59 ||
+    second > 59
+  ) {
     return null;
   }
   const ms = Date.parse(raw);
@@ -326,7 +350,7 @@ export function normalizeHistoryDateRange(
     toIso = parsed;
   }
 
-  if (fromIso && toIso && fromIso > toIso) {
+  if (fromIso && toIso && Date.parse(fromIso) > Date.parse(toIso)) {
     return {
       ok: false,
       message: 'A data inicial não pode ser posterior à data final.',
@@ -823,7 +847,9 @@ export function buildProjectAnalyticsOverview(
   const bundles: ComputedSessionBundle[] = input.sessions.map((session) => {
     const sessionFacts = factsBySession.get(session.id) ?? [];
     const omitted = Boolean(
-      input.isTruncated && session.eventCount > 0 && sessionFacts.length === 0,
+      input.isTruncated &&
+        session.eventCount > 0 &&
+        sessionFacts.length < session.eventCount,
     );
     return computeSessionBundle(
       session,
@@ -1011,11 +1037,13 @@ export function compareSessionExecutions(
     input.baseSession,
     input.baseFacts,
     input.projectRootPath,
+    Boolean(input.isTruncatedBase),
   );
   const candBundle = computeSessionBundle(
     input.candidateSession,
     input.candidateFacts,
     input.projectRootPath,
+    Boolean(input.isTruncatedCandidate),
   );
 
   const baseToolsMap = new Map<string, MutableToolAgg>();

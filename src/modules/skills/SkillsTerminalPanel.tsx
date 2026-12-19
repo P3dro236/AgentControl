@@ -75,20 +75,24 @@ export function SkillsTerminalPanel({
   const [submitting, setSubmitting] = useState(false);
 
   const outputRef = useRef<HTMLPreElement | null>(null);
+  const mountedRef = useRef(true);
   const lastFinishedSessionRef = useRef<string | null>(null);
   const onCommandFinishedRef = useRef(onCommandFinished);
   onCommandFinishedRef.current = onCommandFinished;
 
   useEffect(() => {
+    mountedRef.current = true;
     const bridge = window.agentControl;
     if (!bridge) {
-      return undefined;
+      return () => {
+        mountedRef.current = false;
+      };
     }
     let active = true;
     bridge
       .getSkillsTerminalState()
       .then((res) => {
-        if (active && res.ok) {
+        if (active && mountedRef.current && res.ok) {
           setSnapshot((prev) => {
             if (
               prev.sessionId !== null &&
@@ -112,7 +116,7 @@ export function SkillsTerminalPanel({
       });
 
     const unsubscribe = bridge.onSkillsTerminalEvent((event) => {
-      if (!active) {
+      if (!active || !mountedRef.current) {
         return;
       }
       const next = event.snapshot;
@@ -130,6 +134,7 @@ export function SkillsTerminalPanel({
 
     return () => {
       active = false;
+      mountedRef.current = false;
       unsubscribe();
     };
   }, []);
@@ -168,14 +173,22 @@ export function SkillsTerminalPanel({
             },
       );
       if (!res.ok) {
-        setErrorMessage(res.error.message);
+        if (mountedRef.current) {
+          setErrorMessage(res.error.message);
+        }
         return;
       }
-      setSnapshot((prev) => mergeMonotonicSnapshot(prev, res.data));
+      if (mountedRef.current) {
+        setSnapshot((prev) => mergeMonotonicSnapshot(prev, res.data));
+      }
     } catch {
-      setErrorMessage('Erro inesperado ao iniciar comando no terminal.');
+      if (mountedRef.current) {
+        setErrorMessage('Erro inesperado ao iniciar comando no terminal.');
+      }
     } finally {
-      setSubmitting(false);
+      if (mountedRef.current) {
+        setSubmitting(false);
+      }
     }
   };
 
@@ -191,12 +204,18 @@ export function SkillsTerminalPanel({
         data: stdinInput,
       });
       if (!res.ok) {
-        setErrorMessage(res.error.message);
+        if (mountedRef.current) {
+          setErrorMessage(res.error.message);
+        }
         return;
       }
-      setStdinInput('');
+      if (mountedRef.current) {
+        setStdinInput('');
+      }
     } catch {
-      setErrorMessage('Erro ao enviar entrada para o processo.');
+      if (mountedRef.current) {
+        setErrorMessage('Erro ao enviar entrada para o processo.');
+      }
     }
   };
 
@@ -205,15 +224,24 @@ export function SkillsTerminalPanel({
     if (!bridge || !snapshot.sessionId || !isRunning) {
       return;
     }
+    setErrorMessage(null);
     try {
       const res = await bridge.cancelSkillsTerminal({
         sessionId: snapshot.sessionId,
       });
-      if (res.ok) {
+      if (!res.ok) {
+        if (mountedRef.current) {
+          setErrorMessage(res.error.message);
+        }
+        return;
+      }
+      if (mountedRef.current) {
         setSnapshot((prev) => mergeMonotonicSnapshot(prev, res.data));
       }
     } catch {
-      setErrorMessage('Erro ao cancelar comando.');
+      if (mountedRef.current) {
+        setErrorMessage('Erro ao cancelar comando.');
+      }
     }
   };
 

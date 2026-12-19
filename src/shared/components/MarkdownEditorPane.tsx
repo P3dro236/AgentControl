@@ -76,6 +76,9 @@ export function MarkdownEditorPane({
 }: MarkdownEditorPaneProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirmClosePath, setConfirmClosePath] = useState<string | null>(null);
+  const [confirmReloadPath, setConfirmReloadPath] = useState<string | null>(
+    null,
+  );
   const menuRef = useRef<HTMLDivElement | null>(null);
   const menuTriggerRef = useRef<HTMLButtonElement | null>(null);
   const tabRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
@@ -116,7 +119,13 @@ export function MarkdownEditorPane({
     ) {
       setConfirmClosePath(null);
     }
-  }, [tabs, confirmClosePath]);
+    if (confirmReloadPath) {
+      const target = tabs.find((t) => t.relativePath === confirmReloadPath);
+      if (!target || target.content === target.savedContent) {
+        setConfirmReloadPath(null);
+      }
+    }
+  }, [tabs, confirmClosePath, confirmReloadPath]);
 
   const handleRequestClose = (tab: OpenMemoryTab) => {
     if (tab.content !== tab.savedContent) {
@@ -346,7 +355,11 @@ export function MarkdownEditorPane({
                   disabled={saving}
                   onClick={() => {
                     setMenuOpen(false);
-                    onReload(activeTab.relativePath);
+                    if (isDirty) {
+                      setConfirmReloadPath(activeTab.relativePath);
+                    } else {
+                      onReload(activeTab.relativePath);
+                    }
                   }}
                 >
                   Recarregar do disco
@@ -356,6 +369,35 @@ export function MarkdownEditorPane({
           </div>
         </div>
       </div>
+
+      {isDirty && confirmReloadPath === activeTab.relativePath && (
+        <div className="memory-dirty-banner" role="alert">
+          <span>
+            Recarregar do disco substituirá as alterações não salvas (o texto
+            anterior ficará disponível em Desfazer).
+          </span>
+          <div className="memory-dirty-actions">
+            <button
+              type="button"
+              className="rail-action-btn rail-action-btn--primary"
+              disabled={saving}
+              onClick={() => {
+                setConfirmReloadPath(null);
+                onReload(activeTab.relativePath);
+              }}
+            >
+              Confirmar recarga
+            </button>
+            <button
+              type="button"
+              className="rail-action-btn"
+              onClick={() => setConfirmReloadPath(null)}
+            >
+              Cancelar
+            </button>
+          </div>
+        </div>
+      )}
 
       {extraBanner}
 
