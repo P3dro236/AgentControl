@@ -8,7 +8,7 @@ import {
   waitFor,
 } from '@testing-library/react';
 import { StrictMode } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ProjectFilesPanel } from '../../src/modules/files/ProjectFilesPanel';
 import { GraphInspectorPanel } from '../../src/modules/graph/GraphInspectorPanel';
 import { SessionGraphCanvas } from '../../src/modules/graph/SessionGraphCanvas';
@@ -176,9 +176,34 @@ function createProjectFixture(): ProjectRecord {
   };
 }
 
+const originalMatchMedia = window.matchMedia;
+
+beforeEach(() => {
+  // jsdom v31 retorna true para prefers-reduced-motion: no-preference; força modo síncrono por padrão nos testes base.
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    writable: true,
+    value: vi.fn().mockImplementation((query: string) => ({
+      matches: query.includes('prefers-reduced-motion: reduce'),
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })),
+  });
+});
+
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    writable: true,
+    value: originalMatchMedia,
+  });
   delete (window as { agentControl?: unknown }).agentControl;
   window.localStorage?.clear();
 });
@@ -715,6 +740,829 @@ describe('SessionGraphCanvas', () => {
     expect(worldGroup?.getAttribute('transform')).toBe(
       'translate(-60, -45) scale(1.15)',
     );
+  });
+
+  it('suporta micro-scroll continuo de trackpad (deltaY = -8) sem perda por arredondamento', () => {
+    const graph = createGraphFixture();
+    render(
+      <SessionGraphCanvas
+        graph={graph}
+        loading={false}
+        layout="hierarchy"
+        selection={null}
+        onSelect={vi.fn()}
+        onChangeLayout={vi.fn()}
+        onRefresh={vi.fn()}
+      />,
+    );
+
+    const canvas = screen.getByTestId('graph-active-canvas');
+    Object.defineProperty(canvas, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => ({
+        left: 0,
+        top: 0,
+        width: 800,
+        height: 600,
+        right: 800,
+        bottom: 600,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      }),
+    });
+
+    act(() => {
+      canvas.dispatchEvent(
+        new WheelEvent('wheel', {
+          deltaY: -8,
+          clientX: 400,
+          clientY: 300,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+
+    const worldGroup = canvas.querySelector('svg > g');
+    const transform = worldGroup?.getAttribute('transform') ?? '';
+    const scaleMatch = /scale\(([\d.]+)\)/.exec(transform);
+    const scale1 = Number(scaleMatch?.[1] ?? '0');
+    expect(scale1).toBeGreaterThan(1.01);
+    expect(scale1).toBeLessThan(1.02);
+
+    act(() => {
+      canvas.dispatchEvent(
+        new WheelEvent('wheel', {
+          deltaY: -8,
+          clientX: 400,
+          clientY: 300,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+
+    const transform2 = worldGroup?.getAttribute('transform') ?? '';
+    const scaleMatch2 = /scale\(([\d.]+)\)/.exec(transform2);
+    const scale2 = Number(scaleMatch2?.[1] ?? '0');
+    expect(scale2).toBeGreaterThan(scale1);
+  });
+
+  it('preserva spotlight durante o drag mesmo apos pointerLeave no <g> do ator e da pilula', () => {
+    const base = createGraphFixture();
+    const graph: SessionGraphModel = {
+      ...base,
+      actors: [
+        ...base.actors,
+        {
+          id: 'isolated-1',
+          kind: 'subagent',
+          label: 'Isolated',
+          status: 'idle',
+          fidelity: 'native',
+          isActive: false,
+          observedLate: false,
+          firstSeenAt: '2026-12-18T10:02:00.000Z',
+          lastSeenAt: '2026-12-18T10:02:00.000Z',
+          messageSentCount: 0,
+          messageReceivedCount: 0,
+          toolInvocationCount: 0,
+          failedToolCount: 0,
+          touchedFileCount: 0,
+        },
+      ],
+    };
+
+    render(
+      <SessionGraphCanvas
+        graph={graph}
+        loading={false}
+        layout="hierarchy"
+        selection={null}
+        onSelect={vi.fn()}
+        onChangeLayout={vi.fn()}
+        onRefresh={vi.fn()}
+      />,
+    );
+
+    const canvas = screen.getByTestId('graph-active-canvas');
+    Object.defineProperty(canvas, 'setPointerCapture', {
+      configurable: true,
+      value: vi.fn(),
+    });
+    Object.defineProperty(canvas, 'hasPointerCapture', {
+      configurable: true,
+      value: vi.fn().mockReturnValue(true),
+    });
+    Object.defineProperty(canvas, 'releasePointerCapture', {
+      configurable: true,
+      value: vi.fn(),
+    });
+
+    const agentNode = screen.getByRole('button', {
+      name: 'Agente Coordinator',
+    });
+    const isolatedNode = screen.getByRole('button', {
+      name: 'Subagente Isolated',
+    });
+    const toolNode = screen.getByRole('button', {
+      name: 'Ferramenta run_tests, 2 invocações',
+    });
+
+    // Drag no ator: pointerLeave nao pode apagar o spotlight.
+    fireEvent.pointerDown(agentNode, {
+      button: 0,
+      pointerId: 11,
+      clientX: 100,
+      clientY: 100,
+    });
+    fireEvent.pointerMove(agentNode, {
+      pointerId: 11,
+      clientX: 120,
+      clientY: 110,
+    });
+    fireEvent.pointerLeave(agentNode);
+    expect(agentNode.classList.contains('graph-actor--spotlight')).toBe(true);
+    expect(isolatedNode.classList.contains('graph-actor--dimmed')).toBe(true);
+    fireEvent.pointerUp(agentNode, {
+      pointerId: 11,
+      clientX: 120,
+      clientY: 110,
+    });
+
+    // Drag na pilula: pointerLeave nao pode apagar graph-tether--focused nem spotlight.
+    fireEvent.pointerDown(toolNode, {
+      button: 0,
+      pointerId: 12,
+      clientX: 200,
+      clientY: 200,
+    });
+    fireEvent.pointerMove(toolNode, {
+      pointerId: 12,
+      clientX: 220,
+      clientY: 215,
+    });
+    fireEvent.pointerLeave(toolNode);
+    expect(toolNode.classList.contains('graph-tool--spotlight')).toBe(true);
+    expect(document.querySelector('.graph-tether--focused')).toBeTruthy();
+    expect(isolatedNode.classList.contains('graph-actor--dimmed')).toBe(true);
+    fireEvent.pointerUp(toolNode, {
+      pointerId: 12,
+      clientX: 220,
+      clientY: 215,
+    });
+  });
+
+  it('ativa classe graph-svg--lod-compact abaixo de 0.58 preservando graph-actor--spotlight', () => {
+    const graph = createGraphFixture();
+    render(
+      <SessionGraphCanvas
+        graph={graph}
+        loading={false}
+        layout="hierarchy"
+        selection={null}
+        onSelect={vi.fn()}
+        onChangeLayout={vi.fn()}
+        onRefresh={vi.fn()}
+      />,
+    );
+
+    const canvas = screen.getByTestId('graph-active-canvas');
+    const svg = canvas.querySelector('svg');
+    const zoomOutBtn = screen.getByRole('button', { name: 'Diminuir zoom' });
+    const agentNode = screen.getByRole('button', {
+      name: 'Agente Coordinator',
+    });
+
+    expect(svg?.classList.contains('graph-svg--lod-compact')).toBe(false);
+
+    // 1.0 -> 0.85 -> 0.70 -> 0.55 (< 0.58)
+    fireEvent.click(zoomOutBtn);
+    fireEvent.click(zoomOutBtn);
+    fireEvent.click(zoomOutBtn);
+    expect(svg?.classList.contains('graph-svg--lod-compact')).toBe(true);
+
+    fireEvent.pointerEnter(agentNode);
+    expect(agentNode.classList.contains('graph-actor--spotlight')).toBe(true);
+    fireEvent.pointerLeave(agentNode);
+    expect(agentNode.classList.contains('graph-actor--spotlight')).toBe(false);
+  });
+
+  function setupInteractiveMotionEnv(initialNowMs = 1000) {
+    const origMatchMedia = window.matchMedia;
+    const origRaf = window.requestAnimationFrame;
+    const origCancelRaf = window.cancelAnimationFrame;
+
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      writable: true,
+      value: vi.fn().mockImplementation((query: string) => ({
+        matches: query.includes('no-preference'),
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    });
+
+    let nowMs = initialNowMs;
+    vi.spyOn(performance, 'now').mockImplementation(() => nowMs);
+
+    const rafQueue: Array<{ id: number; cb: FrameRequestCallback }> = [];
+    let nextRafId = 1;
+    window.requestAnimationFrame = vi.fn((cb: FrameRequestCallback) => {
+      const id = nextRafId;
+      nextRafId += 1;
+      rafQueue.push({ id, cb });
+      return id;
+    });
+    window.cancelAnimationFrame = vi.fn((id: number) => {
+      const idx = rafQueue.findIndex((item) => item.id === id);
+      if (idx >= 0) {
+        rafQueue.splice(idx, 1);
+      }
+    });
+
+    const mockPointerCapture = (el: Element) => {
+      Object.defineProperty(el, 'setPointerCapture', {
+        configurable: true,
+        value: vi.fn(),
+      });
+      Object.defineProperty(el, 'hasPointerCapture', {
+        configurable: true,
+        value: vi.fn().mockReturnValue(true),
+      });
+      Object.defineProperty(el, 'releasePointerCapture', {
+        configurable: true,
+        value: vi.fn(),
+      });
+    };
+
+    const flushRaf = (maxFrames = 160): number => {
+      let frames = 0;
+      act(() => {
+        while (rafQueue.length > 0 && frames < maxFrames) {
+          const item = rafQueue.shift();
+          if (!item) {
+            break;
+          }
+          nowMs += 1000 / 60;
+          item.cb(nowMs);
+          frames += 1;
+        }
+      });
+      return frames;
+    };
+
+    return {
+      advanceTime: (ms: number) => {
+        nowMs += ms;
+      },
+      pendingFrames: () => rafQueue.length,
+      mockPointerCapture,
+      flushRaf,
+      restore: () => {
+        Object.defineProperty(window, 'matchMedia', {
+          configurable: true,
+          writable: true,
+          value: origMatchMedia,
+        });
+        window.requestAnimationFrame = origRaf;
+        window.cancelAnimationFrame = origCancelRaf;
+      },
+    };
+  }
+
+  it('executa ciclo completo flick -> rAF -> sleep e persiste em localStorage com movimento interativo ativo', () => {
+    const env = setupInteractiveMotionEnv(1000);
+    try {
+      const graph = createGraphFixture();
+      render(
+        <SessionGraphCanvas
+          graph={graph}
+          loading={false}
+          layout="hierarchy"
+          selection={null}
+          onSelect={vi.fn()}
+          onChangeLayout={vi.fn()}
+          onRefresh={vi.fn()}
+        />,
+      );
+
+      env.mockPointerCapture(screen.getByTestId('graph-active-canvas'));
+      const agentNode = screen.getByRole('button', {
+        name: 'Agente Coordinator',
+      });
+      const getRectX = () =>
+        Number(
+          agentNode.querySelector('rect.graph-actor-rect')?.getAttribute('x'),
+        );
+      const initialX = getRectX();
+
+      fireEvent.pointerDown(agentNode, {
+        button: 0,
+        pointerId: 21,
+        clientX: 100,
+        clientY: 100,
+      });
+      env.advanceTime(16);
+      fireEvent.pointerMove(agentNode, {
+        pointerId: 21,
+        clientX: 180,
+        clientY: 100,
+      });
+      env.advanceTime(10);
+      fireEvent.pointerMove(agentNode, {
+        pointerId: 21,
+        clientX: 240,
+        clientY: 100,
+      });
+      const releaseX = getRectX();
+      expect(releaseX).toBeGreaterThan(initialX);
+
+      env.advanceTime(8);
+      fireEvent.pointerUp(agentNode, {
+        pointerId: 21,
+        clientX: 240,
+        clientY: 100,
+      });
+
+      const frames = env.flushRaf();
+      expect(frames).toBeGreaterThan(1);
+      expect(env.pendingFrames()).toBe(0);
+      expect(getRectX()).toBeGreaterThan(releaseX);
+
+      const storedRaw = window.localStorage.getItem(
+        'agent-control:graph-positions:v1',
+      );
+      expect(storedRaw).toBeTruthy();
+      const stored = JSON.parse(storedRaw ?? '{}') as Record<
+        string,
+        Record<string, { x: number; y: number }>
+      >;
+      const savedAgent = stored['sess-1:hierarchy']?.['actor:agent-1'];
+      expect(savedAgent).toBeDefined();
+      expect(savedAgent?.x ?? 0).toBeGreaterThan(releaseX);
+    } finally {
+      env.restore();
+    }
+  });
+
+  it('permite inercia em flick solto sobre guia de alinhamento com snapEnabled = false', () => {
+    const env = setupInteractiveMotionEnv(2000);
+    try {
+      const graph = createGraphFixture();
+      render(
+        <SessionGraphCanvas
+          graph={graph}
+          loading={false}
+          layout="hierarchy"
+          selection={null}
+          onSelect={vi.fn()}
+          onChangeLayout={vi.fn()}
+          onRefresh={vi.fn()}
+        />,
+      );
+
+      env.mockPointerCapture(screen.getByTestId('graph-active-canvas'));
+      const agentNode = screen.getByRole('button', {
+        name: 'Agente Coordinator',
+      });
+      const subNode = screen.getByRole('button', {
+        name: 'Subagente Reviewer',
+      });
+      const getRectX = (node: Element) =>
+        Number(node.querySelector('rect.graph-actor-rect')?.getAttribute('x'));
+      const getRectY = (node: Element) =>
+        Number(node.querySelector('rect.graph-actor-rect')?.getAttribute('y'));
+
+      const startX = getRectX(agentNode);
+      const startY = getRectY(agentNode);
+      const targetAlignedX = getRectX(subNode);
+
+      fireEvent.pointerDown(agentNode, {
+        button: 0,
+        pointerId: 31,
+        clientX: startX,
+        clientY: startY,
+      });
+      env.advanceTime(12);
+      fireEvent.pointerMove(agentNode, {
+        pointerId: 31,
+        clientX: targetAlignedX - 120,
+        clientY: startY,
+      });
+      env.advanceTime(12);
+      fireEvent.pointerMove(agentNode, {
+        pointerId: 31,
+        clientX: targetAlignedX,
+        clientY: startY,
+      });
+      expect(
+        document.querySelectorAll('.graph-alignment-guide').length,
+      ).toBeGreaterThan(0);
+
+      const releaseX = getRectX(agentNode);
+      env.advanceTime(85);
+      fireEvent.pointerUp(agentNode, {
+        pointerId: 31,
+        clientX: targetAlignedX,
+        clientY: startY,
+      });
+
+      env.flushRaf();
+      expect(getRectX(agentNode)).toBeGreaterThan(releaseX);
+    } finally {
+      env.restore();
+    }
+  });
+
+  it('preserva posicao do card durante rerender de graph no meio de arraste/glide (ALTO #1)', () => {
+    const env = setupInteractiveMotionEnv(3000);
+    try {
+      const graph1 = createGraphFixture();
+      const { rerender } = render(
+        <SessionGraphCanvas
+          graph={graph1}
+          loading={false}
+          layout="hierarchy"
+          selection={null}
+          onSelect={vi.fn()}
+          onChangeLayout={vi.fn()}
+          onRefresh={vi.fn()}
+        />,
+      );
+
+      env.mockPointerCapture(screen.getByTestId('graph-active-canvas'));
+      const agentNode = screen.getByRole('button', {
+        name: 'Agente Coordinator',
+      });
+      const getRectX = () =>
+        Number(
+          agentNode.querySelector('rect.graph-actor-rect')?.getAttribute('x'),
+        );
+      const initialX = getRectX();
+
+      fireEvent.pointerDown(agentNode, {
+        button: 0,
+        pointerId: 41,
+        clientX: 100,
+        clientY: 100,
+      });
+      env.advanceTime(16);
+      fireEvent.pointerMove(agentNode, {
+        pointerId: 41,
+        clientX: 160,
+        clientY: 100,
+      });
+      env.advanceTime(12);
+      fireEvent.pointerMove(agentNode, {
+        pointerId: 41,
+        clientX: 220,
+        clientY: 100,
+      });
+      const beforeLiveUpdateX = getRectX();
+      expect(beforeLiveUpdateX).toBeGreaterThan(initialX);
+
+      // Novo objeto graph (nova invocação de ferramenta) durante o arraste ativo.
+      const baseTool = graph1.tools[0];
+      if (!baseTool) {
+        throw new Error('Fixture precisa de ao menos uma ferramenta');
+      }
+      const graph2: SessionGraphModel = {
+        ...graph1,
+        tools: [
+          {
+            ...baseTool,
+            invocationCount: baseTool.invocationCount + 1,
+          },
+        ],
+      };
+      rerender(
+        <SessionGraphCanvas
+          graph={graph2}
+          loading={false}
+          layout="hierarchy"
+          selection={null}
+          onSelect={vi.fn()}
+          onChangeLayout={vi.fn()}
+          onRefresh={vi.fn()}
+        />,
+      );
+
+      env.advanceTime(8);
+      fireEvent.pointerUp(agentNode, {
+        pointerId: 41,
+        clientX: 220,
+        clientY: 100,
+      });
+      env.flushRaf();
+
+      expect(getRectX()).toBeGreaterThan(beforeLiveUpdateX);
+    } finally {
+      env.restore();
+    }
+  });
+
+  it('nao gera inercia fantasma em micro-drag de 5px em um unico pointermove (ALTO #2)', () => {
+    const env = setupInteractiveMotionEnv(4000);
+    try {
+      const graph = createGraphFixture();
+      render(
+        <SessionGraphCanvas
+          graph={graph}
+          loading={false}
+          layout="hierarchy"
+          selection={null}
+          onSelect={vi.fn()}
+          onChangeLayout={vi.fn()}
+          onRefresh={vi.fn()}
+        />,
+      );
+
+      env.mockPointerCapture(screen.getByTestId('graph-active-canvas'));
+      const agentNode = screen.getByRole('button', {
+        name: 'Agente Coordinator',
+      });
+      const getRectX = () =>
+        Number(
+          agentNode.querySelector('rect.graph-actor-rect')?.getAttribute('x'),
+        );
+
+      fireEvent.pointerDown(agentNode, {
+        button: 0,
+        pointerId: 51,
+        clientX: 100,
+        clientY: 100,
+      });
+      fireEvent.pointerMove(agentNode, {
+        pointerId: 51,
+        clientX: 105,
+        clientY: 100,
+      });
+      const releaseX = getRectX();
+      fireEvent.pointerUp(agentNode, {
+        pointerId: 51,
+        clientX: 105,
+        clientY: 100,
+      });
+
+      env.flushRaf();
+      expect(getRectX()).toBe(releaseX);
+    } finally {
+      env.restore();
+    }
+  });
+
+  it('interpola zoom exponencial do wheel via rAF ancorado ao cursor e hiberna ao convergir', () => {
+    const env = setupInteractiveMotionEnv(5000);
+    try {
+      const graph = createGraphFixture();
+      render(
+        <SessionGraphCanvas
+          graph={graph}
+          loading={false}
+          layout="hierarchy"
+          selection={null}
+          onSelect={vi.fn()}
+          onChangeLayout={vi.fn()}
+          onRefresh={vi.fn()}
+        />,
+      );
+
+      const canvas = screen.getByTestId('graph-active-canvas');
+      Object.defineProperty(canvas, 'getBoundingClientRect', {
+        configurable: true,
+        value: () => ({
+          left: 0,
+          top: 0,
+          width: 800,
+          height: 600,
+          right: 800,
+          bottom: 600,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        }),
+      });
+
+      act(() => {
+        canvas.dispatchEvent(
+          new WheelEvent('wheel', {
+            deltaY: -100,
+            clientX: 400,
+            clientY: 300,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      });
+
+      // Primeiro frame deve estar em valor intermediário entre 1 e 1.15.
+      const firstFrameCount = env.flushRaf(1);
+      expect(firstFrameCount).toBe(1);
+      const worldGroup = canvas.querySelector('svg > g');
+      const midScale = Number(
+        /scale\(([\d.]+)\)/.exec(
+          worldGroup?.getAttribute('transform') ?? '',
+        )?.[1] ?? '0',
+      );
+      expect(midScale).toBeGreaterThan(1);
+      expect(midScale).toBeLessThan(1.15);
+
+      // Ao convergir, para exatamente em translate(-60, -45) scale(1.15) e esvazia fila rAF.
+      env.flushRaf(120);
+      expect(env.pendingFrames()).toBe(0);
+      expect(worldGroup?.getAttribute('transform')).toBe(
+        'translate(-60, -45) scale(1.15)',
+      );
+    } finally {
+      env.restore();
+    }
+  });
+
+  it('bloqueia inercia em pointercancel e quando snapEnabled = true sem Alt', () => {
+    const env = setupInteractiveMotionEnv(6000);
+    try {
+      const graph = createGraphFixture();
+      render(
+        <SessionGraphCanvas
+          graph={graph}
+          loading={false}
+          layout="hierarchy"
+          selection={null}
+          onSelect={vi.fn()}
+          onChangeLayout={vi.fn()}
+          onRefresh={vi.fn()}
+        />,
+      );
+
+      env.mockPointerCapture(screen.getByTestId('graph-active-canvas'));
+      const agentNode = screen.getByRole('button', {
+        name: 'Agente Coordinator',
+      });
+      const snapBtn = screen.getByRole('button', {
+        name: 'Alinhar cards à grade',
+      });
+      const getRectX = () =>
+        Number(
+          agentNode.querySelector('rect.graph-actor-rect')?.getAttribute('x'),
+        );
+
+      // pointercancel bloqueia inércia mesmo após flick rápido.
+      fireEvent.pointerDown(agentNode, {
+        button: 0,
+        pointerId: 61,
+        clientX: 100,
+        clientY: 100,
+      });
+      env.advanceTime(12);
+      fireEvent.pointerMove(agentNode, {
+        pointerId: 61,
+        clientX: 180,
+        clientY: 100,
+      });
+      env.advanceTime(10);
+      fireEvent.pointerMove(agentNode, {
+        pointerId: 61,
+        clientX: 240,
+        clientY: 100,
+      });
+      const cancelX = getRectX();
+      env.advanceTime(8);
+      fireEvent.pointerCancel(agentNode, {
+        pointerId: 61,
+        clientX: 240,
+        clientY: 100,
+      });
+      env.flushRaf();
+      expect(getRectX()).toBe(cancelX);
+
+      // snapEnabled = true sem Alt também bloqueia inércia.
+      fireEvent.click(snapBtn);
+      fireEvent.pointerDown(agentNode, {
+        button: 0,
+        pointerId: 62,
+        clientX: 100,
+        clientY: 100,
+      });
+      env.advanceTime(12);
+      fireEvent.pointerMove(agentNode, {
+        pointerId: 62,
+        clientX: 180,
+        clientY: 100,
+      });
+      env.advanceTime(10);
+      fireEvent.pointerMove(agentNode, {
+        pointerId: 62,
+        clientX: 260,
+        clientY: 100,
+      });
+      const snapReleaseX = getRectX();
+      env.advanceTime(8);
+      fireEvent.pointerUp(agentNode, {
+        pointerId: 62,
+        clientX: 260,
+        clientY: 100,
+      });
+      env.flushRaf();
+      expect(getRectX()).toBe(snapReleaseX);
+    } finally {
+      env.restore();
+    }
+  });
+
+  it('preserva offset de pega no espaco do mundo com zoom = 1.5 e pan nao nulo', () => {
+    const graph = createGraphFixture();
+    render(
+      <SessionGraphCanvas
+        graph={graph}
+        loading={false}
+        layout="hierarchy"
+        selection={null}
+        onSelect={vi.fn()}
+        onChangeLayout={vi.fn()}
+        onRefresh={vi.fn()}
+      />,
+    );
+
+    const canvas = screen.getByTestId('graph-active-canvas');
+    Object.defineProperty(canvas, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => ({
+        left: 0,
+        top: 0,
+        width: 800,
+        height: 600,
+        right: 800,
+        bottom: 600,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      }),
+    });
+    Object.defineProperty(canvas, 'setPointerCapture', {
+      configurable: true,
+      value: vi.fn(),
+    });
+    Object.defineProperty(canvas, 'hasPointerCapture', {
+      configurable: true,
+      value: vi.fn().mockReturnValue(true),
+    });
+    Object.defineProperty(canvas, 'releasePointerCapture', {
+      configurable: true,
+      value: vi.fn(),
+    });
+
+    // Aplica zoom 1.5 (via wheel) + pan não nulo (seta direita -> pan.x -= 40).
+    const factorTo150 = -Math.log(1.5) / (Math.log(1.15) / 100);
+    act(() => {
+      canvas.dispatchEvent(
+        new WheelEvent('wheel', {
+          deltaY: factorTo150,
+          clientX: 400,
+          clientY: 300,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    fireEvent.keyDown(canvas, { key: 'ArrowRight' });
+
+    const agentNode = screen.getByRole('button', {
+      name: 'Agente Coordinator',
+    });
+    const getRectX = () =>
+      Number(
+        agentNode.querySelector('rect.graph-actor-rect')?.getAttribute('x'),
+      );
+    const startX = getRectX();
+
+    fireEvent.pointerDown(agentNode, {
+      button: 0,
+      pointerId: 71,
+      clientX: 200,
+      clientY: 150,
+    });
+    // Deslocamento de 30px na tela em zoom 1.5 = 20px no espaço do mundo.
+    fireEvent.pointerMove(agentNode, {
+      pointerId: 71,
+      clientX: 230,
+      clientY: 150,
+      altKey: true,
+    });
+    fireEvent.pointerUp(agentNode, {
+      pointerId: 71,
+      clientX: 230,
+      clientY: 150,
+      altKey: true,
+    });
+
+    expect(Math.abs(getRectX() - (startX + 20))).toBeLessThanOrEqual(0.2);
   });
 });
 

@@ -29,6 +29,7 @@ import {
   snapToGrid,
   toolPositionKey,
 } from './graph-layouts';
+import { GRAPH_PHYSICS_CONFIG, GraphPhysicsEngine } from './graph-physics';
 import {
   hasOwnScope,
   loadStoredPositions,
@@ -74,7 +75,26 @@ const EMPTY_OVERRIDES: GraphPositionOverrides = {};
 
 function clampZoom(value: number): number {
   const clamped = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, value));
-  return Math.round(clamped * 100) / 100;
+  return Math.round(clamped * 1000) / 1000;
+}
+
+function roundPan(value: number): number {
+  return Math.round(value * 10) / 10;
+}
+
+function isInteractiveMotionEnabled(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: no-preference)').matches
+  );
+}
+
+function getTimestampMs(): number {
+  return typeof performance !== 'undefined' &&
+    typeof performance.now === 'function'
+    ? performance.now()
+    : Date.now();
 }
 
 function actorKindLabel(kind: 'user' | 'agent' | 'subagent'): string {
@@ -169,6 +189,7 @@ export function SessionGraphCanvas({
     useState<ConnectorDisplayMode>('clean');
   const [snapEnabled, setSnapEnabled] = useState(false);
   const [hoveredActorId, setHoveredActorId] = useState<string | null>(null);
+  const [hoveredToolId, setHoveredToolId] = useState<string | null>(null);
   const [hoveredEdgeId, setHoveredEdgeId] = useState<string | null>(null);
   const [draggingKey, setDraggingKey] = useState<string | null>(null);
   const [alignmentGuides, setAlignmentGuides] = useState<
@@ -180,9 +201,18 @@ export function SessionGraphCanvas({
   const [overridesByScope, setOverridesByScope] = useState<StoredPositionsMap>(
     () => loadStoredPositions(),
   );
+  const [renderOverrides, setRenderOverrides] =
+    useState<GraphPositionOverrides | null>(null);
 
   const canvasRef = useRef<HTMLDivElement | null>(null);
+  const viewRef = useRef<CanvasViewState>(DEFAULT_VIEW);
+  const targetViewRef = useRef<CanvasViewState>(DEFAULT_VIEW);
   const overridesRef = useRef<StoredPositionsMap>(overridesByScope);
+  const physicsRef = useRef<GraphPhysicsEngine | null>(null);
+  const rafIdRef = useRef<number | null>(null);
+  const lastRafTsRef = useRef<number | null>(null);
+  const pendingPersistRef = useRef(false);
+  const tickRef = useRef<(nowMs: number) => void>(() => {});
   const panDragRef = useRef<{
     readonly pointerId: number;
     readonly startX: number;
@@ -199,8 +229,11 @@ export function SessionGraphCanvas({
     readonly startY: number;
     readonly originX: number;
     readonly originY: number;
+    readonly dragOffsetX: number;
+    readonly dragOffsetY: number;
     moved: boolean;
     captured: boolean;
+    usePhysics: boolean;
   } | null>(null);
   const suppressClickKeyRef = useRef<string | null>(null);
   const suppressClickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
@@ -217,19 +250,154 @@ export function SessionGraphCanvas({
 
   const sessionId = graph?.session?.id ?? null;
   const resetKey = `${sessionId ?? ''}:${layout}`;
+  const resetKeyRef = useRef(resetKey);
   const isEmpty = !graph || graph.state === 'empty';
+
+  const commitCollidedKeys = useCallback((nextKeys: readonly string[]) => {
+    setCollidedKeys((curr) => {
+      if (nextKeys.length === 0) {
+        return curr.size === 0 ? curr : new Set();
+      }
+      if (curr.size === nextKeys.length && nextKeys.every((k) => curr.has(k))) {
+        return curr;
+      }
+      return new Set(nextKeys);
+    });
+  }, []);
+
+  const stopRaf = useCallback(() => {
+    if (
+      rafIdRef.current !== null &&
+      typeof cancelAnimationFrame === 'function'
+    ) {
+      cancelAnimationFrame(rafIdRef.current);
+    }
+    rafIdRef.current = null;
+    lastRafTsRef.current = null;
+  }, []);
+
+  const commitViewImmediate = useCallback(
+    (
+      nextOrUpdater:
+        | CanvasViewState
+        | ((prev: CanvasViewState) => CanvasViewState),
+    ) => {
+      const next =
+        typeof nextOrUpdater === 'function'
+          ? nextOrUpdater(viewRef.current)
+          : nextOrUpdater;
+      viewRef.current = next;
+      targetViewRef.current = next;
+      setView(next);
+    },
+    [],
+  );
+
+  const scheduleRaf = useCallback(() => {
+    if (
+      rafIdRef.current !== null ||
+      typeof requestAnimationFrame !== 'function'
+    ) {
+      return;
+    }
+    rafIdRef.current = requestAnimationFrame((nowMs) => {
+      tickRef.current(nowMs);
+    });
+  }, []);
+
+  tickRef.current = (nowMs: number) => {
+    rafIdRef.current = null;
+    const dtMs =
+      lastRafTsRef.current !== null
+        ? Math.max(0, nowMs - lastRafTsRef.current)
+        : GRAPH_PHYSICS_CONFIG.FIXED_STEP_MS;
+    lastRafTsRef.current = nowMs;
+
+    const curView = viewRef.current;
+    const targetView = targetViewRef.current;
+    const dz = targetView.zoom - curView.zoom;
+    const dx = targetView.pan.x - curView.pan.x;
+    const dy = targetView.pan.y - curView.pan.y;
+    let cameraMoving = false;
+    if (Math.abs(dz) > 0.0005 || Math.abs(dx) > 0.05 || Math.abs(dy) > 0.05) {
+      const t =
+        1 - Math.exp(-(dtMs / 1000) * GRAPH_PHYSICS_CONFIG.CAMERA_LERP_RATE);
+      const nextView: CanvasViewState = {
+        zoom: curView.zoom + dz * t,
+        pan: {
+          x: curView.pan.x + dx * t,
+          y: curView.pan.y + dy * t,
+        },
+      };
+      viewRef.current = nextView;
+      setView(nextView);
+      cameraMoving = true;
+    } else if (dz !== 0 || dx !== 0 || dy !== 0) {
+      viewRef.current = targetView;
+      setView(targetView);
+    }
+
+    let physicsSleeping = true;
+    const engine = physicsRef.current;
+    if (engine && !engine.isSleeping) {
+      const res = engine.stepFrame(dtMs);
+      physicsSleeping = res.sleeping;
+      if (res.changed) {
+        const scopeKey = resetKeyRef.current;
+        const nextMap: StoredPositionsMap = {
+          ...overridesRef.current,
+          [scopeKey]: res.committedOverrides,
+        };
+        overridesRef.current = nextMap;
+        if (res.sleeping) {
+          setOverridesByScope(nextMap);
+          setRenderOverrides(null);
+          commitCollidedKeys([]);
+          if (pendingPersistRef.current) {
+            pendingPersistRef.current = false;
+            persistStoredPositions(nextMap);
+          }
+        } else {
+          setRenderOverrides(res.renderOverrides);
+          commitCollidedKeys(res.collidedKeys);
+        }
+      } else if (res.sleeping) {
+        setRenderOverrides(null);
+        commitCollidedKeys([]);
+        if (pendingPersistRef.current) {
+          pendingPersistRef.current = false;
+          persistStoredPositions(overridesRef.current);
+        }
+      }
+    }
+
+    if (cameraMoving || !physicsSleeping) {
+      scheduleRaf();
+    } else {
+      lastRafTsRef.current = null;
+    }
+  };
 
   useEffect(() => {
     overridesRef.current = overridesByScope;
   }, [overridesByScope]);
 
   useEffect(() => {
+    resetKeyRef.current = resetKey;
+  }, [resetKey]);
+
+  useEffect(() => {
     return () => {
+      stopRaf();
+      if (pendingPersistRef.current) {
+        pendingPersistRef.current = false;
+        persistStoredPositions(overridesRef.current);
+      }
       if (suppressClickTimerRef.current !== null) {
         clearTimeout(suppressClickTimerRef.current);
       }
     };
-  }, []);
+  }, [stopRaf]);
 
   const baseScene = useMemo(
     () => (graph ? computePositionedGraph(graph, layout) : null),
@@ -240,11 +408,27 @@ export function SessionGraphCanvas({
     ? (overridesByScope[resetKey] ?? EMPTY_OVERRIDES)
     : EMPTY_OVERRIDES;
   const hasCustomPositions = Object.keys(currentOverrides).length > 0;
+  const activeOverrides = renderOverrides ?? currentOverrides;
+
+  useEffect(() => {
+    if (!baseScene || !graph) {
+      return;
+    }
+    let engine = physicsRef.current;
+    if (!engine) {
+      engine = new GraphPhysicsEngine();
+      physicsRef.current = engine;
+    }
+    const latestScope = hasOwnScope(overridesRef.current, resetKey)
+      ? (overridesRef.current[resetKey] ?? EMPTY_OVERRIDES)
+      : EMPTY_OVERRIDES;
+    engine.syncScene(baseScene, latestScope, graph.edges);
+  }, [baseScene, graph, resetKey]);
 
   const scene = useMemo(
     () =>
-      baseScene ? applyPositionOverrides(baseScene, currentOverrides) : null,
-    [baseScene, currentOverrides],
+      baseScene ? applyPositionOverrides(baseScene, activeOverrides) : null,
+    [baseScene, activeOverrides],
   );
 
   const fitToView = useCallback(
@@ -253,9 +437,9 @@ export function SessionGraphCanvas({
       if (!activeScene) {
         return;
       }
-      setView(computeFitView(activeScene, canvasRef.current));
+      commitViewImmediate(computeFitView(activeScene, canvasRef.current));
     },
-    [scene],
+    [scene, commitViewImmediate],
   );
 
   // Detecta mudança de sessão/layout e cancela interações em andamento.
@@ -263,18 +447,26 @@ export function SessionGraphCanvas({
     if (prevResetKeyRef.current === resetKey) {
       return;
     }
+    if (pendingPersistRef.current) {
+      pendingPersistRef.current = false;
+      persistStoredPositions(overridesRef.current);
+    }
     prevResetKeyRef.current = resetKey;
     pendingFitRef.current = true;
+    stopRaf();
+    physicsRef.current = new GraphPhysicsEngine();
     cardDragRef.current = null;
     panDragRef.current = null;
+    setRenderOverrides(null);
     setDraggingKey(null);
     setAlignmentGuides([]);
-    setCollidedKeys((curr) => (curr.size === 0 ? curr : new Set()));
+    commitCollidedKeys([]);
     setIsPanning(false);
     setHoveredActorId(null);
+    setHoveredToolId(null);
     setHoveredEdgeId(null);
-    setView(DEFAULT_VIEW);
-  }, [resetKey]);
+    commitViewImmediate(DEFAULT_VIEW);
+  }, [resetKey, stopRaf, commitViewImmediate, commitCollidedKeys]);
 
   // Só aplica auto-fit quando o canvas estiver realmente montado (!loading && !isEmpty && scene).
   useEffect(() => {
@@ -287,11 +479,11 @@ export function SessionGraphCanvas({
     }
     pendingFitRef.current = false;
     if (container.clientWidth > 0 && container.clientHeight > 0) {
-      setView(computeFitView(scene, container));
+      commitViewImmediate(computeFitView(scene, container));
     } else {
-      setView(DEFAULT_VIEW);
+      commitViewImmediate(DEFAULT_VIEW);
     }
-  }, [loading, isEmpty, scene]);
+  }, [loading, isEmpty, scene, commitViewImmediate]);
 
   // Listener nativo não-passivo para impedir scroll padrão e atualizar zoom/pan atomicamente (StrictMode-safe).
   useEffect(() => {
@@ -301,7 +493,18 @@ export function SessionGraphCanvas({
     }
     const onWheel = (event: globalThis.WheelEvent) => {
       event.preventDefault();
-      const delta = event.deltaY < 0 ? ZOOM_STEP : -ZOOM_STEP;
+      const normDeltaY =
+        event.deltaMode === 1
+          ? event.deltaY * GRAPH_PHYSICS_CONFIG.WHEEL_LINE_HEIGHT_PX
+          : event.deltaMode === 2
+            ? event.deltaY * GRAPH_PHYSICS_CONFIG.WHEEL_PAGE_HEIGHT_PX
+            : event.deltaY;
+      if (normDeltaY === 0) {
+        return;
+      }
+      const factor = Math.exp(
+        -normDeltaY * GRAPH_PHYSICS_CONFIG.WHEEL_ZOOM_SENSITIVITY,
+      );
       const rect = container.getBoundingClientRect();
       const hasRect = rect.width > 0 && rect.height > 0;
       const mx = hasRect
@@ -311,29 +514,38 @@ export function SessionGraphCanvas({
         ? event.clientY - rect.top
         : container.clientHeight / 2;
 
-      setView((prev) => {
-        const nextZoom = clampZoom(prev.zoom + delta);
-        if (nextZoom === prev.zoom) {
-          return prev;
-        }
-        if (!hasRect) {
-          return { zoom: nextZoom, pan: prev.pan };
-        }
-        const scaleRatio = nextZoom / prev.zoom;
-        return {
-          zoom: nextZoom,
-          pan: {
-            x: Math.round(mx - (mx - prev.pan.x) * scaleRatio),
-            y: Math.round(my - (my - prev.pan.y) * scaleRatio),
-          },
-        };
-      });
+      const base = targetViewRef.current;
+      const nextZoom = clampZoom(base.zoom * factor);
+      if (nextZoom === base.zoom) {
+        return;
+      }
+      const nextView: CanvasViewState = hasRect
+        ? {
+            zoom: nextZoom,
+            pan: {
+              x: roundPan(mx - (mx - base.pan.x) * (nextZoom / base.zoom)),
+              y: roundPan(my - (my - base.pan.y) * (nextZoom / base.zoom)),
+            },
+          }
+        : { zoom: nextZoom, pan: base.pan };
+
+      targetViewRef.current = nextView;
+      if (isInteractiveMotionEnabled()) {
+        scheduleRaf();
+      } else {
+        viewRef.current = nextView;
+        setView(nextView);
+      }
     };
     container.addEventListener('wheel', onWheel, { passive: false });
     return () => container.removeEventListener('wheel', onWheel);
-  }, [loading, isEmpty]);
+  }, [loading, isEmpty, scheduleRaf]);
 
   const handleResetLayout = () => {
+    stopRaf();
+    pendingPersistRef.current = false;
+    setRenderOverrides(null);
+    physicsRef.current = new GraphPhysicsEngine();
     const prev = overridesRef.current;
     if (hasOwnScope(prev, resetKey)) {
       const next: StoredPositionsMap = Object.create(null);
@@ -360,6 +572,13 @@ export function SessionGraphCanvas({
       return;
     }
     event.stopPropagation();
+    const rect = canvasRef.current?.getBoundingClientRect();
+    const hasRect = Boolean(rect && rect.width > 0 && rect.height > 0);
+    const sx = hasRect && rect ? event.clientX - rect.left : event.clientX;
+    const sy = hasRect && rect ? event.clientY - rect.top : event.clientY;
+    const currentView = viewRef.current;
+    const wx = (sx - currentView.pan.x) / currentView.zoom;
+    const wy = (sy - currentView.pan.y) / currentView.zoom;
     // Não acionar setPointerCapture no pointerdown para preservar o evento click nativo no Chromium/Electron.
     cardDragRef.current = {
       key,
@@ -369,8 +588,11 @@ export function SessionGraphCanvas({
       startY: event.clientY,
       originX,
       originY,
+      dragOffsetX: originX - wx,
+      dragOffsetY: originY - wy,
       moved: false,
       captured: false,
+      usePhysics: false,
     };
   };
 
@@ -386,8 +608,8 @@ export function SessionGraphCanvas({
       pointerId: event.pointerId,
       startX: event.clientX,
       startY: event.clientY,
-      originX: view.pan.x,
-      originY: view.pan.y,
+      originX: viewRef.current.pan.x,
+      originY: viewRef.current.pan.y,
       moved: false,
     };
     setIsPanning(true);
@@ -397,8 +619,8 @@ export function SessionGraphCanvas({
   const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
     const cardDrag = cardDragRef.current;
     if (cardDrag && cardDrag.pointerId === event.pointerId) {
-      let dxScreen = event.clientX - cardDrag.startX;
-      let dyScreen = event.clientY - cardDrag.startY;
+      const dxScreen = event.clientX - cardDrag.startX;
+      const dyScreen = event.clientY - cardDrag.startY;
       if (!cardDrag.moved && Math.hypot(dxScreen, dyScreen) < DRAG_THRESHOLD) {
         return;
       }
@@ -406,7 +628,34 @@ export function SessionGraphCanvas({
         cardDrag.captured = true;
         canvasRef.current?.setPointerCapture?.(event.pointerId);
       }
-      cardDrag.moved = true;
+
+      const prev = overridesRef.current;
+      const prevScope =
+        (hasOwnScope(prev, resetKey) ? prev[resetKey] : undefined) ??
+        EMPTY_OVERRIDES;
+
+      let isFirstMove = false;
+      if (!cardDrag.moved) {
+        isFirstMove = true;
+        cardDrag.moved = true;
+        const motionEnabled = isInteractiveMotionEnabled();
+        cardDrag.usePhysics = motionEnabled;
+        if (motionEnabled && baseScene && graph) {
+          let engine = physicsRef.current;
+          if (!engine) {
+            engine = new GraphPhysicsEngine();
+            physicsRef.current = engine;
+          }
+          engine.syncScene(baseScene, prevScope, graph.edges);
+          engine.beginDrag(
+            cardDrag.key,
+            cardDrag.originX,
+            cardDrag.originY,
+            getTimestampMs(),
+          );
+        }
+      }
+
       if (draggingKey !== cardDrag.key) {
         setDraggingKey(cardDrag.key);
       }
@@ -415,18 +664,21 @@ export function SessionGraphCanvas({
           ? 'y'
           : 'x'
         : null;
-      if (lockedAxis === 'y') {
-        dyScreen = 0;
-      } else if (lockedAxis === 'x') {
-        dxScreen = 0;
-      }
-      const rawX = cardDrag.originX + dxScreen / view.zoom;
-      const rawY = cardDrag.originY + dyScreen / view.zoom;
 
-      const prev = overridesRef.current;
-      const prevScope =
-        (hasOwnScope(prev, resetKey) ? prev[resetKey] : undefined) ??
-        EMPTY_OVERRIDES;
+      const rect = canvasRef.current?.getBoundingClientRect();
+      const hasRect = Boolean(rect && rect.width > 0 && rect.height > 0);
+      const sx = hasRect && rect ? event.clientX - rect.left : event.clientX;
+      const sy = hasRect && rect ? event.clientY - rect.top : event.clientY;
+      const currentView = viewRef.current;
+      const wx = (sx - currentView.pan.x) / currentView.zoom;
+      const wy = (sy - currentView.pan.y) / currentView.zoom;
+      let rawX = wx + cardDrag.dragOffsetX;
+      let rawY = wy + cardDrag.dragOffsetY;
+      if (lockedAxis === 'y') {
+        rawY = cardDrag.originY;
+      } else if (lockedAxis === 'x') {
+        rawX = cardDrag.originX;
+      }
 
       let nextX = Math.round(rawX * 10) / 10;
       let nextY = Math.round(rawY * 10) / 10;
@@ -476,7 +728,7 @@ export function SessionGraphCanvas({
                 height: t.height,
               })),
           ];
-          const snapThreshold = Math.min(10, Math.max(4, 6 / view.zoom));
+          const snapThreshold = Math.min(10, Math.max(4, 6 / currentView.zoom));
           const snapped = computeAlignmentSnap(
             {
               x: rawX,
@@ -496,6 +748,27 @@ export function SessionGraphCanvas({
                 ? snapped.guides.filter((g) => g.axis === 'y')
                 : snapped.guides;
         }
+      }
+
+      setAlignmentGuides(nextGuides);
+
+      if (cardDrag.usePhysics && physicsRef.current && baseScene) {
+        const snapshot = physicsRef.current.moveDrag(
+          cardDrag.key,
+          nextX,
+          nextY,
+          getTimestampMs(),
+          isFirstMove ? { sampleVelocity: false } : undefined,
+        );
+        const nextCommittedMap: StoredPositionsMap = {
+          ...prev,
+          [resetKey]: snapshot.committedOverrides,
+        };
+        overridesRef.current = nextCommittedMap;
+        setRenderOverrides(snapshot.renderOverrides);
+        commitCollidedKeys(snapshot.collidedKeys);
+        scheduleRaf();
+        return;
       }
 
       let nextScope: GraphPositionOverrides = {
@@ -521,16 +794,7 @@ export function SessionGraphCanvas({
       };
       overridesRef.current = next;
       setOverridesByScope(next);
-      setAlignmentGuides(nextGuides);
-      setCollidedKeys((curr) => {
-        if (
-          curr.size === nextCollided.length &&
-          nextCollided.every((k) => curr.has(k))
-        ) {
-          return curr;
-        }
-        return new Set(nextCollided);
-      });
+      commitCollidedKeys(nextCollided);
       return;
     }
 
@@ -543,7 +807,7 @@ export function SessionGraphCanvas({
     if (!drag.moved && Math.hypot(dx, dy) >= DRAG_THRESHOLD) {
       drag.moved = true;
     }
-    setView((prev) => ({
+    commitViewImmediate((prev) => ({
       zoom: prev.zoom,
       pan: { x: drag.originX + dx, y: drag.originY + dy },
     }));
@@ -555,10 +819,13 @@ export function SessionGraphCanvas({
       const draggedKey = cardDrag.key;
       const didMove = cardDrag.moved;
       const wasCaptured = cardDrag.captured;
+      const usedPhysics = cardDrag.usePhysics;
       cardDragRef.current = null;
       setDraggingKey(null);
       setAlignmentGuides([]);
-      setCollidedKeys((curr) => (curr.size === 0 ? curr : new Set()));
+      if (!usedPhysics) {
+        commitCollidedKeys([]);
+      }
       if (
         wasCaptured &&
         event.currentTarget.hasPointerCapture?.(event.pointerId)
@@ -576,7 +843,17 @@ export function SessionGraphCanvas({
             suppressClickKeyRef.current = null;
           }
         }, 0);
-        persistStoredPositions(overridesRef.current);
+        if (usedPhysics && physicsRef.current) {
+          const allowInertia =
+            event.type === 'pointerup' && !(snapEnabled && !event.altKey);
+          pendingPersistRef.current = true;
+          physicsRef.current.endDrag(draggedKey, getTimestampMs(), {
+            allowInertia,
+          });
+          scheduleRaf();
+        } else {
+          persistStoredPositions(overridesRef.current);
+        }
       }
       return;
     }
@@ -602,56 +879,103 @@ export function SessionGraphCanvas({
     }
     if (event.key === 'ArrowLeft') {
       event.preventDefault();
-      setView((v) => ({ ...v, pan: { x: v.pan.x + PAN_STEP, y: v.pan.y } }));
+      commitViewImmediate((v) => ({
+        ...v,
+        pan: { x: v.pan.x + PAN_STEP, y: v.pan.y },
+      }));
     } else if (event.key === 'ArrowRight') {
       event.preventDefault();
-      setView((v) => ({ ...v, pan: { x: v.pan.x - PAN_STEP, y: v.pan.y } }));
+      commitViewImmediate((v) => ({
+        ...v,
+        pan: { x: v.pan.x - PAN_STEP, y: v.pan.y },
+      }));
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
-      setView((v) => ({ ...v, pan: { x: v.pan.x, y: v.pan.y + PAN_STEP } }));
+      commitViewImmediate((v) => ({
+        ...v,
+        pan: { x: v.pan.x, y: v.pan.y + PAN_STEP },
+      }));
     } else if (event.key === 'ArrowDown') {
       event.preventDefault();
-      setView((v) => ({ ...v, pan: { x: v.pan.x, y: v.pan.y - PAN_STEP } }));
+      commitViewImmediate((v) => ({
+        ...v,
+        pan: { x: v.pan.x, y: v.pan.y - PAN_STEP },
+      }));
     } else if (event.key === '0' || event.key === 'r' || event.key === 'R') {
       event.preventDefault();
       fitToView();
     } else if (event.key === '+' || event.key === '=') {
       event.preventDefault();
-      setView((v) => ({ ...v, zoom: clampZoom(v.zoom + ZOOM_STEP) }));
+      commitViewImmediate((v) => ({
+        ...v,
+        zoom: clampZoom(v.zoom + ZOOM_STEP),
+      }));
     } else if (event.key === '-') {
       event.preventDefault();
-      setView((v) => ({ ...v, zoom: clampZoom(v.zoom - ZOOM_STEP) }));
+      commitViewImmediate((v) => ({
+        ...v,
+        zoom: clampZoom(v.zoom - ZOOM_STEP),
+      }));
     }
   };
 
-  const focusedActorId =
-    hoveredActorId ??
-    (selection?.kind === 'actor'
+  const adjacencyByActorId = useMemo(() => {
+    const map = new Map<string, Set<string>>();
+    if (!graph) {
+      return map;
+    }
+    for (const actor of graph.actors) {
+      map.set(actor.id, new Set());
+    }
+    for (const edge of graph.edges) {
+      map.get(edge.fromNodeId)?.add(edge.toNodeId);
+      map.get(edge.toNodeId)?.add(edge.fromNodeId);
+    }
+    return map;
+  }, [graph]);
+
+  const draggingActorId = useMemo(() => {
+    if (!draggingKey) {
+      return null;
+    }
+    if (draggingKey.startsWith('actor:')) {
+      return draggingKey.slice('actor:'.length);
+    }
+    if (draggingKey.startsWith('tool:')) {
+      const toolId = draggingKey.slice('tool:'.length);
+      return graph?.tools.find((t) => t.id === toolId)?.agentId ?? null;
+    }
+    return null;
+  }, [draggingKey, graph]);
+
+  const selectedActorId =
+    selection?.kind === 'actor'
       ? selection.id
       : selection?.kind === 'tool'
         ? (graph?.tools.find((t) => t.id === selection.id)?.agentId ?? null)
-        : null);
+        : null;
+
+  const focusedActorId = draggingActorId ?? hoveredActorId ?? selectedActorId;
+  const focusedToolId = draggingKey?.startsWith('tool:')
+    ? draggingKey.slice('tool:'.length)
+    : (hoveredToolId ?? (selection?.kind === 'tool' ? selection.id : null));
   const focusedEdgeId =
     hoveredEdgeId ?? (selection?.kind === 'edge' ? selection.id : null);
-  const hasFocus = focusedActorId !== null || focusedEdgeId !== null;
+  const hasFocus =
+    focusedActorId !== null || focusedEdgeId !== null || focusedToolId !== null;
 
   const connectedActorIds = useMemo(() => {
     const ids = new Set<string>();
-    if (!scene) {
-      return ids;
-    }
     if (focusedActorId) {
       ids.add(focusedActorId);
-      for (const edge of scene.edges) {
-        if (edge.fromNodeId === focusedActorId) {
-          ids.add(edge.toNodeId);
-        }
-        if (edge.toNodeId === focusedActorId) {
-          ids.add(edge.fromNodeId);
+      const neighbors = adjacencyByActorId.get(focusedActorId);
+      if (neighbors) {
+        for (const neighborId of neighbors) {
+          ids.add(neighborId);
         }
       }
     }
-    if (focusedEdgeId) {
+    if (focusedEdgeId && scene) {
       const targetEdge = scene.edges.find((e) => e.id === focusedEdgeId);
       if (targetEdge) {
         ids.add(targetEdge.fromNodeId);
@@ -659,7 +983,7 @@ export function SessionGraphCanvas({
       }
     }
     return ids;
-  }, [scene, focusedActorId, focusedEdgeId]);
+  }, [adjacencyByActorId, scene, focusedActorId, focusedEdgeId]);
 
   const orderedEdges = useMemo(() => {
     if (!scene) {
@@ -716,6 +1040,7 @@ export function SessionGraphCanvas({
     });
   }, [scene, draggingKey]);
 
+  const isLodCompact = view.zoom < GRAPH_PHYSICS_CONFIG.LOD_COMPACT_ZOOM;
   const gridStep = GRAPH_GRID_SNAP * view.zoom;
   const dotRadius = Math.max(0.85, Math.min(1.5, 1.2 * view.zoom));
   const dotOpacity = Math.max(0.28, Math.min(0.6, view.zoom * 0.58));
@@ -740,12 +1065,18 @@ export function SessionGraphCanvas({
           onToggleSnap={() => setSnapEnabled((s) => !s)}
           onResetLayout={handleResetLayout}
           onZoomIn={() =>
-            setView((v) => ({ ...v, zoom: clampZoom(v.zoom + ZOOM_STEP) }))
+            commitViewImmediate((v) => ({
+              ...v,
+              zoom: clampZoom(v.zoom + ZOOM_STEP),
+            }))
           }
           onZoomOut={() =>
-            setView((v) => ({ ...v, zoom: clampZoom(v.zoom - ZOOM_STEP) }))
+            commitViewImmediate((v) => ({
+              ...v,
+              zoom: clampZoom(v.zoom - ZOOM_STEP),
+            }))
           }
-          onResetZoom={() => setView(DEFAULT_VIEW)}
+          onResetZoom={() => commitViewImmediate(DEFAULT_VIEW)}
           onFitToView={() => fitToView()}
           onRefresh={onRefresh}
           onClearSession={onClearSession}
@@ -814,7 +1145,9 @@ export function SessionGraphCanvas({
           onKeyDown={handleCanvasKeyDown}
         >
           <svg
-            className="graph-svg"
+            className={
+              isLodCompact ? 'graph-svg graph-svg--lod-compact' : 'graph-svg'
+            }
             width="100%"
             height="100%"
             aria-label={`Fluxograma da sessão no layout ${layout}`}
@@ -911,7 +1244,9 @@ export function SessionGraphCanvas({
 
               {/* Conexões suaves agente -> ferramenta */}
               {scene.tethers.map((tether) => {
-                const isHighlighted = focusedActorId === tether.agentId;
+                const isFocusedTool = focusedToolId === tether.toolId;
+                const isHighlighted =
+                  focusedActorId === tether.agentId || isFocusedTool;
                 const isDimmed = hasFocus && !isHighlighted;
                 const tetherClasses = [
                   'graph-tether',
@@ -921,6 +1256,7 @@ export function SessionGraphCanvas({
                       ? 'graph-tether--active'
                       : '',
                   isHighlighted ? 'graph-tether--highlighted' : '',
+                  isFocusedTool ? 'graph-tether--focused' : '',
                   isDimmed ? 'graph-tether--dimmed' : '',
                 ]
                   .filter(Boolean)
@@ -1083,8 +1419,15 @@ export function SessionGraphCanvas({
                 const selected =
                   selection?.kind === 'tool' && selection.id === tool.id;
                 const isDragging = draggingKey === posKey;
+                const isSpotlight =
+                  hasFocus &&
+                  (focusedToolId === tool.id ||
+                    connectedActorIds.has(tool.agentId));
                 const isDimmed =
-                  hasFocus && !selected && !connectedActorIds.has(tool.agentId);
+                  hasFocus &&
+                  !selected &&
+                  focusedToolId !== tool.id &&
+                  !connectedActorIds.has(tool.agentId);
                 const selectTool = () => {
                   if (suppressClickKeyRef.current === posKey) {
                     suppressClickKeyRef.current = null;
@@ -1101,6 +1444,7 @@ export function SessionGraphCanvas({
                   'graph-tool',
                   selected ? 'graph-tool--selected' : '',
                   isDragging ? 'graph-tool--dragging' : '',
+                  isSpotlight ? 'graph-tool--spotlight' : '',
                   collidedKeys.has(posKey) ? 'graph-tool--collided' : '',
                   isDimmed ? 'graph-tool--dimmed' : '',
                 ]
@@ -1119,12 +1463,18 @@ export function SessionGraphCanvas({
                     onPointerDown={(e) =>
                       startCardDrag(e, posKey, 'tool', x, y)
                     }
-                    onPointerEnter={() => setHoveredActorId(tool.agentId)}
-                    onPointerLeave={() =>
+                    onPointerEnter={() => {
+                      setHoveredActorId(tool.agentId);
+                      setHoveredToolId(tool.id);
+                    }}
+                    onPointerLeave={() => {
                       setHoveredActorId((prev) =>
                         prev === tool.agentId ? null : prev,
-                      )
-                    }
+                      );
+                      setHoveredToolId((prev) =>
+                        prev === tool.id ? null : prev,
+                      );
+                    }}
                     onClick={selectTool}
                     onKeyDown={(e) => handleSvgKey(e, selectTool)}
                   >
@@ -1176,6 +1526,7 @@ export function SessionGraphCanvas({
                 const selected =
                   selection?.kind === 'actor' && selection.id === actor.id;
                 const isDragging = draggingKey === posKey;
+                const isSpotlight = hasFocus && connectedActorIds.has(actor.id);
                 const isDimmed =
                   hasFocus && !selected && !connectedActorIds.has(actor.id);
                 const selectActor = () => {
@@ -1209,6 +1560,7 @@ export function SessionGraphCanvas({
                   'graph-actor',
                   selected ? 'graph-actor--selected' : '',
                   isDragging ? 'graph-actor--dragging' : '',
+                  isSpotlight ? 'graph-actor--spotlight' : '',
                   collidedKeys.has(posKey) ? 'graph-actor--collided' : '',
                   isDimmed ? 'graph-actor--dimmed' : '',
                 ]

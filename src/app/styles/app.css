@@ -1466,6 +1466,8 @@ body,
   width: 100%;
   height: 100%;
   flex-shrink: 0;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .graph-grid-dot {
@@ -1506,6 +1508,12 @@ body,
   opacity: 1;
 }
 
+.graph-tether--focused {
+  stroke: var(--color-accent-solid);
+  stroke-width: 1.75;
+  opacity: 0.95;
+}
+
 .graph-tether--active.graph-tether--highlighted {
   stroke: var(--color-accent-solid);
 }
@@ -1515,7 +1523,7 @@ body,
 }
 
 .graph-tether--dimmed {
-  opacity: 0.2;
+  opacity: 0.15;
 }
 
 .graph-edge {
@@ -1560,7 +1568,7 @@ body,
 }
 
 .graph-edge--dimmed {
-  opacity: 0.2;
+  opacity: 0.15;
 }
 
 .graph-edge--faded {
@@ -1602,31 +1610,38 @@ body,
   fill: var(--color-bg-recessed);
   stroke: var(--color-border-strong);
   stroke-width: 1;
+  transition: opacity var(--transition-fast);
 }
 
 .graph-edge-count-text {
   fill: var(--color-text-muted);
   font-family: var(--font-mono);
   font-size: 9px;
+  transition: opacity var(--transition-fast);
 }
 
 .graph-tool {
   cursor: grab;
-  transition: opacity var(--transition-fast);
+  transition:
+    opacity var(--transition-fast),
+    transform var(--transition-fast);
 }
 
 .graph-tool--dimmed {
-  opacity: 0.28;
+  opacity: 0.24;
 }
 
 .graph-tool-rect {
   fill: var(--color-bg-recessed);
   stroke: transparent;
   stroke-width: 1;
-  transition: stroke var(--transition-fast);
+  transition:
+    fill var(--transition-fast),
+    stroke var(--transition-fast);
 }
 
 :where(.graph-tool:hover) .graph-tool-rect {
+  fill: var(--color-bg-elevated);
   stroke: var(--color-text-secondary);
 }
 
@@ -1640,6 +1655,10 @@ body,
 
 .graph-tool--dragging {
   cursor: grabbing;
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: scale(1.025);
+  filter: drop-shadow(0 4px 10px var(--color-bg-scrim));
 }
 
 .graph-tool--dragging .graph-tool-rect,
@@ -1674,6 +1693,7 @@ body,
   fill: var(--color-text-secondary);
   font-family: var(--font-mono);
   font-size: 10px;
+  transition: opacity var(--transition-fast);
 }
 
 .graph-tool-count--error {
@@ -1682,21 +1702,26 @@ body,
 
 .graph-actor {
   cursor: grab;
-  transition: opacity var(--transition-fast);
+  transition:
+    opacity var(--transition-fast),
+    transform var(--transition-fast);
 }
 
 .graph-actor--dimmed {
-  opacity: 0.28;
+  opacity: 0.24;
 }
 
 .graph-actor-rect {
   fill: var(--color-bg-surface);
   stroke: transparent;
   stroke-width: 1;
-  transition: stroke var(--transition-fast);
+  transition:
+    fill var(--transition-fast),
+    stroke var(--transition-fast);
 }
 
 :where(.graph-actor:hover) .graph-actor-rect {
+  fill: var(--color-bg-elevated);
   stroke: var(--color-text-secondary);
 }
 
@@ -1733,6 +1758,10 @@ body,
 
 .graph-actor--dragging {
   cursor: grabbing;
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: scale(1.018);
+  filter: drop-shadow(0 6px 14px var(--color-bg-scrim));
 }
 
 .graph-actor--dragging .graph-actor-rect,
@@ -1751,6 +1780,7 @@ body,
   fill: var(--color-text-secondary);
   font-family: var(--font-mono);
   font-size: 10px;
+  transition: opacity var(--transition-fast);
 }
 
 .graph-actor-label {
@@ -1764,6 +1794,7 @@ body,
   fill: var(--color-text-secondary);
   font-family: var(--font-mono);
   font-size: 10px;
+  transition: opacity var(--transition-fast);
 }
 
 .graph-actor-status--active {
@@ -1776,6 +1807,45 @@ body,
 
 .graph-actor-status--error {
   fill: var(--color-status-error);
+}
+
+.graph-svg--lod-compact
+  .graph-actor:not(.graph-actor--spotlight):not(.graph-actor--selected):not(
+    .graph-actor--dragging
+  ):not(:focus-visible)
+  .graph-actor-kind,
+.graph-svg--lod-compact
+  .graph-actor:not(.graph-actor--spotlight):not(.graph-actor--selected):not(
+    .graph-actor--dragging
+  ):not(:focus-visible)
+  .graph-actor-phase,
+.graph-svg--lod-compact
+  .graph-actor:not(.graph-actor--spotlight):not(.graph-actor--selected):not(
+    .graph-actor--dragging
+  ):not(:focus-visible)
+  .graph-actor-status {
+  opacity: 0;
+}
+
+.graph-svg--lod-compact
+  .graph-tool:not(.graph-tool--spotlight):not(.graph-tool--selected):not(
+    .graph-tool--dragging
+  ):not(:focus-visible)
+  .graph-tool-count {
+  opacity: 0;
+}
+
+.graph-svg--lod-compact
+  .graph-edge:not(.graph-edge--selected):not(.graph-edge--highlighted):not(
+    :focus-visible
+  )
+  .graph-edge-count-bg,
+.graph-svg--lod-compact
+  .graph-edge:not(.graph-edge--selected):not(.graph-edge--highlighted):not(
+    :focus-visible
+  )
+  .graph-edge-count-text {
+  opacity: 0;
 }
 
 .inspector-panel {
@@ -3946,6 +4016,21 @@ body,
   .options-overlay,
   .options-panel,
   .options-overlay--open .options-panel {
+    transition: none;
+    transform: none;
+  }
+
+  .graph-actor,
+  .graph-actor--dragging,
+  .graph-tool,
+  .graph-tool--dragging,
+  .graph-tether,
+  .graph-actor-kind,
+  .graph-actor-phase,
+  .graph-actor-status,
+  .graph-tool-count,
+  .graph-edge-count-bg,
+  .graph-edge-count-text {
     transition: none;
     transform: none;
   }
