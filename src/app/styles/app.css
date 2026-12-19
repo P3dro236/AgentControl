@@ -1414,7 +1414,7 @@ body,
   min-height: 0;
   position: relative;
   overflow: hidden;
-  background-color: var(--color-bg-app);
+  background-color: var(--color-bg-canvas);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1431,7 +1431,7 @@ body,
 }
 
 .graph-canvas--dimmed {
-  background-color: var(--color-bg-recessed);
+  background-color: var(--color-bg-canvas);
   padding: var(--space-4);
 }
 

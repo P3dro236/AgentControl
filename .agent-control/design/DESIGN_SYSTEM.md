@@ -16,6 +16,7 @@ Este documento registra **somente** decisões visuais já confirmadas na documen
 
 | Primitivo | Hex | Papel base |
 |---|---|---|
+| `--mineral-canvas-deep` | `#070807` | Fundo recessivo do mapa/grafo (contraste com as barras laterais) |
 | `--mineral-obsidian` | `#0E0F0E` | Fundo da aplicação e tinta sobre acento sólido |
 | `--mineral-recessed` | `#121412` | Superfícies recessivas, inputs e previews |
 | `--mineral-surface` | `#161816` | Cartões, painéis e barras |
@@ -35,6 +36,7 @@ Este documento registra **somente** decisões visuais já confirmadas na documen
 
 | Primitivo | Hex | Papel base |
 |---|---|---|
+| `--mineral-light-canvas-deep` | `#DCD8CE` | Fundo recessivo do mapa/grafo no modo claro |
 | `--mineral-light-canvas` | `#EFECE6` | Fundo da aplicação (calcário quente) |
 | `--mineral-light-recessed` | `#E5E2D9` | Superfícies recessivas, inputs e botões sem borda |
 | `--mineral-light-surface` | `#FAF9F6` | Cartões, painéis e nós do grafo |
@@ -52,7 +54,7 @@ Este documento registra **somente** decisões visuais já confirmadas na documen
 
 #### Camada 2 — Tokens semânticos por papel
 
-- **Superfícies:** `--color-bg-app`, `--color-bg-recessed`, `--color-bg-surface`, `--color-bg-elevated`.
+- **Superfícies:** `--color-bg-canvas` (mapa/grafo recessivo), `--color-bg-app`, `--color-bg-recessed`, `--color-bg-surface`, `--color-bg-elevated`.
 - **Bordas:** `--color-border-hairline`, `--color-border-strong`, `--color-border-control` (`>= 3:1` em controles e inputs).
 - **Texto:** `--color-text-primary`, `--color-text-secondary`, `--color-text-muted`.
 - **Acento e contraste:** `--color-accent-solid` (`#D96B43`), `--color-accent-ink` (`#0E0F0E` sobre `#D96B43` para contraste AA em botões primários), `--color-accent-subtle` (`rgba(217, 107, 67, 0.14)`).
