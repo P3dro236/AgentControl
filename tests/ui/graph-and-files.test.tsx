@@ -1539,6 +1539,214 @@ describe('SessionGraphCanvas', () => {
 
     expect(Math.abs(getRectX() - (startX + 20))).toBeLessThanOrEqual(0.2);
   });
+
+  it('evita hover preso em arestas: mantem ordem DOM estavel, reconcilia pointerMove/blur/mouseleave/pointerLeave, exclusividade mutua e wheel zoom', () => {
+    const base = createGraphFixture();
+    const graph: SessionGraphModel = {
+      ...base,
+      actors: [
+        ...base.actors,
+        {
+          id: 'sub-isolated',
+          kind: 'subagent',
+          label: 'Isolated',
+          status: 'idle',
+          fidelity: 'native',
+          isActive: false,
+          observedLate: false,
+          firstSeenAt: '2026-12-18T10:02:00.000Z',
+          lastSeenAt: '2026-12-18T10:02:00.000Z',
+          messageSentCount: 0,
+          messageReceivedCount: 0,
+          toolInvocationCount: 0,
+          failedToolCount: 0,
+          touchedFileCount: 0,
+        },
+      ],
+      edges: [
+        ...base.edges,
+        {
+          id: 'edge-2',
+          fromNodeId: 'sub-1',
+          toNodeId: 'agent-1',
+          hasOppositePair: true,
+          isReturnFlow: true,
+          hasDelegation: false,
+          messageCount: 1,
+          latestAt: '2026-12-18T10:04:00.000Z',
+          isActive: false,
+          fidelity: 'native',
+          previewText: 'Retorno',
+          messageIds: [],
+        },
+      ],
+    };
+    const { container } = render(
+      <SessionGraphCanvas
+        graph={graph}
+        loading={false}
+        layout="hierarchy"
+        selection={null}
+        onSelect={vi.fn()}
+        onChangeLayout={vi.fn()}
+        onRefresh={vi.fn()}
+      />,
+    );
+
+    const canvas = screen.getByTestId('graph-active-canvas');
+    const bgRect = canvas.querySelector('svg > rect') as SVGRectElement;
+    expect(bgRect).toBeTruthy();
+    const edgeButtons = Array.from(
+      container.querySelectorAll<SVGGElement>('g.graph-edge'),
+    );
+    expect(edgeButtons).toHaveLength(2);
+    const firstEdge = edgeButtons[0] as SVGGElement;
+    const secondEdge = edgeButtons[1] as SVGGElement;
+    const initialOrder = edgeButtons.map((el) =>
+      el.getAttribute('data-hover-edge'),
+    );
+
+    // 1. Hover em aresta NAO reordena <g className="graph-edge"> no DOM.
+    fireEvent.pointerEnter(firstEdge);
+    expect(firstEdge.classList.contains('graph-edge--highlighted')).toBe(true);
+    const hoveredOrder = Array.from(
+      container.querySelectorAll<SVGGElement>('g.graph-edge'),
+    ).map((el) => el.getAttribute('data-hover-edge'));
+    expect(hoveredOrder).toEqual(initialOrder);
+    expect(
+      container
+        .querySelector('g.graph-edge-overlays')
+        ?.getAttribute('pointer-events'),
+    ).toBe('none');
+
+    // 2. Sem pointerLeave na aresta, pointerMove no fundo limpa hover imediatamente.
+    fireEvent.pointerMove(bgRect, {
+      pointerType: 'mouse',
+      buttons: 0,
+      clientX: 10,
+      clientY: 10,
+    });
+    expect(firstEdge.classList.contains('graph-edge--highlighted')).toBe(false);
+    expect(container.querySelectorAll('.graph-edge-port')).toHaveLength(0);
+
+    // 3. pointerLeave no container do canvas, window blur e document mouseleave limpam hover.
+    fireEvent.pointerEnter(firstEdge);
+    expect(firstEdge.classList.contains('graph-edge--highlighted')).toBe(true);
+    fireEvent.pointerLeave(canvas);
+    expect(firstEdge.classList.contains('graph-edge--highlighted')).toBe(false);
+
+    fireEvent.pointerEnter(firstEdge);
+    expect(firstEdge.classList.contains('graph-edge--highlighted')).toBe(true);
+    act(() => {
+      window.dispatchEvent(new Event('blur'));
+    });
+    expect(firstEdge.classList.contains('graph-edge--highlighted')).toBe(false);
+
+    fireEvent.pointerEnter(firstEdge);
+    expect(firstEdge.classList.contains('graph-edge--highlighted')).toBe(true);
+    act(() => {
+      document.dispatchEvent(new MouseEvent('mouseleave'));
+    });
+    expect(firstEdge.classList.contains('graph-edge--highlighted')).toBe(false);
+
+    // 4. Hover mutuamente exclusivo: entrar em ator isolado limpa hover preso na aresta;
+    //    entrar na segunda aresta limpa a primeira e destaca apenas a segunda.
+    const isolatedActor = screen.getByRole('button', {
+      name: 'Subagente Isolated',
+    });
+    fireEvent.pointerEnter(firstEdge);
+    expect(firstEdge.classList.contains('graph-edge--highlighted')).toBe(true);
+    fireEvent.pointerEnter(isolatedActor);
+    expect(firstEdge.classList.contains('graph-edge--highlighted')).toBe(false);
+    expect(isolatedActor.classList.contains('graph-actor--spotlight')).toBe(
+      true,
+    );
+
+    fireEvent.pointerEnter(secondEdge);
+    expect(firstEdge.classList.contains('graph-edge--highlighted')).toBe(false);
+    expect(secondEdge.classList.contains('graph-edge--highlighted')).toBe(true);
+    expect(isolatedActor.classList.contains('graph-actor--spotlight')).toBe(
+      false,
+    );
+    fireEvent.pointerLeave(secondEdge);
+    expect(secondEdge.classList.contains('graph-edge--highlighted')).toBe(
+      false,
+    );
+
+    // 5. visibilitychange com document.hidden = true limpa hover preso.
+    fireEvent.pointerEnter(firstEdge);
+    expect(firstEdge.classList.contains('graph-edge--highlighted')).toBe(true);
+    const origHidden = Object.getOwnPropertyDescriptor(document, 'hidden');
+    Object.defineProperty(document, 'hidden', {
+      configurable: true,
+      get: () => true,
+    });
+    try {
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      expect(firstEdge.classList.contains('graph-edge--highlighted')).toBe(
+        false,
+      );
+    } finally {
+      if (origHidden) {
+        Object.defineProperty(document, 'hidden', origHidden);
+      } else {
+        delete (document as { hidden?: boolean }).hidden;
+      }
+    }
+
+    // 6. Wheel zoom reconcilia hover apos commit do SVG transform (inclusive em lerp).
+    const origElementFromPoint = document.elementFromPoint;
+    const env = setupInteractiveMotionEnv(9000);
+    let currentHit: Element = firstEdge;
+    document.elementFromPoint = vi.fn(() => currentHit);
+    Object.defineProperty(canvas, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => ({
+        left: 0,
+        top: 0,
+        width: 800,
+        height: 600,
+        right: 800,
+        bottom: 600,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      }),
+    });
+    try {
+      fireEvent.pointerEnter(firstEdge);
+      expect(firstEdge.classList.contains('graph-edge--highlighted')).toBe(
+        true,
+      );
+      act(() => {
+        canvas.dispatchEvent(
+          new WheelEvent('wheel', {
+            deltaY: -100,
+            clientX: 400,
+            clientY: 300,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      });
+      // Frame 1 ainda acerta a aresta -> mantem highlight.
+      expect(env.flushRaf(1)).toBe(1);
+      expect(firstEdge.classList.contains('graph-edge--highlighted')).toBe(
+        true,
+      );
+      // Frame 2 apos lerp move aresta para fora do cursor -> limpa highlight automaticamente.
+      currentHit = bgRect;
+      expect(env.flushRaf(1)).toBe(1);
+      expect(firstEdge.classList.contains('graph-edge--highlighted')).toBe(
+        false,
+      );
+    } finally {
+      document.elementFromPoint = origElementFromPoint;
+      env.restore();
+    }
+  });
 });
 
 describe('GraphInspectorPanel', () => {

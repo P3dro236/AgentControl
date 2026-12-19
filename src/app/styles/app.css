@@ -1573,28 +1573,36 @@ body,
   opacity: 1;
 }
 
+.graph-edge-overlays {
+  pointer-events: none;
+}
+
 .graph-edge-port {
   fill: var(--color-bg-surface);
   stroke: var(--color-accent-solid);
   stroke-width: 1.5;
+  pointer-events: none;
 }
 
 .graph-edge-label-bg {
   fill: var(--color-bg-surface);
   stroke: var(--color-border-strong);
   stroke-width: 1;
+  pointer-events: none;
 }
 
 .graph-edge-label {
   fill: var(--color-text-secondary);
   font-family: var(--font-mono);
   font-size: 9.5px;
+  pointer-events: none;
 }
 
 .graph-edge-count-bg {
   fill: var(--color-bg-recessed);
   stroke: var(--color-border-strong);
   stroke-width: 1;
+  pointer-events: none;
   transition: opacity var(--transition-fast);
 }
 
@@ -1602,6 +1610,7 @@ body,
   fill: var(--color-text-muted);
   font-family: var(--font-mono);
   font-size: 9px;
+  pointer-events: none;
   transition: opacity var(--transition-fast);
 }
 

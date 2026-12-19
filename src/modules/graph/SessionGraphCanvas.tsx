@@ -73,6 +73,53 @@ const DRAG_THRESHOLD = 4;
 const DEFAULT_VIEW: CanvasViewState = { zoom: 1, pan: { x: 0, y: 0 } };
 const EMPTY_OVERRIDES: GraphPositionOverrides = {};
 
+interface HoverState {
+  readonly actorId: string | null;
+  readonly toolId: string | null;
+  readonly edgeId: string | null;
+}
+
+const EMPTY_HOVER: HoverState = {
+  actorId: null,
+  toolId: null,
+  edgeId: null,
+};
+
+function isSameHoverState(a: HoverState, b: HoverState): boolean {
+  return (
+    a.actorId === b.actorId && a.toolId === b.toolId && a.edgeId === b.edgeId
+  );
+}
+
+function resolveHoverFromTarget(target: EventTarget | null): HoverState {
+  if (!(target instanceof Element)) {
+    return EMPTY_HOVER;
+  }
+  const hit = target.closest(
+    '[data-hover-edge], [data-hover-actor], [data-hover-tool]',
+  );
+  if (!hit) {
+    return EMPTY_HOVER;
+  }
+  const edgeId = hit.getAttribute('data-hover-edge');
+  if (edgeId) {
+    return { actorId: null, toolId: null, edgeId };
+  }
+  const toolId = hit.getAttribute('data-hover-tool');
+  if (toolId) {
+    return {
+      actorId: hit.getAttribute('data-hover-tool-agent'),
+      toolId,
+      edgeId: null,
+    };
+  }
+  const actorId = hit.getAttribute('data-hover-actor');
+  if (actorId) {
+    return { actorId, toolId: null, edgeId: null };
+  }
+  return EMPTY_HOVER;
+}
+
 function clampZoom(value: number): number {
   const clamped = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, value));
   return Math.round(clamped * 1000) / 1000;
@@ -188,9 +235,51 @@ export function SessionGraphCanvas({
   const [connectorMode, setConnectorMode] =
     useState<ConnectorDisplayMode>('clean');
   const [snapEnabled, setSnapEnabled] = useState(false);
-  const [hoveredActorId, setHoveredActorId] = useState<string | null>(null);
-  const [hoveredToolId, setHoveredToolId] = useState<string | null>(null);
-  const [hoveredEdgeId, setHoveredEdgeId] = useState<string | null>(null);
+  const [hoverState, setHoverStateInternal] = useState<HoverState>(EMPTY_HOVER);
+  const hoverRef = useRef<HoverState>(EMPTY_HOVER);
+  const lastPointerRef = useRef<{
+    readonly clientX: number;
+    readonly clientY: number;
+  } | null>(null);
+  const hoveredActorId = hoverState.actorId;
+  const hoveredToolId = hoverState.toolId;
+  const hoveredEdgeId = hoverState.edgeId;
+
+  const setHoverState = useCallback((next: HoverState) => {
+    if (isSameHoverState(hoverRef.current, next)) {
+      return;
+    }
+    hoverRef.current = next;
+    setHoverStateInternal(next);
+  }, []);
+
+  const clearHover = useCallback(() => {
+    setHoverState(EMPTY_HOVER);
+  }, [setHoverState]);
+
+  const clearHoverAndPointer = useCallback(() => {
+    lastPointerRef.current = null;
+    clearHover();
+  }, [clearHover]);
+
+  const syncHoverFromTarget = useCallback(
+    (target: EventTarget | null) => {
+      setHoverState(resolveHoverFromTarget(target));
+    },
+    [setHoverState],
+  );
+
+  const syncHoverAtPoint = useCallback(
+    (clientX: number, clientY: number, fallbackTarget: EventTarget | null) => {
+      if (typeof document.elementFromPoint === 'function') {
+        syncHoverFromTarget(document.elementFromPoint(clientX, clientY));
+        return;
+      }
+      syncHoverFromTarget(fallbackTarget);
+    },
+    [syncHoverFromTarget],
+  );
+
   const [draggingKey, setDraggingKey] = useState<string | null>(null);
   const [alignmentGuides, setAlignmentGuides] = useState<
     readonly AlignmentGuide[]
@@ -467,11 +556,9 @@ export function SessionGraphCanvas({
     setAlignmentGuides([]);
     commitCollidedKeys([]);
     setIsPanning(false);
-    setHoveredActorId(null);
-    setHoveredToolId(null);
-    setHoveredEdgeId(null);
+    clearHover();
     commitViewImmediate(DEFAULT_VIEW);
-  }, [resetKey, stopRaf, commitViewImmediate, commitCollidedKeys]);
+  }, [resetKey, stopRaf, commitViewImmediate, commitCollidedKeys, clearHover]);
 
   // Só aplica auto-fit quando o canvas estiver realmente montado (!loading && !isEmpty && scene).
   useEffect(() => {
@@ -534,6 +621,10 @@ export function SessionGraphCanvas({
           }
         : { zoom: nextZoom, pan: base.pan };
 
+      lastPointerRef.current = {
+        clientX: event.clientX,
+        clientY: event.clientY,
+      };
       targetViewRef.current = nextView;
       if (isInteractiveMotionEnabled()) {
         scheduleRaf();
@@ -543,8 +634,76 @@ export function SessionGraphCanvas({
       }
     };
     container.addEventListener('wheel', onWheel, { passive: false });
-    return () => container.removeEventListener('wheel', onWheel);
+    return () => {
+      container.removeEventListener('wheel', onWheel);
+    };
   }, [loading, isEmpty, scheduleRaf]);
+
+  // Reconcilia hover após o commit do SVG transform (wheel lerp, zoom e pan por teclado).
+  useEffect(() => {
+    void view.zoom;
+    void view.pan.x;
+    void view.pan.y;
+    if (
+      cardDragRef.current ||
+      panDragRef.current ||
+      isSameHoverState(hoverRef.current, EMPTY_HOVER)
+    ) {
+      return;
+    }
+    const pos = lastPointerRef.current;
+    if (!pos || typeof document.elementFromPoint !== 'function') {
+      return;
+    }
+    syncHoverFromTarget(document.elementFromPoint(pos.clientX, pos.clientY));
+  }, [view, syncHoverFromTarget]);
+
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        clearHoverAndPointer();
+      }
+    };
+    window.addEventListener('blur', clearHoverAndPointer);
+    document.addEventListener('mouseleave', clearHoverAndPointer);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.removeEventListener('blur', clearHoverAndPointer);
+      document.removeEventListener('mouseleave', clearHoverAndPointer);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [clearHoverAndPointer]);
+
+  useEffect(() => {
+    const current = hoverRef.current;
+    if (isSameHoverState(current, EMPTY_HOVER)) {
+      return;
+    }
+    if (!scene) {
+      clearHover();
+      return;
+    }
+    if (
+      current.edgeId !== null &&
+      !scene.edges.some((e) => e.id === current.edgeId)
+    ) {
+      clearHover();
+      return;
+    }
+    if (
+      current.toolId !== null &&
+      !scene.tools.some((t) => t.tool.id === current.toolId)
+    ) {
+      clearHover();
+      return;
+    }
+    if (
+      current.actorId !== null &&
+      !scene.actors.some((a) => a.actor.id === current.actorId)
+    ) {
+      clearHover();
+    }
+  }, [scene, clearHover]);
 
   const handleResetLayout = () => {
     stopRaf();
@@ -591,9 +750,10 @@ export function SessionGraphCanvas({
     setIsPanning(false);
     setAlignmentGuides([]);
     setRenderOverrides(null);
+    clearHover();
     commitCollidedKeys([]);
     physicsRef.current = new GraphPhysicsEngine();
-  }, [clearPendingDragListeners, commitCollidedKeys]);
+  }, [clearPendingDragListeners, clearHover, commitCollidedKeys]);
 
   useEffect(() => {
     if (loading || isEmpty) {
@@ -617,6 +777,9 @@ export function SessionGraphCanvas({
       return;
     }
     event.stopPropagation();
+    if (hoverRef.current.edgeId !== null) {
+      clearHover();
+    }
     const rect = canvasRef.current?.getBoundingClientRect();
     const hasRect = Boolean(rect && rect.width > 0 && rect.height > 0);
     const sx = hasRect && rect ? event.clientX - rect.left : event.clientX;
@@ -677,6 +840,7 @@ export function SessionGraphCanvas({
     if (target?.closest('.graph-actor, .graph-tool, .graph-edge')) {
       return;
     }
+    clearHover();
     panDragRef.current = {
       pointerId: event.pointerId,
       startX: event.clientX,
@@ -690,11 +854,20 @@ export function SessionGraphCanvas({
   };
 
   const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    lastPointerRef.current = {
+      clientX: event.clientX,
+      clientY: event.clientY,
+    };
     if (event.pointerType === 'mouse' && (event.buttons & 1) === 0) {
       if (cardDragRef.current || panDragRef.current) {
         endPointerInteraction(event);
+      } else {
+        syncHoverFromTarget(event.target);
       }
       return;
+    }
+    if (!cardDragRef.current && !panDragRef.current) {
+      syncHoverFromTarget(event.target);
     }
     const cardDrag = cardDragRef.current;
     if (cardDrag && cardDrag.pointerId === event.pointerId) {
@@ -936,6 +1109,15 @@ export function SessionGraphCanvas({
           persistStoredPositions(overridesRef.current);
         }
       }
+      if (event.type === 'pointerup') {
+        if (wasCaptured) {
+          syncHoverAtPoint(event.clientX, event.clientY, event.target);
+        } else {
+          syncHoverFromTarget(event.target);
+        }
+      } else {
+        clearHover();
+      }
       return;
     }
 
@@ -949,8 +1131,13 @@ export function SessionGraphCanvas({
     if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
-    if (!didPan && event.type === 'pointerup') {
-      onSelect(null);
+    if (event.type === 'pointerup') {
+      syncHoverAtPoint(event.clientX, event.clientY, event.target);
+      if (!didPan) {
+        onSelect(null);
+      }
+    } else {
+      clearHover();
     }
   };
 
@@ -1066,32 +1253,58 @@ export function SessionGraphCanvas({
     return ids;
   }, [adjacencyByActorId, scene, focusedActorId, focusedEdgeId]);
 
+  // Nunca reordenar <g className="graph-edge"> por hover para nao engolir pointerleave no Chromium/Electron.
   const orderedEdges = useMemo(() => {
     if (!scene) {
       return [];
     }
     return [...scene.edges].sort((a, b) => {
-      const aSelected =
-        (selection?.kind === 'edge' && selection.id === a.id) ||
-        hoveredEdgeId === a.id;
-      const bSelected =
-        (selection?.kind === 'edge' && selection.id === b.id) ||
-        hoveredEdgeId === b.id;
+      const aSelected = selection?.kind === 'edge' && selection.id === a.id;
+      const bSelected = selection?.kind === 'edge' && selection.id === b.id;
       if (aSelected !== bSelected) {
         return aSelected ? 1 : -1;
       }
-      const aConnected =
-        focusedActorId !== null &&
-        (a.fromNodeId === focusedActorId || a.toNodeId === focusedActorId);
-      const bConnected =
-        focusedActorId !== null &&
-        (b.fromNodeId === focusedActorId || b.toNodeId === focusedActorId);
-      if (aConnected !== bConnected) {
-        return aConnected ? 1 : -1;
-      }
-      return 0;
+      const aPrimary = a.hasDelegation && !a.isReturnFlow ? 1 : 0;
+      const bPrimary = b.hasDelegation && !b.isReturnFlow ? 1 : 0;
+      return aPrimary - bPrimary;
     });
-  }, [scene, selection, hoveredEdgeId, focusedActorId]);
+  }, [scene, selection]);
+
+  const edgeOverlays = useMemo(() => {
+    if (!scene) {
+      return [];
+    }
+    return scene.edges
+      .filter((edge) => {
+        const selected = selection?.kind === 'edge' && selection.id === edge.id;
+        const isHighlighted =
+          focusedEdgeId === edge.id ||
+          (focusedActorId !== null &&
+            (edge.fromNodeId === focusedActorId ||
+              edge.toNodeId === focusedActorId));
+        return connectorMode === 'all' || selected || isHighlighted;
+      })
+      .sort((a, b) => {
+        const aTop =
+          (selection?.kind === 'edge' && selection.id === a.id) ||
+          hoveredEdgeId === a.id
+            ? 1
+            : 0;
+        const bTop =
+          (selection?.kind === 'edge' && selection.id === b.id) ||
+          hoveredEdgeId === b.id
+            ? 1
+            : 0;
+        return aTop - bTop;
+      });
+  }, [
+    scene,
+    selection,
+    connectorMode,
+    focusedEdgeId,
+    focusedActorId,
+    hoveredEdgeId,
+  ]);
 
   const orderedTools = useMemo(() => {
     if (!scene) {
@@ -1223,6 +1436,7 @@ export function SessionGraphCanvas({
           onPointerMove={handlePointerMove}
           onPointerUp={endPointerInteraction}
           onPointerCancel={endPointerInteraction}
+          onPointerLeave={clearHoverAndPointer}
           onLostPointerCapture={endPointerInteraction}
           onKeyDown={handleCanvasKeyDown}
         >
@@ -1393,7 +1607,6 @@ export function SessionGraphCanvas({
                   connectorMode === 'clean' &&
                   !edge.isReturnFlow &&
                   Boolean(edge.edge && edge.edge.messageCount > 1);
-                const showPorts = selected || isHighlighted;
 
                 const selectEdge = () =>
                   onSelect({
@@ -1407,6 +1620,7 @@ export function SessionGraphCanvas({
                   // biome-ignore lint/a11y/useSemanticElements: elemento SVG <g> atua como botão acessível dentro do canvas vetorial
                   <g
                     key={edge.id}
+                    data-hover-edge={edge.id}
                     className={`graph-edge ${visibilityClass}`.trim()}
                     role="button"
                     tabIndex={0}
@@ -1414,12 +1628,18 @@ export function SessionGraphCanvas({
                     aria-label={`Conexão ${edge.label} de ${edge.fromNodeId} para ${edge.toNodeId}`}
                     onClick={selectEdge}
                     onKeyDown={(e) => handleSvgKey(e, selectEdge)}
-                    onPointerEnter={() => setHoveredEdgeId(edge.id)}
-                    onPointerLeave={() =>
-                      setHoveredEdgeId((prev) =>
-                        prev === edge.id ? null : prev,
-                      )
+                    onPointerEnter={() =>
+                      setHoverState({
+                        actorId: null,
+                        toolId: null,
+                        edgeId: edge.id,
+                      })
                     }
+                    onPointerLeave={() => {
+                      if (hoverRef.current.edgeId === edge.id) {
+                        clearHover();
+                      }
+                    }}
                   >
                     <path d={edge.d} className="graph-edge-hit" />
                     <path
@@ -1435,42 +1655,6 @@ export function SessionGraphCanvas({
                       }
                       markerEnd={marker}
                     />
-                    {showPorts && (
-                      <>
-                        <circle
-                          cx={edge.sourceAnchor.x}
-                          cy={edge.sourceAnchor.y}
-                          r={3}
-                          className="graph-edge-port"
-                        />
-                        <circle
-                          cx={edge.targetAnchor.x}
-                          cy={edge.targetAnchor.y}
-                          r={3}
-                          className="graph-edge-port"
-                        />
-                      </>
-                    )}
-                    {showFullLabel && (
-                      <>
-                        <rect
-                          x={edge.labelX - 58}
-                          y={edge.labelY - 10}
-                          width={116}
-                          height={18}
-                          rx={4}
-                          className="graph-edge-label-bg"
-                        />
-                        <text
-                          x={edge.labelX}
-                          y={edge.labelY + 2}
-                          textAnchor="middle"
-                          className="graph-edge-label"
-                        >
-                          {truncateSvg(edge.label, 18)}
-                        </text>
-                      </>
-                    )}
                     {showCompactCount && edge.edge && (
                       <>
                         <rect
@@ -1494,6 +1678,56 @@ export function SessionGraphCanvas({
                   </g>
                 );
               })}
+
+              {/* Overlays de arestas (portas e rótulos completos) fora do <g> interativo com pointer-events: none */}
+              <g className="graph-edge-overlays" pointerEvents="none">
+                {edgeOverlays.map((edge) => {
+                  const selected =
+                    selection?.kind === 'edge' && selection.id === edge.id;
+                  const isHighlighted =
+                    focusedEdgeId === edge.id ||
+                    (focusedActorId !== null &&
+                      (edge.fromNodeId === focusedActorId ||
+                        edge.toNodeId === focusedActorId));
+                  const showPorts = selected || isHighlighted;
+                  return (
+                    <g key={`overlay:${edge.id}`}>
+                      {showPorts && (
+                        <>
+                          <circle
+                            cx={edge.sourceAnchor.x}
+                            cy={edge.sourceAnchor.y}
+                            r={3}
+                            className="graph-edge-port"
+                          />
+                          <circle
+                            cx={edge.targetAnchor.x}
+                            cy={edge.targetAnchor.y}
+                            r={3}
+                            className="graph-edge-port"
+                          />
+                        </>
+                      )}
+                      <rect
+                        x={edge.labelX - 58}
+                        y={edge.labelY - 10}
+                        width={116}
+                        height={18}
+                        rx={4}
+                        className="graph-edge-label-bg"
+                      />
+                      <text
+                        x={edge.labelX}
+                        y={edge.labelY + 2}
+                        textAnchor="middle"
+                        className="graph-edge-label"
+                      >
+                        {truncateSvg(edge.label, 18)}
+                      </text>
+                    </g>
+                  );
+                })}
+              </g>
 
               {/* Nós auxiliares de ferramentas (pílulas arrastáveis) */}
               {orderedTools.map(({ tool, x, y, width, height }) => {
@@ -1537,6 +1771,8 @@ export function SessionGraphCanvas({
                   // biome-ignore lint/a11y/useSemanticElements: elemento SVG <g> atua como botão acessível dentro do canvas vetorial
                   <g
                     key={tool.id}
+                    data-hover-tool={tool.id}
+                    data-hover-tool-agent={tool.agentId}
                     className={toolClasses}
                     role="button"
                     tabIndex={0}
@@ -1545,17 +1781,17 @@ export function SessionGraphCanvas({
                     onPointerDown={(e) =>
                       startCardDrag(e, posKey, 'tool', x, y)
                     }
-                    onPointerEnter={() => {
-                      setHoveredActorId(tool.agentId);
-                      setHoveredToolId(tool.id);
-                    }}
+                    onPointerEnter={() =>
+                      setHoverState({
+                        actorId: tool.agentId,
+                        toolId: tool.id,
+                        edgeId: null,
+                      })
+                    }
                     onPointerLeave={() => {
-                      setHoveredActorId((prev) =>
-                        prev === tool.agentId ? null : prev,
-                      );
-                      setHoveredToolId((prev) =>
-                        prev === tool.id ? null : prev,
-                      );
+                      if (hoverRef.current.toolId === tool.id) {
+                        clearHover();
+                      }
                     }}
                     onClick={selectTool}
                     onKeyDown={(e) => handleSvgKey(e, selectTool)}
@@ -1653,6 +1889,7 @@ export function SessionGraphCanvas({
                   // biome-ignore lint/a11y/useSemanticElements: elemento SVG <g> atua como botão acessível dentro do canvas vetorial
                   <g
                     key={actor.id}
+                    data-hover-actor={actor.id}
                     className={actorClasses}
                     role="button"
                     tabIndex={0}
@@ -1661,12 +1898,21 @@ export function SessionGraphCanvas({
                     onPointerDown={(e) =>
                       startCardDrag(e, posKey, 'actor', x, y)
                     }
-                    onPointerEnter={() => setHoveredActorId(actor.id)}
-                    onPointerLeave={() =>
-                      setHoveredActorId((prev) =>
-                        prev === actor.id ? null : prev,
-                      )
+                    onPointerEnter={() =>
+                      setHoverState({
+                        actorId: actor.id,
+                        toolId: null,
+                        edgeId: null,
+                      })
                     }
+                    onPointerLeave={() => {
+                      if (
+                        hoverRef.current.actorId === actor.id &&
+                        hoverRef.current.toolId === null
+                      ) {
+                        clearHover();
+                      }
+                    }}
                     onClick={selectActor}
                     onKeyDown={(e) => handleSvgKey(e, selectActor)}
                   >
