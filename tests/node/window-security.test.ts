@@ -3,6 +3,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mockState = vi.hoisted(() => ({
   listeners: new Map<string, (...args: unknown[]) => void>(),
   windowOpenHandler: undefined as (() => { action: string }) | undefined,
+  permissionRequestHandler: undefined as
+    | ((
+        wc: unknown,
+        perm: string,
+        callback: (granted: boolean) => void,
+      ) => void)
+    | undefined,
+  permissionCheckHandler: undefined as (() => boolean) | undefined,
   headersHandler: undefined as
     | ((
         details: { responseHeaders?: Record<string, string[]> },
@@ -25,6 +33,16 @@ vi.mock('electron', () => {
           ) => {
             mockState.headersHandler = handler;
           },
+        },
+        setPermissionRequestHandler: (
+          handler: typeof mockState.permissionRequestHandler,
+        ) => {
+          mockState.permissionRequestHandler = handler;
+        },
+        setPermissionCheckHandler: (
+          handler: typeof mockState.permissionCheckHandler,
+        ) => {
+          mockState.permissionCheckHandler = handler;
         },
       },
       setWindowOpenHandler: (handler: typeof mockState.windowOpenHandler) => {
@@ -129,6 +147,17 @@ describe('createMainWindow e politicas de seguranca Electron', () => {
     expect(headers['Content-Security-Policy']?.[0]).toBe(
       buildContentSecurityPolicy(undefined),
     );
+
+    const permCallback = vi.fn();
+    mockState.permissionRequestHandler?.({}, 'media', permCallback);
+    expect(permCallback).toHaveBeenCalledWith(false);
+    expect(mockState.permissionCheckHandler?.()).toBe(false);
+
+    const willRedirect = mockState.listeners.get('will-redirect');
+    expect(willRedirect).toBeDefined();
+    const preventRedirect = vi.fn();
+    willRedirect?.({ preventDefault: preventRedirect }, 'https://evil.example');
+    expect(preventRedirect).toHaveBeenCalledTimes(1);
   });
 
   it('encaminha falha de loadFile para onLoadError sem deixar promise sem tratamento', async () => {

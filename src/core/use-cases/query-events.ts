@@ -465,7 +465,8 @@ export class ListSessionsUseCase {
   ): boolean {
     const stats = visibilityStats?.get(session.id);
     if (stats) {
-      // Subagente orfao: primeiro evento cronologico da sessao e uma mensagem inbound de subagent/pai.
+      // Subagente orfao: primeiro evento de atividade da sessao e uma mensagem inbound de subagent/pai
+      // (ignora `session.started`/`adapter.diagnostic`/`phase.changed` que podem chegar antes via hook).
       if (
         stats.firstEventType === CANONICAL_EVENT_TYPES.AGENT_MESSAGE_RECEIVED &&
         stats.firstEventActorKind === 'subagent'
@@ -496,7 +497,13 @@ export class ListSessionsUseCase {
     if (sample.length === 0) {
       return false;
     }
-    const first = sample[0]?.event;
+    const first =
+      sample.find(
+        (record) =>
+          record.event.type !== CANONICAL_EVENT_TYPES.SESSION_STARTED &&
+          record.event.type !== CANONICAL_EVENT_TYPES.ADAPTER_DIAGNOSTIC &&
+          record.event.type !== CANONICAL_EVENT_TYPES.PHASE_CHANGED,
+      )?.event ?? sample[0]?.event;
     if (
       first?.type === CANONICAL_EVENT_TYPES.AGENT_MESSAGE_RECEIVED &&
       first.actor?.kind === 'subagent'

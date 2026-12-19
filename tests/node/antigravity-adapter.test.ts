@@ -21,7 +21,11 @@ import {
   AntigravityAdapter,
   FINISHED_TURN_IDLE_MS,
 } from '../../src/adapters/harness/antigravity/antigravity-adapter';
-import { buildDiagnosticRuleContent } from '../../src/adapters/harness/antigravity/collector-template';
+import {
+  buildCollectorScriptContent,
+  buildDiagnosticRuleContent,
+} from '../../src/adapters/harness/antigravity/collector-template';
+import { parseAntigravityHookRecord } from '../../src/adapters/harness/antigravity/hook-parser';
 import { CANONICAL_EVENT_TYPES } from '../../src/core/events';
 import { IngestEventsUseCase } from '../../src/core/use-cases/ingest-events';
 import { RegisterProjectUseCase } from '../../src/core/use-cases/manage-projects';
@@ -1260,5 +1264,444 @@ describe('AntigravityAdapter (E2E e contrato)', () => {
     } finally {
       persistence.close();
     }
+  });
+
+  it('vincula workers do /swarm (add/kill fora de ordem, swarm_wait e backfill retroativo) dentro da sessão pai', () => {
+    const root = makeTempDir('ac-ag-swarm-');
+    const dataDir = join(root, 'data');
+    const geminiHome = join(root, '.gemini');
+    const projectDir = join(root, 'demo-swarm');
+    mkdirSync(projectDir, { recursive: true });
+    const projPosix = projectDir.replace(/\\/g, '/');
+
+    const coordId = '10000000-0000-4000-8000-000000000001';
+    const workerA = '20000000-0000-4000-8000-000000000002';
+    const workerB = '30000000-0000-4000-8000-000000000003';
+    const workerBackfill = '40000000-0000-4000-8000-000000000004';
+
+    const makeTranscriptPath = (convId: string) => {
+      const dir = join(
+        geminiHome,
+        'antigravity',
+        'brain',
+        convId,
+        '.system_generated',
+        'logs',
+      );
+      mkdirSync(dir, { recursive: true });
+      return join(dir, 'transcript.jsonl');
+    };
+
+    const t0 = new Date('2026-12-19T06:00:00.000Z');
+    const coordPath = makeTranscriptPath(coordId);
+    const workerAPath = makeTranscriptPath(workerA);
+    const workerBPath = makeTranscriptPath(workerB);
+    const workerBfPath = makeTranscriptPath(workerBackfill);
+
+    const writeLines = (path: string, items: unknown[]) => {
+      writeFileSync(
+        path,
+        `${items.map((item) => JSON.stringify(item)).join('\n')}\n`,
+        'utf8',
+      );
+    };
+
+    // Coordenador chama swarm add para worker-a e worker-b no mesmo turno, retornando fora de ordem.
+    writeLines(coordPath, [
+      {
+        step_index: 0,
+        source: 'USER_EXPLICIT',
+        type: 'USER_INPUT',
+        status: 'DONE',
+        created_at: t0.toISOString(),
+        content: `/swarm auditar ${projPosix}`,
+      },
+      {
+        step_index: 1,
+        source: 'MODEL',
+        type: 'PLANNER_RESPONSE',
+        status: 'DONE',
+        created_at: new Date(t0.getTime() + 1_000).toISOString(),
+        tool_calls: [
+          {
+            name: 'swarm',
+            args: {
+              action: '"add"',
+              name: '"core-audit"',
+              brief: '"Auditar src/core"',
+            },
+          },
+          {
+            name: 'swarm',
+            args: {
+              action: '"add"',
+              name: '"ui-audit"',
+              brief: '"Auditar src/app"',
+            },
+          },
+        ],
+      },
+      // Respostas fora de ordem: ui-audit chega primeiro!
+      {
+        step_index: 2,
+        source: 'MODEL',
+        type: 'GENERIC',
+        status: 'DONE',
+        created_at: new Date(t0.getTime() + 2_000).toISOString(),
+        content: `Created At: ${t0.toISOString()}\nCompleted At: ${new Date(t0.getTime() + 2_000).toISOString()}\n{"status":"added","name":"ui-audit","conversation_id":"${workerB}"}`,
+      },
+      {
+        step_index: 3,
+        source: 'MODEL',
+        type: 'GENERIC',
+        status: 'DONE',
+        created_at: new Date(t0.getTime() + 3_000).toISOString(),
+        content: `Created At: ${t0.toISOString()}\nCompleted At: ${new Date(t0.getTime() + 3_000).toISOString()}\n{"status":"added","name":"core-audit","conversation_id":"${workerA}"}`,
+      },
+    ]);
+
+    writeLines(workerAPath, [
+      {
+        step_index: 0,
+        source: 'SYSTEM',
+        type: 'SYSTEM_MESSAGE',
+        status: 'DONE',
+        created_at: new Date(t0.getTime() + 3_000).toISOString(),
+        content: `<SYSTEM_MESSAGE>\n[Message] timestamp=${t0.toISOString()} sender=${coordId} priority=MESSAGE_PRIORITY_HIGH content=You have just started. Your assignment (recorded on the board as #1 for @core-audit): auditar ${projPosix}\n</SYSTEM_MESSAGE>`,
+      },
+      {
+        step_index: 1,
+        source: 'MODEL',
+        type: 'PLANNER_RESPONSE',
+        status: 'DONE',
+        created_at: new Date(t0.getTime() + 4_000).toISOString(),
+        tool_calls: [{ name: 'swarm_wait', args: { since: '1' } }],
+      },
+      {
+        step_index: 2,
+        source: 'MODEL',
+        type: 'GENERIC',
+        status: 'DONE',
+        created_at: new Date(t0.getTime() + 5_000).toISOString(),
+        content:
+          'Waiting for a message that calls on you by name, or on @all posted after #1.',
+      },
+    ]);
+
+    writeLines(workerBPath, [
+      {
+        step_index: 0,
+        source: 'SYSTEM',
+        type: 'SYSTEM_MESSAGE',
+        status: 'DONE',
+        created_at: new Date(t0.getTime() + 2_000).toISOString(),
+        content: `<SYSTEM_MESSAGE>\n[Message] timestamp=${t0.toISOString()} sender=${coordId} priority=MESSAGE_PRIORITY_HIGH content=You have just started. Your assignment (recorded on the board as #2 for @ui-audit): auditar ${projPosix}\n</SYSTEM_MESSAGE>`,
+      },
+    ]);
+
+    // Worker órfão simulando banco já ingerido antes do suporte a swarm (sem AGENT_DELEGATED no pai).
+    writeLines(workerBfPath, [
+      {
+        step_index: 0,
+        source: 'SYSTEM',
+        type: 'SYSTEM_MESSAGE',
+        status: 'DONE',
+        created_at: new Date(t0.getTime() + 3_500).toISOString(),
+        content: `<SYSTEM_MESSAGE>\n[Message] timestamp=${t0.toISOString()} sender=${coordId} priority=MESSAGE_PRIORITY_HIGH content=You have just started. Your assignment (recorded on the board as #3 for @verifier): verificar ${projPosix}\n</SYSTEM_MESSAGE>`,
+      },
+    ]);
+
+    let now = new Date(t0.getTime() + 10_000);
+    const persistence = new SqlitePersistence(join(dataDir, 'db.sqlite'));
+    persistence.migrate(ALL_MIGRATIONS);
+
+    try {
+      const { project } = new RegisterProjectUseCase(
+        persistence.projects,
+        sha256Hex,
+      ).execute({ name: 'demo-swarm', rootPath: projectDir });
+      const ingest = new IngestEventsUseCase(persistence, sha256Hex);
+      const adapter = new AntigravityAdapter({
+        persistence,
+        ingestEvents: ingest,
+        dataDir,
+        geminiHomeDir: geminiHome,
+        now: () => now,
+      });
+      adapter.applyConfiguration({
+        project,
+        detailProfile: 'detailed',
+        enableDiagnosticRule: false,
+        authorized: true,
+      });
+
+      adapter.syncProject(project);
+
+      const listedAfterAdd = persistence.sessions
+        .listByProject(project.id)
+        .map((s) => s.id);
+      expect(listedAfterAdd).toContain(coordId);
+
+      // Verifica que os eventos de delegação do swarm foram persistidos com role correto (mesmo fora de ordem).
+      const delegated = persistence.events.query({
+        projectId: project.id,
+        sessionId: coordId,
+        type: CANONICAL_EVENT_TYPES.AGENT_DELEGATED,
+        order: 'asc',
+        limit: 20,
+      });
+      const roleByChild = new Map(
+        delegated.map((r) => [
+          String(r.event.data.toAgentId),
+          String(r.event.data.role),
+        ]),
+      );
+      expect(roleByChild.get(workerA)).toBe('core-audit');
+      expect(roleByChild.get(workerB)).toBe('ui-audit');
+      // Durante corrida de flush (< FINISHED_TURN_IDLE_MS), backfill derivado aguarda para não duplicar `derived` + `native`.
+      expect(roleByChild.get(workerBackfill)).toBeUndefined();
+
+      // Worker estacionado em `swarm_wait` emite PHASE_CHANGED(waiting) e NÃO é encerrado em 2 min enquanto o coordenador ainda está running.
+      const waitingPhase = persistence.events.query({
+        projectId: project.id,
+        sessionId: workerA,
+        type: CANONICAL_EVENT_TYPES.PHASE_CHANGED,
+        limit: 10,
+      });
+      expect(waitingPhase.some((r) => r.event.data.phase === 'waiting')).toBe(
+        true,
+      );
+
+      const mtimeOld = new Date(t0.getTime() + 5_000);
+      utimesSync(workerAPath, mtimeOld, mtimeOld);
+      now = new Date(t0.getTime() + FINISHED_TURN_IDLE_MS + 30_000);
+      adapter.syncProject(project);
+      expect(persistence.sessions.findById(workerA)?.status).toBe('running');
+
+      // Após o pai ficar ocioso >= FINISHED_TURN_IDLE_MS, o backfill derivado vincula o worker órfão como `@verifier`.
+      const delegatedAfterIdle = persistence.events.query({
+        projectId: project.id,
+        sessionId: coordId,
+        type: CANONICAL_EVENT_TYPES.AGENT_DELEGATED,
+        order: 'asc',
+        limit: 20,
+      });
+      expect(
+        delegatedAfterIdle.find(
+          (r) => String(r.event.data.toAgentId) === workerBackfill,
+        )?.event.data.role,
+      ).toBe('verifier');
+
+      // Novo adapter (simulando reinício do app) hidrata `swarmWorkersByName` do SQLite e processa `swarm kill`.
+      const restartedAdapter = new AntigravityAdapter({
+        persistence,
+        ingestEvents: ingest,
+        dataDir,
+        geminiHomeDir: geminiHome,
+        now: () => now,
+      });
+      writeLines(coordPath, [
+        {
+          step_index: 0,
+          source: 'USER_EXPLICIT',
+          type: 'USER_INPUT',
+          status: 'DONE',
+          created_at: t0.toISOString(),
+          content: `/swarm auditar ${projPosix}`,
+        },
+        {
+          step_index: 1,
+          source: 'MODEL',
+          type: 'PLANNER_RESPONSE',
+          status: 'DONE',
+          created_at: new Date(t0.getTime() + 1_000).toISOString(),
+          tool_calls: [
+            {
+              name: 'swarm',
+              args: {
+                action: '"add"',
+                name: '"core-audit"',
+                brief: '"Auditar src/core"',
+              },
+            },
+            {
+              name: 'swarm',
+              args: {
+                action: '"add"',
+                name: '"ui-audit"',
+                brief: '"Auditar src/app"',
+              },
+            },
+          ],
+        },
+        {
+          step_index: 2,
+          source: 'MODEL',
+          type: 'GENERIC',
+          status: 'DONE',
+          created_at: new Date(t0.getTime() + 2_000).toISOString(),
+          content: `Created At: ${t0.toISOString()}\nCompleted At: ${new Date(t0.getTime() + 2_000).toISOString()}\n{"status":"added","name":"ui-audit","conversation_id":"${workerB}"}`,
+        },
+        {
+          step_index: 3,
+          source: 'MODEL',
+          type: 'GENERIC',
+          status: 'DONE',
+          created_at: new Date(t0.getTime() + 3_000).toISOString(),
+          content: `Created At: ${t0.toISOString()}\nCompleted At: ${new Date(t0.getTime() + 3_000).toISOString()}\n{"status":"added","name":"core-audit","conversation_id":"${workerA}"}`,
+        },
+        {
+          step_index: 4,
+          source: 'MODEL',
+          type: 'PLANNER_RESPONSE',
+          status: 'DONE',
+          created_at: new Date(t0.getTime() + 10_000).toISOString(),
+          tool_calls: [
+            {
+              name: 'swarm',
+              args: { action: '"kill"', name: '"core-audit"' },
+            },
+          ],
+        },
+        {
+          step_index: 5,
+          source: 'MODEL',
+          type: 'GENERIC',
+          status: 'DONE',
+          created_at: new Date(t0.getTime() + 11_000).toISOString(),
+          content: `Created At: ${t0.toISOString()}\nCompleted At: ${new Date(t0.getTime() + 11_000).toISOString()}\n{"status":"killed","name":"core-audit"}`,
+        },
+      ]);
+      now = new Date(t0.getTime() + FINISHED_TURN_IDLE_MS + 35_000);
+      restartedAdapter.syncProject(project);
+
+      expect(persistence.sessions.findById(workerA)?.status).toBe('completed');
+      const agentCompleted = persistence.events.query({
+        projectId: project.id,
+        sessionId: coordId,
+        type: CANONICAL_EVENT_TYPES.AGENT_COMPLETED,
+        limit: 10,
+      });
+      expect(
+        agentCompleted.some(
+          (r) =>
+            r.event.actor?.id === workerA &&
+            r.event.data.terminationReason === 'swarm-killed',
+        ),
+      ).toBe(true);
+
+      // `swarm kill` com resposta JSON de erro brando NAO encerra workerB falsamente.
+      writeLines(coordPath, [
+        {
+          step_index: 6,
+          source: 'MODEL',
+          type: 'PLANNER_RESPONSE',
+          status: 'DONE',
+          created_at: new Date(t0.getTime() + 12_000).toISOString(),
+          tool_calls: [
+            { name: 'swarm', args: { action: '"kill"', name: '"ui-audit"' } },
+          ],
+        },
+        {
+          step_index: 7,
+          source: 'MODEL',
+          type: 'GENERIC',
+          status: 'DONE',
+          created_at: new Date(t0.getTime() + 13_000).toISOString(),
+          content: `Created At: ${t0.toISOString()}\nCompleted At: ${new Date(t0.getTime() + 13_000).toISOString()}\n{"status":"error","message":"worker not found"}`,
+        },
+      ]);
+      restartedAdapter.syncProject(project);
+      expect(persistence.sessions.findById(workerB)?.status).toBe('running');
+    } finally {
+      persistence.close();
+    }
+  });
+
+  it('sanitiza coletor conforme detailProfile, preserva allow em Stop >2MB e filtra error de PostToolUse', () => {
+    const dir = makeTempDir('ac-ag-priv-');
+    const streamPath = join(dir, 'hooks.jsonl');
+    const collectorPath = join(dir, 'collector.mjs');
+    writeFileSync(
+      collectorPath,
+      buildCollectorScriptContent(streamPath, 'essential'),
+      'utf8',
+    );
+
+    const out = execFileSync(process.execPath, [collectorPath], {
+      input: JSON.stringify({
+        hookEventName: 'PostToolUse',
+        conversationId: 'c1',
+        toolCall: {
+          id: 't1',
+          name: 'write_file',
+          args: { Content: 'SUPER_SECRET_TOKEN' },
+        },
+        error: 'RAW_SECRET_STDERR',
+      }),
+      encoding: 'utf8',
+    });
+    expect(out.trim()).toBe('{}');
+    const storedLine = readFileSync(streamPath, 'utf8');
+    expect(storedLine).not.toContain('SUPER_SECRET_TOKEN');
+    expect(storedLine).not.toContain('RAW_SECRET_STDERR');
+    expect(storedLine).toContain('"error":"redacted"');
+
+    // Stop > 2 MB mantém resposta fail-open `{"decision":"allow"}`.
+    const bigStop = JSON.stringify({
+      hookEventName: 'Stop',
+      pad: 'x'.repeat(2 * 1024 * 1024 + 1024),
+    });
+    const stopOut = execFileSync(process.execPath, [collectorPath], {
+      input: bigStop,
+      encoding: 'utf8',
+    });
+    expect(JSON.parse(stopOut.trim())).toEqual({ decision: 'allow' });
+
+    // PostToolUse em perfil `essential` omite output bruto e trata whitespace-only como sucesso.
+    const postErrEssential = parseAntigravityHookRecord(
+      {
+        capturedAt: '2026-12-19T06:00:00.000Z',
+        payload: {
+          hookEventName: 'PostToolUse',
+          conversationId: 'c1',
+          toolCall: { id: 't2', name: 'run_command' },
+          error: 'SECRET_ERR_DETAIL',
+        },
+      },
+      {
+        projectId: 'p1',
+        sourcePath: streamPath,
+        detailProfile: 'essential',
+        receivedAt: '2026-12-19T06:00:00.000Z',
+        lineNumber: 1,
+      },
+    );
+    expect(postErrEssential.events[0]?.type).toBe(
+      CANONICAL_EVENT_TYPES.TOOL_FAILED,
+    );
+    expect(postErrEssential.events[0]?.data.output).toBeUndefined();
+
+    const postWhitespace = parseAntigravityHookRecord(
+      {
+        capturedAt: '2026-12-19T06:00:00.000Z',
+        payload: {
+          hookEventName: 'PostToolUse',
+          conversationId: 'c1',
+          toolCall: { id: 't3', name: 'run_command' },
+          error: '   ',
+        },
+      },
+      {
+        projectId: 'p1',
+        sourcePath: streamPath,
+        detailProfile: 'diagnostic',
+        receivedAt: '2026-12-19T06:00:00.000Z',
+        lineNumber: 2,
+      },
+    );
+    expect(postWhitespace.events[0]?.type).toBe(
+      CANONICAL_EVENT_TYPES.TOOL_COMPLETED,
+    );
   });
 });

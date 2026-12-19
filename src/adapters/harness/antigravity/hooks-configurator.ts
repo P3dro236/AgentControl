@@ -178,7 +178,10 @@ export function previewAntigravityConfiguration(
     {
       path: paths.collectorScriptPath,
       action: existsSync(paths.collectorScriptPath) ? 'update' : 'create',
-      previewContent: buildCollectorScriptContent(paths.streamFilePath),
+      previewContent: buildCollectorScriptContent(
+        paths.streamFilePath,
+        detailProfile,
+      ),
       description:
         'Script coletor Node fail-open que grava eventos no diretório local do Agent Control (sem poluir o repositório).',
     },
@@ -330,5 +333,10 @@ export function uninstallAntigravityConfiguration(
 
   if (existsSync(paths.collectorScriptPath)) {
     unlinkSync(paths.collectorScriptPath);
+  }
+
+  if (existsSync(paths.streamFilePath)) {
+    assertNotSymlinkIfExists(paths.streamFilePath);
+    unlinkSync(paths.streamFilePath);
   }
 }

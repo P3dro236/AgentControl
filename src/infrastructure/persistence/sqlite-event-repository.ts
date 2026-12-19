@@ -304,7 +304,9 @@ export class SqliteEventRepository implements EventRepositoryPort {
                ORDER BY occurred_at ASC, COALESCE(sequence, 9223372036854775807) ASC, rowid_seq ASC
              ) AS rn
            FROM events
-           WHERE project_id = ? AND session_id IS NOT NULL
+           WHERE project_id = ?
+             AND session_id IS NOT NULL
+             AND type NOT IN ('session.started', 'adapter.diagnostic', 'phase.changed')
          )
          SELECT
            agg.session_id,

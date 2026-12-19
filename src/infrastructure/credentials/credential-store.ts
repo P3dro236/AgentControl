@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import {
   closeSync,
   constants as fsConstants,
@@ -189,8 +190,8 @@ export class SafeStorageCredentialStore implements CredentialStorePort {
         );
       }
       throw new CredentialStoreError(
-        'VAULT_CORRUPTED',
-        'Não foi possível ler o arquivo do cofre de credenciais.',
+        'VAULT_IO_ERROR',
+        'Não foi possível acessar o arquivo do cofre de credenciais.',
       );
     }
     try {
@@ -218,7 +219,10 @@ export class SafeStorageCredentialStore implements CredentialStorePort {
         parsed === null ||
         Array.isArray(parsed)
       ) {
-        return out;
+        throw new CredentialStoreError(
+          'VAULT_CORRUPTED',
+          'Arquivo do cofre de credenciais inválido ou corrompido.',
+        );
       }
       for (const [k, v] of Object.entries(parsed)) {
         if (typeof v === 'string' && isValidCredentialKey(k)) {
@@ -230,9 +234,24 @@ export class SafeStorageCredentialStore implements CredentialStorePort {
       if (error instanceof CredentialStoreError) {
         throw error;
       }
+      if (error instanceof SyntaxError) {
+        throw new CredentialStoreError(
+          'VAULT_CORRUPTED',
+          'Arquivo do cofre de credenciais inválido ou corrompido.',
+        );
+      }
+      if (
+        isNodeError(error) &&
+        (error.code === 'ELOOP' || error.code === 'EMLINK')
+      ) {
+        throw new CredentialStoreError(
+          'SYMLINK_BLOCKED',
+          'Links simbólicos não são permitidos no cofre de credenciais.',
+        );
+      }
       throw new CredentialStoreError(
-        'VAULT_CORRUPTED',
-        'Não foi possível ler o arquivo do cofre de credenciais.',
+        'VAULT_IO_ERROR',
+        'Não foi possível acessar o arquivo do cofre de credenciais.',
       );
     } finally {
       closeSync(fd);
@@ -245,13 +264,13 @@ export class SafeStorageCredentialStore implements CredentialStorePort {
     assertNoSymlinkIfExists(dir);
     assertNoSymlinkIfExists(this.#vaultPath);
 
-    const tmpPath = `${this.#vaultPath}.tmp`;
+    const tmpPath = `${this.#vaultPath}.tmp.${randomBytes(6).toString('hex')}`;
     assertNoSymlinkIfExists(tmpPath);
     const fd = openSync(
       tmpPath,
       fsConstants.O_WRONLY |
         fsConstants.O_CREAT |
-        fsConstants.O_TRUNC |
+        fsConstants.O_EXCL |
         NOFOLLOW_FLAG,
       0o600,
     );
@@ -267,11 +286,37 @@ export class SafeStorageCredentialStore implements CredentialStorePort {
       throw error;
     }
     closeSync(fd);
-    renameSync(tmpPath, this.#vaultPath);
+    try {
+      renameSync(tmpPath, this.#vaultPath);
+    } catch (error) {
+      try {
+        unlinkSync(tmpPath);
+      } catch {
+        // Ignora falha na limpeza do arquivo temporário.
+      }
+      throw error;
+    }
   }
 
   getStatus(): CredentialStoreStatus {
     const info = this.#inspectBackend();
+    let vaultReason: string | undefined;
+    try {
+      this.#readVault();
+    } catch (error) {
+      vaultReason =
+        error instanceof Error
+          ? error.message
+          : 'Arquivo do cofre de credenciais inválido ou corrompido.';
+    }
+    if (vaultReason) {
+      return {
+        available: false,
+        backend: info.backend,
+        keysCount: this.#readReferences().length,
+        reason: vaultReason,
+      };
+    }
     return {
       available: info.available,
       backend: info.backend,
@@ -306,9 +351,10 @@ export class SafeStorageCredentialStore implements CredentialStorePort {
         'Informe um rótulo descritivo para a credencial.',
       );
     }
+    const trimmedSecret = input.secret.trim();
     if (
-      input.secret.trim().length === 0 ||
-      Buffer.byteLength(input.secret, 'utf8') > MAX_CREDENTIAL_SECRET_BYTES
+      trimmedSecret.length === 0 ||
+      Buffer.byteLength(trimmedSecret, 'utf8') > MAX_CREDENTIAL_SECRET_BYTES
     ) {
       throw new CredentialStoreError(
         'INVALID_CREDENTIAL_SECRET',
@@ -316,8 +362,26 @@ export class SafeStorageCredentialStore implements CredentialStorePort {
       );
     }
 
-    const encrypted = this.#backend.encryptString(input.secret);
-    const vault = this.#readVault();
+    const encrypted = this.#backend.encryptString(trimmedSecret);
+    let vault: Record<string, string>;
+    try {
+      vault = this.#readVault();
+    } catch (error) {
+      if (
+        error instanceof CredentialStoreError &&
+        error.code === 'VAULT_CORRUPTED'
+      ) {
+        const backupPath = `${this.#vaultPath}.corrupt.${Date.now()}.${randomBytes(4).toString('hex')}`;
+        assertNoSymlinkIfExists(this.#vaultPath);
+        assertNoSymlinkIfExists(backupPath);
+        renameSync(this.#vaultPath, backupPath);
+        // Alinha referências para não deixar ponteiros órfãos após rotação do cofre corrompido.
+        this.#writeReferences([]);
+        vault = Object.create(null) as Record<string, string>;
+      } else {
+        throw error;
+      }
+    }
     vault[key] = encrypted.toString('base64');
     this.#writeVault(vault);
 
@@ -338,12 +402,24 @@ export class SafeStorageCredentialStore implements CredentialStorePort {
     }
     const refs = this.#readReferences();
     const existed = refs.some((r) => r.key === trimmed);
-    const vault = this.#readVault();
-    const existedInVault = Object.hasOwn(vault, trimmed);
+    let vault: Record<string, string> | null = null;
+    try {
+      vault = this.#readVault();
+    } catch (error) {
+      if (
+        error instanceof CredentialStoreError &&
+        error.code === 'VAULT_CORRUPTED'
+      ) {
+        vault = null;
+      } else {
+        throw error;
+      }
+    }
+    const existedInVault = vault !== null && Object.hasOwn(vault, trimmed);
     if (!existed && !existedInVault) {
       return false;
     }
-    if (existedInVault) {
+    if (vault && existedInVault) {
       delete vault[trimmed];
       this.#writeVault(vault);
     }

@@ -11,6 +11,7 @@ import {
   DIAGNOSTIC_MAX_CHARS,
   isPlainObject,
   shapeToolArgs,
+  shapeToolOutput,
   trimNonEmpty,
   truncateText,
 } from './parser-utils';
@@ -19,7 +20,9 @@ const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CREATED_AT_LINE_REGEX = /^Created At:\s*(.+)$/m;
 const COMPLETED_AT_LINE_REGEX = /^Completed At:\s*(.+)$/m;
-const SUBAGENT_ID_REGEX = /"conversationId"\s*:\s*"([^"]+)"/;
+const SUBAGENT_ID_REGEX = /"conversation(?:Id|_id)"\s*:\s*"([^"]+)"/;
+const SWARM_ROLE_ASSIGNMENT_REGEX = /\bfor\s+@([a-z0-9][a-z0-9_-]{0,23})\b/i;
+const SWARM_WAIT_MARKER = 'Waiting for a message';
 const SYSTEM_MSG_REGEX =
   /\[Message\]\s+timestamp=([^\s]+)\s+sender=([^\s]+)\s+priority=[^\s]+\s+content=([\s\S]*?)(?:\n<\/SYSTEM_MESSAGE>|$)/;
 
@@ -31,10 +34,263 @@ interface PendingToolCall {
 
 export interface TranscriptCorrelationState {
   readonly pendingTools: PendingToolCall[];
+  readonly swarmWorkersByName: Map<string, string>;
 }
 
 export function createTranscriptCorrelationState(): TranscriptCorrelationState {
-  return { pendingTools: [] };
+  return {
+    pendingTools: [],
+    swarmWorkersByName: new Map<string, string>(),
+  };
+}
+
+export function extractSwarmRoleFromAssignment(
+  text: string | undefined,
+): string | undefined {
+  if (!text) {
+    return undefined;
+  }
+  return trimNonEmpty(SWARM_ROLE_ASSIGNMENT_REGEX.exec(text)?.[1]);
+}
+
+interface SwarmAddedWorker {
+  readonly name: string;
+  readonly conversationId: string;
+}
+
+function extractTrailingJsonObject(
+  content: string,
+): Record<string, unknown> | null {
+  const lines = content.split(/\r?\n/);
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    const trimmed = lines[i]?.trim() ?? '';
+    if (!trimmed.startsWith('{') || !trimmed.endsWith('}')) {
+      continue;
+    }
+    try {
+      const parsed: unknown = JSON.parse(trimmed);
+      if (isPlainObject(parsed)) {
+        return parsed;
+      }
+    } catch {
+      // Tenta linhas/candidatos anteriores.
+    }
+  }
+  const end = content.lastIndexOf('}');
+  if (end < 0) {
+    return null;
+  }
+  let searchFrom = end;
+  while (searchFrom >= 0) {
+    const start = content.lastIndexOf('{', searchFrom);
+    if (start < 0) {
+      break;
+    }
+    try {
+      const parsed: unknown = JSON.parse(content.slice(start, end + 1));
+      if (isPlainObject(parsed)) {
+        return parsed;
+      }
+    } catch {
+      // Continua buscando abertura anterior.
+    }
+    searchFrom = start - 1;
+  }
+  return null;
+}
+
+function extractSwarmAddedWorkers(
+  content: string,
+  args: Record<string, unknown>,
+  parentConversationId: string,
+): SwarmAddedWorker[] {
+  const workers: SwarmAddedWorker[] = [];
+  const seen = new Set<string>();
+  const pushWorker = (nameRaw: unknown, idRaw: unknown) => {
+    const id = trimNonEmpty(idRaw);
+    if (!id || id === parentConversationId || seen.has(id)) {
+      return;
+    }
+    const name =
+      trimNonEmpty(nameRaw) ?? trimNonEmpty(args.name) ?? 'swarm-worker';
+    seen.add(id);
+    workers.push({ name, conversationId: id });
+  };
+
+  const parsed = extractTrailingJsonObject(content);
+  if (parsed) {
+    pushWorker(parsed.name, parsed.conversation_id ?? parsed.conversationId);
+    for (const key of ['workers', 'added', 'members'] as const) {
+      const list = parsed[key];
+      if (!Array.isArray(list)) {
+        continue;
+      }
+      for (const entry of list) {
+        if (isPlainObject(entry)) {
+          pushWorker(entry.name, entry.conversation_id ?? entry.conversationId);
+        }
+      }
+    }
+  }
+
+  if (workers.length === 0) {
+    const match = SUBAGENT_ID_REGEX.exec(content);
+    if (match?.[1]) {
+      pushWorker(args.name, match[1]);
+    }
+  }
+
+  return workers;
+}
+
+function extractSwarmKilledNames(
+  content: string,
+  args: Record<string, unknown>,
+): string[] {
+  const names: string[] = [];
+  const seen = new Set<string>();
+  const pushName = (raw: unknown) => {
+    const name = trimNonEmpty(raw);
+    if (!name || seen.has(name)) {
+      return;
+    }
+    seen.add(name);
+    names.push(name);
+  };
+
+  const parsed = extractTrailingJsonObject(content);
+  if (parsed) {
+    if (parsed.status === 'killed') {
+      pushName(parsed.name);
+    }
+    if (Array.isArray(parsed.killed)) {
+      for (const entry of parsed.killed) {
+        pushName(isPlainObject(entry) ? entry.name : entry);
+      }
+    }
+    if (
+      names.length === 0 &&
+      typeof parsed.status === 'string' &&
+      parsed.status !== 'killed'
+    ) {
+      return [];
+    }
+  }
+  if (names.length === 0 && args.action === 'kill') {
+    pushName(args.name);
+  }
+  return names;
+}
+
+function dequeueMatchingPendingTool(
+  pendingTools: PendingToolCall[],
+  content: string | undefined,
+  exitCode: number | undefined,
+): PendingToolCall | undefined {
+  if (pendingTools.length <= 1) {
+    return pendingTools.shift();
+  }
+
+  const parsed = content ? extractTrailingJsonObject(content) : null;
+  if (parsed && typeof parsed.status === 'string') {
+    const status = parsed.status;
+    const targetName = trimNonEmpty(parsed.name);
+    if (
+      status === 'added' ||
+      status === 'killed' ||
+      status === 'titled' ||
+      status === 'members'
+    ) {
+      const expectedAction =
+        status === 'added'
+          ? 'add'
+          : status === 'killed'
+            ? 'kill'
+            : status === 'titled'
+              ? 'title'
+              : 'status';
+      const idxByName = targetName
+        ? pendingTools.findIndex(
+            (item) =>
+              item.toolName === 'swarm' &&
+              item.args.action === expectedAction &&
+              trimNonEmpty(item.args.name) === targetName,
+          )
+        : -1;
+      if (idxByName >= 0) {
+        return pendingTools.splice(idxByName, 1)[0];
+      }
+      const idxByAction = pendingTools.findIndex(
+        (item) =>
+          item.toolName === 'swarm' && item.args.action === expectedAction,
+      );
+      if (idxByAction >= 0) {
+        return pendingTools.splice(idxByAction, 1)[0];
+      }
+    } else if (targetName) {
+      const idxByName = pendingTools.findIndex(
+        (item) =>
+          item.toolName === 'swarm' &&
+          trimNonEmpty(item.args.name) === targetName,
+      );
+      if (idxByName >= 0) {
+        return pendingTools.splice(idxByName, 1)[0];
+      }
+    }
+  }
+
+  if (content) {
+    if (content.trimStart().startsWith(SWARM_WAIT_MARKER)) {
+      const idx = pendingTools.findIndex(
+        (item) => item.toolName === 'swarm_wait',
+      );
+      if (idx >= 0) {
+        return pendingTools.splice(idx, 1)[0];
+      }
+    }
+    if (/"conversationId"\s*:/.test(content)) {
+      const idx = pendingTools.findIndex(
+        (item) => item.toolName === 'invoke_subagent',
+      );
+      if (idx >= 0) {
+        return pendingTools.splice(idx, 1)[0];
+      }
+    }
+    if (/"conversation_id"\s*:/.test(content)) {
+      const idx = pendingTools.findIndex((item) => item.toolName === 'swarm');
+      if (idx >= 0) {
+        return pendingTools.splice(idx, 1)[0];
+      }
+    }
+    if (content.includes('Created file.')) {
+      const idx = pendingTools.findIndex(
+        (item) => item.toolName === 'write_file',
+      );
+      if (idx >= 0) {
+        return pendingTools.splice(idx, 1)[0];
+      }
+    }
+    if (content.includes('Message sent')) {
+      const idx = pendingTools.findIndex(
+        (item) => item.toolName === 'send_message',
+      );
+      if (idx >= 0) {
+        return pendingTools.splice(idx, 1)[0];
+      }
+    }
+  }
+
+  if (exitCode !== undefined) {
+    const idx = pendingTools.findIndex(
+      (item) =>
+        item.toolName === 'run_command' || item.toolName === 'command_status',
+    );
+    if (idx >= 0) {
+      return pendingTools.splice(idx, 1)[0];
+    }
+  }
+
+  return pendingTools.shift();
 }
 
 export interface TranscriptParseContext {
@@ -107,19 +363,6 @@ function shapeMessageData(
   };
 }
 
-function shapeToolOutput(
-  content: string | undefined,
-  profile: DetailProfile,
-): unknown {
-  if (profile === 'essential' || !content) {
-    return undefined;
-  }
-  if (profile === 'detailed') {
-    return truncateText(content, DETAILED_MAX_CHARS);
-  }
-  return truncateText(content, DIAGNOSTIC_MAX_CHARS);
-}
-
 function parseOptionalIso(value: string | undefined): string | undefined {
   if (!value) {
     return undefined;
@@ -131,6 +374,7 @@ function parseOptionalIso(value: string | undefined): string | undefined {
 
 export interface TranscriptTailRecordSummary {
   readonly isFinishedTurn: boolean;
+  readonly isWaitingOnBoard?: boolean;
   readonly createdAt?: string;
 }
 
@@ -146,11 +390,19 @@ export function summarizeTranscriptTailRecord(
     raw.type === 'PLANNER_RESPONSE' &&
     raw.status === 'DONE' &&
     toolCalls.length === 0;
+  const isWaitingOnBoard =
+    raw.source === 'MODEL' &&
+    raw.type === 'GENERIC' &&
+    raw.status === 'DONE' &&
+    raw.exit_code === undefined &&
+    typeof raw.content === 'string' &&
+    raw.content.trimStart().startsWith(SWARM_WAIT_MARKER);
   const createdAt = parseOptionalIso(
     typeof raw.created_at === 'string' ? raw.created_at : undefined,
   );
   return {
     isFinishedTurn,
+    ...(isWaitingOnBoard ? { isWaitingOnBoard: true } : {}),
     ...(createdAt ? { createdAt } : {}),
   };
 }
@@ -356,9 +608,13 @@ export function parseAntigravityTranscriptRecord(
   }
 
   if (source === 'MODEL' && type === 'GENERIC') {
-    const pending = ctx.state.pendingTools.shift();
     const exitCode =
       typeof raw.exit_code === 'number' ? raw.exit_code : undefined;
+    const pending = dequeueMatchingPendingTool(
+      ctx.state.pendingTools,
+      content,
+      exitCode,
+    );
     const hasErrorText =
       content?.includes('Encountered error in tool execution:') ?? false;
     const failed = (exitCode !== undefined && exitCode !== 0) || hasErrorText;
@@ -471,6 +727,156 @@ export function parseAntigravityTranscriptRecord(
             fidelity: 'native',
           });
         }
+      }
+
+      if (pending.toolName === 'swarm' && content) {
+        const parsedSwarm = extractTrailingJsonObject(content);
+        const isAddAction =
+          pending.args.action === 'add' || parsedSwarm?.status === 'added';
+        const isKillAction =
+          pending.args.action === 'kill' || parsedSwarm?.status === 'killed';
+
+        if (isAddAction) {
+          const addedWorkers = extractSwarmAddedWorkers(
+            content,
+            pending.args,
+            ctx.conversationId,
+          );
+          const briefText =
+            typeof pending.args.brief === 'string'
+              ? pending.args.brief
+              : undefined;
+          for (const worker of addedWorkers) {
+            ctx.state.swarmWorkersByName.set(
+              worker.name,
+              worker.conversationId,
+            );
+            events.push({
+              nativeId: `${invocationId}:delegated:${worker.conversationId}`,
+              source: baseSource,
+              projectId: ctx.projectId,
+              sessionId: ctx.conversationId,
+              occurredAt: completedAt,
+              receivedAt: ctx.receivedAt,
+              sequence: stepIndex,
+              correlationId: invocationId,
+              actor: { id: ctx.conversationId, kind: 'agent' },
+              type: CANONICAL_EVENT_TYPES.AGENT_DELEGATED,
+              data: {
+                fromAgentId: ctx.conversationId,
+                toAgentId: worker.conversationId,
+                role: worker.name,
+                typeName: 'swarm-worker',
+              },
+              fidelity: 'native',
+            });
+            events.push({
+              nativeId: `${invocationId}:subagent-started:${worker.conversationId}`,
+              source: baseSource,
+              projectId: ctx.projectId,
+              sessionId: ctx.conversationId,
+              occurredAt: completedAt,
+              receivedAt: ctx.receivedAt,
+              sequence: stepIndex,
+              correlationId: invocationId,
+              actor: {
+                id: worker.conversationId,
+                label: worker.name,
+                kind: 'subagent',
+              },
+              type: CANONICAL_EVENT_TYPES.AGENT_STARTED,
+              data: {
+                parentAgentId: ctx.conversationId,
+                role: worker.name,
+              },
+              fidelity: 'native',
+            });
+            events.push({
+              nativeId: `${invocationId}:delegation-prompt:${worker.conversationId}`,
+              source: baseSource,
+              projectId: ctx.projectId,
+              sessionId: ctx.conversationId,
+              occurredAt: completedAt,
+              receivedAt: ctx.receivedAt,
+              sequence: stepIndex,
+              correlationId: invocationId,
+              actor: { id: ctx.conversationId, kind: 'agent' },
+              type: CANONICAL_EVENT_TYPES.AGENT_MESSAGE_SENT,
+              data: shapeMessageData(
+                {
+                  direction: 'outbound',
+                  fromAgentId: ctx.conversationId,
+                  toAgentId: worker.conversationId,
+                  contentFormat: 'markdown',
+                },
+                briefText,
+                ctx.detailProfile,
+              ),
+              fidelity: 'native',
+            });
+          }
+        } else if (isKillAction) {
+          const killedNames = extractSwarmKilledNames(content, pending.args);
+          for (const workerName of killedNames) {
+            const childId = ctx.state.swarmWorkersByName.get(workerName);
+            if (!childId) {
+              continue;
+            }
+            events.push({
+              nativeId: `${invocationId}:subagent-completed:${childId}`,
+              source: baseSource,
+              projectId: ctx.projectId,
+              sessionId: ctx.conversationId,
+              occurredAt: completedAt,
+              receivedAt: ctx.receivedAt,
+              sequence: stepIndex,
+              correlationId: invocationId,
+              actor: {
+                id: childId,
+                label: workerName,
+                kind: 'subagent',
+              },
+              type: CANONICAL_EVENT_TYPES.AGENT_COMPLETED,
+              data: {
+                terminationReason: 'swarm-killed',
+              },
+              fidelity: 'native',
+            });
+            ctx.state.swarmWorkersByName.delete(workerName);
+            events.push({
+              nativeId: `${invocationId}:worker-session-completed:${childId}`,
+              source: baseSource,
+              projectId: ctx.projectId,
+              sessionId: childId,
+              occurredAt: completedAt,
+              receivedAt: ctx.receivedAt,
+              correlationId: invocationId,
+              actor: { id: childId, kind: 'agent' },
+              type: CANONICAL_EVENT_TYPES.SESSION_COMPLETED,
+              data: {
+                terminationReason: 'swarm-killed',
+              },
+              fidelity: 'native',
+            });
+          }
+        }
+      }
+
+      if (pending.toolName === 'swarm_wait') {
+        events.push({
+          nativeId: `${invocationId}:phase-waiting`,
+          source: baseSource,
+          projectId: ctx.projectId,
+          sessionId: ctx.conversationId,
+          occurredAt: completedAt,
+          receivedAt: ctx.receivedAt,
+          sequence: stepIndex,
+          correlationId: invocationId,
+          actor: { id: ctx.conversationId, kind: 'agent' },
+          type: CANONICAL_EVENT_TYPES.PHASE_CHANGED,
+          data: { phase: 'waiting' },
+          fidelity: 'derived',
+        });
       }
 
       if (

@@ -1901,4 +1901,84 @@ describe('session-turns (escopo de agentes por prompt, titulos e ocultacao de su
       persistence.close();
     }
   });
+
+  it('oculta subagente orfao mesmo quando hook SessionStart chega antes do SYSTEM_MESSAGE', () => {
+    const root = makeTempDir('ac-orphan-hook-');
+    const persistence = new SqlitePersistence(join(root, 'db.sqlite'));
+    persistence.migrate(ALL_MIGRATIONS);
+
+    try {
+      const { project } = new RegisterProjectUseCase(
+        persistence.projects,
+        sha256Hex,
+      ).execute({ name: 'orphan-hook', rootPath: root });
+      const ingest = new IngestEventsUseCase(persistence, sha256Hex);
+      const parentId = '11111111-1111-4111-8111-111111111111';
+      const orphanId = '22222222-2222-4222-8222-222222222222';
+      const src = { harness: 'antigravity' as const, adapterVersion: '0.2.0' };
+
+      ingest.execute([
+        {
+          nativeId: 'p:start',
+          source: src,
+          projectId: project.id,
+          sessionId: parentId,
+          occurredAt: '2026-12-19T06:00:00.000Z',
+          receivedAt: '2026-12-19T06:00:00.000Z',
+          actor: { kind: 'user' },
+          type: CANONICAL_EVENT_TYPES.AGENT_MESSAGE_RECEIVED,
+          data: {
+            direction: 'inbound',
+            fromAgentId: 'user',
+            toAgentId: parentId,
+            visibility: 'summary',
+            summary: '/swarm auditar',
+          },
+          fidelity: 'native',
+        },
+        {
+          nativeId: 'o:hook-start',
+          source: { ...src, originalEventType: 'hook:SessionStart' },
+          projectId: project.id,
+          sessionId: orphanId,
+          occurredAt: '2026-12-19T06:00:01.000Z',
+          receivedAt: '2026-12-19T06:00:01.000Z',
+          sequence: 1,
+          actor: { id: orphanId, kind: 'agent' },
+          type: CANONICAL_EVENT_TYPES.SESSION_STARTED,
+          data: {},
+          fidelity: 'native',
+        },
+        {
+          nativeId: 'o:sys-msg',
+          source: {
+            ...src,
+            originalEventType: 'transcript:SYSTEM:SYSTEM_MESSAGE',
+          },
+          projectId: project.id,
+          sessionId: orphanId,
+          occurredAt: '2026-12-19T06:00:02.000Z',
+          receivedAt: '2026-12-19T06:00:02.000Z',
+          sequence: 2,
+          actor: { id: parentId, kind: 'subagent' },
+          type: CANONICAL_EVENT_TYPES.AGENT_MESSAGE_RECEIVED,
+          data: {
+            direction: 'inbound',
+            fromAgentId: parentId,
+            toAgentId: orphanId,
+            visibility: 'metadata-only',
+          },
+          fidelity: 'native',
+        },
+      ]);
+
+      const listed = new ListSessionsUseCase(
+        persistence.sessions,
+        persistence.events,
+      ).execute(project.id);
+      expect(listed.some((s) => s.id === orphanId)).toBe(false);
+    } finally {
+      persistence.close();
+    }
+  });
 });

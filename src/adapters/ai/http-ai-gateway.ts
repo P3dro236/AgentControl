@@ -566,6 +566,13 @@ export class HttpAiGateway implements AiGatewayPort {
             'Identificador de credencial inválido.',
           );
         }
+        const availableRefs = this.#credentialStore.listReferences();
+        if (!availableRefs.some((ref) => ref.key === trimmed)) {
+          throw new HttpAiGatewayError(
+            'AI_CREDENTIAL_MISSING',
+            `A credencial "${trimmed}" não existe no cofre do sistema operacional.`,
+          );
+        }
         credentialKey = trimmed;
       }
     }
@@ -592,12 +599,22 @@ export class HttpAiGateway implements AiGatewayPort {
         'Nenhuma credencial de API configurada para o provedor de IA.',
       );
     }
-    const secret = this.#credentialStore.readSecretInternal(credentialKey);
-    if (!secret || secret.trim().length === 0) {
+    const rawSecret = this.#credentialStore.readSecretInternal(credentialKey);
+    const secret = rawSecret?.trim() ?? '';
+    if (secret.length === 0) {
       throw new HttpAiGatewayError(
         'AI_CREDENTIAL_MISSING',
         `A credencial "${credentialKey}" não foi encontrada no cofre do sistema operacional.`,
       );
+    }
+    for (let i = 0; i < secret.length; i += 1) {
+      const code = secret.charCodeAt(i);
+      if (code <= 0x1f || code === 0x7f) {
+        throw new HttpAiGatewayError(
+          'AI_INVALID_CREDENTIAL',
+          `A credencial "${credentialKey}" contém caracteres inválidos para cabeçalho HTTP.`,
+        );
+      }
     }
     return secret;
   }

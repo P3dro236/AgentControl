@@ -125,11 +125,20 @@ export function createMainWindow(options: MainWindowOptions): BrowserWindow {
         });
       },
     );
+    windowSession.setPermissionRequestHandler?.(
+      (_wc, _permission, callback) => {
+        callback(false);
+      },
+    );
+    windowSession.setPermissionCheckHandler?.(() => false);
   }
 
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
 
-  window.webContents.on('will-navigate', (event, targetUrl) => {
+  const blockUntrustedNavigation = (
+    event: { preventDefault: () => void },
+    targetUrl: string,
+  ): void => {
     if (
       !isTrustedSenderUrl(targetUrl, {
         allowedFileUrl,
@@ -138,7 +147,9 @@ export function createMainWindow(options: MainWindowOptions): BrowserWindow {
     ) {
       event.preventDefault();
     }
-  });
+  };
+  window.webContents.on('will-navigate', blockUntrustedNavigation);
+  window.webContents.on('will-redirect', blockUntrustedNavigation);
 
   const handleLoadError =
     options.onLoadError ??

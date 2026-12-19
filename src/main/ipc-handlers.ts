@@ -327,6 +327,11 @@ export interface IpcHandlersDependencies {
     harness: IntegrationHarnessId,
   ) => ProjectIntegrationRecord | null;
   readonly getWindow?: () => BrowserWindow | null;
+  readonly confirmTerminalCommand?: (params: {
+    readonly command: string;
+    readonly cwd: string;
+    readonly scope: SkillScope;
+  }) => Promise<boolean> | boolean;
 }
 
 function readErrorCode(error: unknown): string | undefined {
@@ -1777,7 +1782,7 @@ export function registerIpcHandlers(
       logError,
       'SKILLS_TERMINAL_ERROR',
       'Falha ao executar comando no terminal de skills.',
-      (args) => {
+      async (args) => {
         const payload = args[0];
         if (
           args.length !== 1 ||
@@ -1801,13 +1806,59 @@ export function registerIpcHandlers(
             resolved.scope,
             resolved.project,
           );
+          const command = payload.command.trim();
+          if (/[\r\n\0]/.test(command)) {
+            return invalidArgsResult(
+              'O comando deve ser uma única linha sem caracteres de controle.',
+            );
+          }
+          const hasShellMeta = /[|&;<>`$()]/.test(command);
+          const approved = deps.confirmTerminalCommand
+            ? await deps.confirmTerminalCommand({
+                command,
+                cwd,
+                scope: resolved.scope,
+              })
+            : await (async () => {
+                const parent = deps.getWindow?.() ?? null;
+                const dialogOpts = {
+                  type: 'warning' as const,
+                  title: 'Confirmar execução de comando local',
+                  message: 'Deseja executar este comando no sistema local?',
+                  detail: [
+                    `Escopo: ${resolved.scope === 'global' ? 'Global' : 'Projeto'}`,
+                    `Diretório: ${cwd}`,
+                    `Comando: ${command}`,
+                    ...(hasShellMeta
+                      ? [
+                          '',
+                          'Atenção: o comando contém operadores de shell (| & ; < > ` $ ()). Revise cuidadosamente antes de continuar.',
+                        ]
+                      : []),
+                  ].join('\n'),
+                  buttons: ['Cancelar', 'Executar'],
+                  defaultId: 0,
+                  cancelId: 0,
+                  noLink: true,
+                };
+                const picked = parent
+                  ? await dialog.showMessageBox(parent, dialogOpts)
+                  : await dialog.showMessageBox(dialogOpts);
+                return picked.response === 1;
+              })();
+          if (!approved) {
+            return errorResult(
+              'CONFIRMATION_REQUIRED',
+              'Execução cancelada na confirmação local.',
+            );
+          }
           return {
             ok: true,
             data: terminal.run({
               scope: resolved.scope,
               ...(resolved.project ? { projectId: resolved.project.id } : {}),
               cwd,
-              command: payload.command,
+              command,
             }),
           };
         } catch (error) {
@@ -1948,7 +1999,7 @@ export function registerIpcHandlers(
           ) ||
           typeof payload.secret !== 'string' ||
           payload.secret.trim().length === 0 ||
-          Buffer.byteLength(payload.secret, 'utf8') >
+          Buffer.byteLength(payload.secret.trim(), 'utf8') >
             MAX_CREDENTIAL_SECRET_BYTES
         ) {
           return invalidArgsResult(
@@ -1961,7 +2012,7 @@ export function registerIpcHandlers(
             data: credentialStore.setSecret({
               key: payload.key.trim(),
               label: payload.label.trim(),
-              secret: payload.secret,
+              secret: payload.secret.trim(),
             }),
           };
         } catch (error) {
@@ -1970,6 +2021,14 @@ export function registerIpcHandlers(
             return errorResult(
               code,
               'Cofre de criptografia do sistema operacional indisponível.',
+            );
+          }
+          if (code === 'VAULT_CORRUPTED' || code === 'VAULT_IO_ERROR') {
+            return errorResult(
+              code,
+              code === 'VAULT_CORRUPTED'
+                ? 'O arquivo do cofre de credenciais está corrompido.'
+                : 'Não foi possível acessar o arquivo do cofre de credenciais.',
             );
           }
           if (
@@ -2003,10 +2062,23 @@ export function registerIpcHandlers(
             'Informe um identificador de credencial válido.',
           );
         }
-        return {
-          ok: true,
-          data: { removed: credentialStore.deleteSecret(payload.key.trim()) },
-        };
+        try {
+          return {
+            ok: true,
+            data: { removed: credentialStore.deleteSecret(payload.key.trim()) },
+          };
+        } catch (error) {
+          const code = readErrorCode(error);
+          if (code === 'VAULT_CORRUPTED' || code === 'VAULT_IO_ERROR') {
+            return errorResult(
+              code,
+              code === 'VAULT_CORRUPTED'
+                ? 'O arquivo do cofre de credenciais está corrompido.'
+                : 'Não foi possível acessar o arquivo do cofre de credenciais.',
+            );
+          }
+          throw error;
+        }
       },
     );
   }

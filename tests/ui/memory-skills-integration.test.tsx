@@ -17,7 +17,9 @@ import {
   MonitoringStage,
   type WorkspaceTab,
 } from '../../src/modules/monitoring/MonitoringStage';
+import { AiSettingsSection } from '../../src/modules/settings/AiSettingsSection';
 import { SkillsWorkspacePanel } from '../../src/modules/skills/SkillsWorkspacePanel';
+import { MarkdownRenderer } from '../../src/shared/components/MarkdownRenderer';
 import type {
   AgentControlBridge,
   ProjectRecord,
@@ -779,5 +781,83 @@ describe('Fase C — Memória, Skills & Integração', () => {
     const capSummary = await screen.findByText('Capacidades (10/10)');
     const details = capSummary.closest('details');
     expect(details?.open).toBe(false);
+  });
+
+  it('torna links Markdown relativos inertes sem handler e sinaliza credencial orfa em AiSettingsSection', async () => {
+    render(<MarkdownRenderer markdown="[Guia local](./docs/guide.md)" />);
+    expect(screen.queryByRole('link', { name: 'Guia local' })).toBeNull();
+    expect(screen.getByText('Guia local').tagName).toBe('SPAN');
+
+    const bridge = createBridge({
+      getAiConfig: vi.fn().mockResolvedValue({
+        ok: true,
+        data: {
+          config: {
+            ...createDefaultAiConfig(),
+            credentialKey: 'removed-key',
+          },
+          providers: BUILTIN_AI_PROVIDERS,
+          discoveredModels: {},
+        },
+      }),
+      listCredentials: vi.fn().mockResolvedValue({
+        ok: true,
+        data: [
+          {
+            key: 'active-key',
+            label: 'Ativa',
+            updatedAt: '2026-12-18T00:00:00.000Z',
+          },
+        ],
+      }),
+    });
+    Object.defineProperty(window, 'agentControl', {
+      value: bridge,
+      configurable: true,
+    });
+
+    render(<AiSettingsSection open={true} credentialsVersion={0} />);
+    expect(
+      await screen.findByText(/A credencial selecionada foi removida/i),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: 'Salvar configuração de IA' }),
+    ).toHaveProperty('disabled', true);
+    expect(
+      screen.getByRole('button', { name: 'Consultar modelos na API' }),
+    ).toHaveProperty('disabled', true);
+
+    cleanup();
+
+    // Falha transitória em listCredentials() não deve disparar falso positivo de credencial removida.
+    const errBridge = createBridge({
+      getAiConfig: vi.fn().mockResolvedValue({
+        ok: true,
+        data: {
+          config: {
+            ...createDefaultAiConfig(),
+            credentialKey: 'active-key',
+          },
+          providers: BUILTIN_AI_PROVIDERS,
+          discoveredModels: {},
+        },
+      }),
+      listCredentials: vi.fn().mockResolvedValue({
+        ok: false,
+        error: { code: 'CREDENTIALS_LIST_ERROR', message: 'IPC timeout' },
+      }),
+    });
+    Object.defineProperty(window, 'agentControl', {
+      value: errBridge,
+      configurable: true,
+    });
+    render(<AiSettingsSection open={true} credentialsVersion={0} />);
+    await waitFor(() => {
+      expect(errBridge.getAiConfig).toHaveBeenCalledTimes(1);
+      expect(errBridge.listCredentials).toHaveBeenCalledTimes(1);
+    });
+    expect(
+      screen.queryByText(/A credencial selecionada foi removida/i),
+    ).toBeNull();
   });
 });

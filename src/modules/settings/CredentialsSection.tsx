@@ -80,7 +80,7 @@ export function CredentialsSection({
       const res = await bridge.setCredential({
         key: keyInput.trim(),
         label: labelInput.trim(),
-        secret: secretInput,
+        secret: secretInput.trim(),
       });
       if (!res.ok) {
         setErrorMessage(res.error.message);

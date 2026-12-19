@@ -157,6 +157,42 @@ describe('Contrato canonico e validacao runtime', () => {
       expect(sanitized.data.visibility).toBe('redacted');
     }
 
+    const sessionEvt = validateIngestEventInput({
+      ...BASE_EVENT,
+      type: CANONICAL_EVENT_TYPES.SESSION_STARTED,
+      data: { title: 'Titulo sensivel' },
+    });
+    expect(sessionEvt.ok).toBe(true);
+    if (sessionEvt.ok) {
+      const sanitizedSession = applyPrivacyFilter(sessionEvt.value, {
+        redactMessageContent: true,
+      });
+      expect(sanitizedSession.data.title).toBeUndefined();
+    }
+
+    const toolFailed = validateIngestEventInput({
+      ...BASE_EVENT,
+      type: CANONICAL_EVENT_TYPES.TOOL_FAILED,
+      data: {
+        toolName: 'run_command',
+        status: 'failed',
+        output: 'secret stdout',
+        error: 'secret err',
+        message: 'secret msg',
+        summary: 'secret sum',
+      },
+    });
+    expect(toolFailed.ok).toBe(true);
+    if (toolFailed.ok) {
+      const sanitizedFail = applyPrivacyFilter(toolFailed.value, {
+        redactToolOutputs: true,
+      });
+      expect(sanitizedFail.data.output).toBeUndefined();
+      expect(sanitizedFail.data.error).toBeUndefined();
+      expect(sanitizedFail.data.message).toBeUndefined();
+      expect(sanitizedFail.data.summary).toBeUndefined();
+    }
+
     const tool = validateIngestEventInput({
       ...BASE_EVENT,
       data: {

@@ -38,7 +38,13 @@ function maxIso(a: string, b: string): string {
   return Date.parse(a) >= Date.parse(b) ? a : b;
 }
 
-function resolveSessionTitle(event: CanonicalEvent): string | undefined {
+function resolveSessionTitle(
+  event: CanonicalEvent,
+  redactMessageContent: boolean,
+): string | undefined {
+  if (redactMessageContent) {
+    return undefined;
+  }
   const title = event.data.title;
   return typeof title === 'string' && title.trim().length > 0
     ? title.trim()
@@ -48,6 +54,7 @@ function resolveSessionTitle(event: CanonicalEvent): string | undefined {
 function createInitialSession(
   event: CanonicalEvent,
   nowIso: string,
+  redactMessageContent: boolean,
 ): SessionRecord {
   const sessionId = event.sessionId;
   if (!sessionId) {
@@ -62,7 +69,7 @@ function createInitialSession(
     : isFailed
       ? 'failed'
       : 'running';
-  const title = resolveSessionTitle(event);
+  const title = resolveSessionTitle(event, redactMessageContent);
 
   return {
     id: sessionId,
@@ -115,12 +122,14 @@ function applyEventToSession(
   session: SessionRecord,
   event: CanonicalEvent,
   nowIso: string,
+  redactMessageContent: boolean,
 ): SessionRecord {
   let status = session.status;
   let startedAt = session.startedAt;
   let endedAt = session.endedAt;
   let observedLate = session.observedLate;
-  const title = resolveSessionTitle(event) ?? session.title;
+  const title =
+    resolveSessionTitle(event, redactMessageContent) ?? session.title;
 
   if (event.type === CANONICAL_EVENT_TYPES.SESSION_STARTED) {
     startedAt = startedAt
@@ -243,7 +252,11 @@ export class IngestEventsUseCase {
               continue;
             }
           } else {
-            existingSession = createInitialSession(event, nowIso);
+            existingSession = createInitialSession(
+              event,
+              nowIso,
+              this.#privacy.redactMessageContent === true,
+            );
             this.#persistence.sessions.save(existingSession);
             createdSessionInThisStep = true;
           }
@@ -263,7 +276,12 @@ export class IngestEventsUseCase {
 
         acceptedCount += 1;
         if (existingSession) {
-          const updated = applyEventToSession(existingSession, event, nowIso);
+          const updated = applyEventToSession(
+            existingSession,
+            event,
+            nowIso,
+            this.#privacy.redactMessageContent === true,
+          );
           this.#persistence.sessions.save(updated);
         }
       }

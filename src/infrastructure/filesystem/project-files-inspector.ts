@@ -1,5 +1,14 @@
 import { execFileSync } from 'node:child_process';
-import { lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import {
+  closeSync,
+  constants as fsConstants,
+  fstatSync,
+  lstatSync,
+  openSync,
+  readdirSync,
+  readSync,
+  realpathSync,
+} from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { ProjectRecord } from '../../core/domain/project';
 import {
@@ -438,27 +447,80 @@ function readDiskText(
   targetAbs: string,
   diskSize: number,
   maxBytes: number,
+  realRoot?: string,
 ): ReadDiskTextResult {
   if (diskSize > maxBytes) {
     return { kind: 'too-large', actualBytes: diskSize };
   }
-  let diskBuffer: Buffer;
+  let lstats: ReturnType<typeof lstatSync>;
   try {
-    diskBuffer = readFileSync(targetAbs);
+    lstats = lstatSync(targetAbs);
+    if (lstats.isSymbolicLink() || !lstats.isFile()) {
+      return { kind: 'error' };
+    }
   } catch {
     return { kind: 'error' };
   }
-  if (diskBuffer.length > maxBytes) {
-    return { kind: 'too-large', actualBytes: diskBuffer.length };
+  const noFollowFlag =
+    process.platform !== 'win32' && typeof fsConstants.O_NOFOLLOW === 'number'
+      ? fsConstants.O_NOFOLLOW
+      : 0;
+  let fd: number;
+  try {
+    fd = openSync(targetAbs, fsConstants.O_RDONLY | noFollowFlag);
+  } catch {
+    return { kind: 'error' };
   }
-  if (hasNullByte(diskBuffer)) {
-    return { kind: 'binary' };
+  try {
+    const stats = fstatSync(fd);
+    if (!stats.isFile()) {
+      return { kind: 'error' };
+    }
+    if (
+      process.platform !== 'win32' &&
+      (stats.ino !== lstats.ino || stats.dev !== lstats.dev)
+    ) {
+      return { kind: 'error' };
+    }
+    if (realRoot) {
+      const realTarget = realpathSync.native(targetAbs);
+      if (!isContainedInside(realRoot, realTarget)) {
+        return { kind: 'error' };
+      }
+    }
+    if (stats.size > maxBytes) {
+      return { kind: 'too-large', actualBytes: stats.size };
+    }
+    const readCap = maxBytes + 1;
+    const buffer = Buffer.allocUnsafe(readCap);
+    let totalRead = 0;
+    while (totalRead < readCap) {
+      const n = readSync(fd, buffer, totalRead, readCap - totalRead, null);
+      if (n <= 0) {
+        break;
+      }
+      totalRead += n;
+    }
+    if (totalRead > maxBytes) {
+      return {
+        kind: 'too-large',
+        actualBytes: Math.max(stats.size, totalRead),
+      };
+    }
+    const diskBuffer = buffer.subarray(0, totalRead);
+    if (hasNullByte(diskBuffer)) {
+      return { kind: 'binary' };
+    }
+    return {
+      kind: 'text',
+      text: diskBuffer.toString('utf8'),
+      sizeBytes: diskBuffer.length,
+    };
+  } catch {
+    return { kind: 'error' };
+  } finally {
+    closeSync(fd);
   }
-  return {
-    kind: 'text',
-    text: diskBuffer.toString('utf8'),
-    sizeBytes: diskBuffer.length,
-  };
 }
 
 function readDiskTextOrFailure(
@@ -466,10 +528,11 @@ function readDiskTextOrFailure(
   diskSize: number,
   maxBytes: number,
   relPosix: string,
+  realRoot: string,
 ):
   | { readonly ok: true; readonly text: string }
   | { readonly ok: false; readonly diff: ProjectFileDiff } {
-  const disk = readDiskText(targetAbs, diskSize, maxBytes);
+  const disk = readDiskText(targetAbs, diskSize, maxBytes, realRoot);
   if (disk.kind === 'error') {
     return {
       ok: false,
@@ -923,7 +986,13 @@ export function inspectProjectFileDiff(
       );
     }
 
-    const disk = readDiskTextOrFailure(targetAbs, diskSize, maxBytes, relPosix);
+    const disk = readDiskTextOrFailure(
+      targetAbs,
+      diskSize,
+      maxBytes,
+      relPosix,
+      realRoot,
+    );
     if (!disk.ok) {
       return disk.diff;
     }
@@ -972,7 +1041,13 @@ export function inspectProjectFileDiff(
     };
   }
 
-  const disk = readDiskTextOrFailure(targetAbs, diskSize, maxBytes, relPosix);
+  const disk = readDiskTextOrFailure(
+    targetAbs,
+    diskSize,
+    maxBytes,
+    relPosix,
+    realRoot,
+  );
   if (!disk.ok) {
     return disk.diff;
   }

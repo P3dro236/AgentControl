@@ -30,6 +30,19 @@ export function truncateText(text: string, maxChars: number): string {
   return text.length <= maxChars ? text : `${text.slice(0, maxChars)}…`;
 }
 
+export function shapeToolOutput(
+  content: string | undefined,
+  profile: DetailProfile,
+): unknown {
+  if (profile === 'essential' || !content) {
+    return undefined;
+  }
+  if (profile === 'detailed') {
+    return truncateText(content, DETAILED_MAX_CHARS);
+  }
+  return truncateText(content, DIAGNOSTIC_MAX_CHARS);
+}
+
 export function shapeToolArgs(args: unknown, profile: DetailProfile): unknown {
   if (profile === 'essential' || !isPlainObject(args)) {
     return undefined;
@@ -37,7 +50,7 @@ export function shapeToolArgs(args: unknown, profile: DetailProfile): unknown {
   if (profile === 'detailed') {
     const summary: Record<string, unknown> = {};
     for (const key of DETAILED_ARG_KEYS) {
-      if (key in args) {
+      if (Object.hasOwn(args, key)) {
         const val = args[key];
         summary[key] =
           typeof val === 'string' ? truncateText(val, DETAILED_MAX_CHARS) : val;

@@ -46,16 +46,27 @@ function renderInline(
         );
       case 'link': {
         const isExternal = EXTERNAL_HREF_REGEX.test(token.href);
-        if (!isExternal && onOpenRelativeLink) {
+        if (!isExternal) {
+          if (onOpenRelativeLink) {
+            return (
+              <button
+                key={key}
+                type="button"
+                className="md-link-btn"
+                onClick={() => onOpenRelativeLink(token.href)}
+              >
+                {token.label}
+              </button>
+            );
+          }
           return (
-            <button
+            <span
               key={key}
-              type="button"
-              className="md-link-btn"
-              onClick={() => onOpenRelativeLink(token.href)}
+              className="md-link md-link--inert"
+              title={token.href}
             >
               {token.label}
-            </button>
+            </span>
           );
         }
         return (
@@ -63,8 +74,8 @@ function renderInline(
             key={key}
             href={token.href}
             className="md-link"
-            target={isExternal ? '_blank' : undefined}
-            rel={isExternal ? 'noreferrer noopener' : undefined}
+            target="_blank"
+            rel="noreferrer noopener"
           >
             {token.label}
           </a>

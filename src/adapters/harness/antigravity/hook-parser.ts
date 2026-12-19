@@ -7,6 +7,7 @@ import {
   ADAPTER_VERSION,
   isPlainObject,
   shapeToolArgs,
+  shapeToolOutput,
   trimNonEmpty,
 } from './parser-utils';
 
@@ -125,10 +126,8 @@ export function parseAntigravityHookRecord(
       typeof envelope.toolCall.id === 'string'
         ? envelope.toolCall.id
         : `line-${ctx.lineNumber}`;
-    const error =
-      typeof envelope.error === 'string' && envelope.error.length > 0
-        ? envelope.error
-        : undefined;
+    const error = trimNonEmpty(envelope.error);
+    const output = shapeToolOutput(error, ctx.detailProfile);
 
     return {
       discoveredTranscriptPath,
@@ -155,7 +154,7 @@ export function parseAntigravityHookRecord(
             toolName,
             status: error ? 'failed' : 'succeeded',
             completedAt: occurredAt,
-            ...(error ? { output: error } : {}),
+            ...(output !== undefined ? { output } : {}),
           },
           fidelity: 'native',
         },

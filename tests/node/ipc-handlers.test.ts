@@ -756,6 +756,8 @@ describe('IPC handlers (seguranca e validacao)', () => {
       readSecretInternal: vi.fn().mockReturnValue(null),
     };
 
+    const confirmTerminalCommand = vi.fn().mockResolvedValue(true);
+
     registerIpcHandlers(
       {
         getSystemHealth: createUseCase(),
@@ -763,6 +765,7 @@ describe('IPC handlers (seguranca e validacao)', () => {
         skillsStore,
         skillsTerminal,
         credentialStore,
+        confirmTerminalCommand,
       },
       {
         allowedFileUrl: ALLOWED_FILE_URL,
@@ -807,7 +810,7 @@ describe('IPC handlers (seguranca e validacao)', () => {
     ).toMatchObject({ ok: false, error: { code: 'CONFIRMATION_REQUIRED' } });
 
     expect(
-      byChannel.get(IPC_CHANNELS.SKILLS_TERMINAL_RUN)?.(frame, {
+      await byChannel.get(IPC_CHANNELS.SKILLS_TERMINAL_RUN)?.(frame, {
         scope: 'project',
         projectId: 'p1',
         command: 'npx skills add org/repo',
@@ -816,13 +819,35 @@ describe('IPC handlers (seguranca e validacao)', () => {
     ).toMatchObject({ ok: false, error: { code: 'CONFIRMATION_REQUIRED' } });
 
     expect(
-      byChannel.get(IPC_CHANNELS.SKILLS_TERMINAL_RUN)?.(frame, {
+      await byChannel.get(IPC_CHANNELS.SKILLS_TERMINAL_RUN)?.(frame, {
+        scope: 'project',
+        projectId: 'p1',
+        command: 'npm list\nwhoami',
+        confirmed: true,
+      }),
+    ).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENTS' } });
+    expect(skillsTerminal.run).not.toHaveBeenCalled();
+
+    confirmTerminalCommand.mockResolvedValueOnce(false);
+    expect(
+      await byChannel.get(IPC_CHANNELS.SKILLS_TERMINAL_RUN)?.(frame, {
+        scope: 'project',
+        projectId: 'p1',
+        command: 'npx skills add org/repo',
+        confirmed: true,
+      }),
+    ).toMatchObject({ ok: false, error: { code: 'CONFIRMATION_REQUIRED' } });
+    expect(skillsTerminal.run).not.toHaveBeenCalled();
+
+    expect(
+      await byChannel.get(IPC_CHANNELS.SKILLS_TERMINAL_RUN)?.(frame, {
         scope: 'project',
         projectId: 'p1',
         command: 'npx skills add org/repo',
         confirmed: true,
       }),
     ).toMatchObject({ ok: true, data: { sessionId: 'term-1' } });
+    expect(confirmTerminalCommand).toHaveBeenCalledTimes(2);
 
     const credErr = byChannel.get(IPC_CHANNELS.CREDENTIALS_SET)?.(frame, {
       key: 'openai-key',

@@ -26,7 +26,12 @@ function createMemoryCredentials(
       backend: 'dpapi',
       keysCount: map.size,
     }),
-    listReferences: () => [],
+    listReferences: () =>
+      [...map.keys()].map((key) => ({
+        key,
+        label: key,
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      })),
     setSecret: () => {
       throw new Error('not used');
     },
@@ -491,5 +496,52 @@ describe('HttpAiGateway', () => {
         },
       }),
     ).rejects.toMatchObject({ code: 'AI_CONFIG_CHANGED' });
+  });
+
+  it('rejeita credentialKey inexistente em setConfig, aplica trim no segredo e bloqueia controles HTTP', async () => {
+    const fetchFn = vi.fn().mockResolvedValue(
+      jsonResponse({
+        models: [{ name: 'models/gemini-4-hydrogen' }],
+      }),
+    );
+    const gateway = new HttpAiGateway({
+      preferences: createMemoryPrefs(),
+      credentialStore: createMemoryCredentials({
+        'trimmed-key': '  sk-trim-ok  ',
+        'bad-crlf': 'sk-bad\r\nInjected: 1',
+      }),
+      fetchFn,
+    });
+
+    expect(() =>
+      gateway.setConfig({
+        providerId: 'google-gemini',
+        model: 'gemini-4-hydrogen',
+        credentialKey: 'does-not-exist',
+      }),
+    ).toThrow(HttpAiGatewayError);
+
+    gateway.setConfig({
+      providerId: 'google-gemini',
+      model: 'gemini-4-hydrogen',
+      credentialKey: 'trimmed-key',
+    });
+    await gateway.listRemoteModels({
+      requestId: 'req-trim-1',
+      providerId: 'google-gemini',
+      credentialKey: 'trimmed-key',
+    });
+    const [, init] = fetchFn.mock.calls[0] as [string, RequestInit];
+    expect((init.headers as Record<string, string>)['x-goog-api-key']).toBe(
+      'sk-trim-ok',
+    );
+
+    await expect(
+      gateway.listRemoteModels({
+        requestId: 'req-bad-crlf',
+        providerId: 'google-gemini',
+        credentialKey: 'bad-crlf',
+      }),
+    ).rejects.toMatchObject({ code: 'AI_INVALID_CREDENTIAL' });
   });
 });

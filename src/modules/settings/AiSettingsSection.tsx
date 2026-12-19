@@ -28,6 +28,7 @@ export function AiSettingsSection({
   const [credentials, setCredentials] = useState<
     readonly CredentialReference[]
   >([]);
+  const [credentialsLoaded, setCredentialsLoaded] = useState(false);
   const [providerId, setProviderId] = useState<AiProviderId>('google-gemini');
   const [modelInput, setModelInput] = useState('gemini-4-hydrogen');
   const [credentialKey, setCredentialKey] = useState('');
@@ -87,6 +88,7 @@ export function AiSettingsSection({
       }
       if (credRes.ok) {
         setCredentials(credRes.data);
+        setCredentialsLoaded(true);
       }
     } catch {
       if (reqSeqRef.current === seq) {
@@ -119,6 +121,7 @@ export function AiSettingsSection({
       .then((res) => {
         if (active && mountedRef.current && res.ok) {
           setCredentials(res.data);
+          setCredentialsLoaded(true);
         }
       })
       .catch(() => undefined);
@@ -126,6 +129,17 @@ export function AiSettingsSection({
       active = false;
     };
   }, [open, credentialsVersion]);
+
+  const isCredentialOrphan =
+    credentialsLoaded &&
+    credentialKey.trim().length > 0 &&
+    !credentials.some((ref) => ref.key === credentialKey);
+
+  useEffect(() => {
+    if (isCredentialOrphan) {
+      setConfirmingListModels(false);
+    }
+  }, [isCredentialOrphan]);
 
   const providers = snapshot?.providers ?? BUILTIN_AI_PROVIDERS;
   const activeSpec = getAiProviderSpec(providerId);
@@ -323,6 +337,11 @@ export function AiSettingsSection({
             onChange={(e) => setCredentialKey(e.target.value)}
           >
             <option value="">Nenhuma selecionada</option>
+            {isCredentialOrphan && (
+              <option value={credentialKey}>
+                Credencial removida ({credentialKey})
+              </option>
+            )}
             {credentials.map((ref) => (
               <option key={ref.key} value={ref.key}>
                 {ref.label} ({ref.key})
@@ -331,18 +350,27 @@ export function AiSettingsSection({
           </select>
         </label>
 
+        {isCredentialOrphan && (
+          <p className="rail-error" role="alert">
+            A credencial selecionada foi removida. Selecione outra ou escolha
+            &ldquo;Nenhuma selecionada&rdquo;.
+          </p>
+        )}
+
         <div className="ai-scope-actions">
           <button
             type="submit"
             className="rail-action-btn rail-action-btn--primary"
-            disabled={saving || !modelValidation.ok}
+            disabled={saving || !modelValidation.ok || isCredentialOrphan}
           >
             {saving ? 'Salvando…' : 'Salvar configuração de IA'}
           </button>
           <button
             type="button"
             className="rail-action-btn"
-            disabled={!credentialKey.trim() || listingModels}
+            disabled={
+              !credentialKey.trim() || listingModels || isCredentialOrphan
+            }
             onClick={() => setConfirmingListModels(true)}
           >
             Consultar modelos na API

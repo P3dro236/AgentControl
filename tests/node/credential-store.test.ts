@@ -183,15 +183,27 @@ describe('SafeStorageCredentialStore', () => {
       }),
     ).toThrow(CredentialStoreError);
 
-    // Vault corrompido -> VAULT_CORRUPTED.
+    // Vault corrompido -> getStatus() reporta indisponível e readSecretInternal lança VAULT_CORRUPTED.
     mkdirSync(join(dataDir, 'credentials'), { recursive: true });
     writeFileSync(
       join(dataDir, 'credentials', 'credentials.vault.json'),
       '{not-json',
     );
+    expect(store.getStatus().available).toBe(false);
     expect(() => store.readSecretInternal('openai.api_key')).toThrow(
       CredentialStoreError,
     );
+
+    // Recuperação limpa em setSecret (com trim) e deleteSecret; referências antigas são limpas na rotação.
+    store.setSecret({
+      key: 'recovered.key',
+      label: 'Recovered',
+      secret: '  sk-recovered  \n',
+    });
+    expect(store.getStatus().available).toBe(true);
+    expect(store.readSecretInternal('recovered.key')).toBe('sk-recovered');
+    expect(store.listReferences().map((r) => r.key)).toEqual(['recovered.key']);
+    expect(store.deleteSecret('recovered.key')).toBe(true);
 
     // Backend Linux 'unknown' recusado.
     const unknownStore = new SafeStorageCredentialStore({

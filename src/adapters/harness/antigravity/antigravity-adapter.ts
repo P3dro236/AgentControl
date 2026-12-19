@@ -57,6 +57,7 @@ import {
 } from './session-discovery';
 import {
   createTranscriptCorrelationState,
+  extractSwarmRoleFromAssignment,
   parseAntigravityTranscriptRecord,
   summarizeTranscriptTailRecord,
   type TranscriptCorrelationState,
@@ -236,6 +237,7 @@ interface TranscriptTailInfo {
   readonly mtimeMs: number;
   readonly fileSize: number;
   readonly isFinishedTurn: boolean;
+  readonly isWaitingOnBoard?: boolean;
   readonly lastCreatedAt?: string;
 }
 
@@ -332,6 +334,7 @@ function inspectTranscriptTail(
         mtimeMs,
         fileSize,
         isFinishedTurn: summary.isFinishedTurn,
+        ...(summary.isWaitingOnBoard ? { isWaitingOnBoard: true } : {}),
         ...(summary.createdAt ? { lastCreatedAt: summary.createdAt } : {}),
       };
     } catch {
@@ -373,8 +376,9 @@ function reconstructPendingTools(
   projectId: string,
   conversationId: string,
   receivedAt: string,
+  initialState?: TranscriptCorrelationState,
 ): TranscriptCorrelationState {
-  const state = createTranscriptCorrelationState();
+  const state = initialState ?? createTranscriptCorrelationState();
   if (upToByteOffset <= 0) {
     return state;
   }
@@ -426,6 +430,131 @@ function reconstructPendingTools(
   return state;
 }
 
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function openSafeTranscriptFd(
+  transcriptPath: string,
+  platform: string = process.platform,
+): {
+  readonly fd: number;
+  readonly stats: ReturnType<typeof fstatSync>;
+} | null {
+  let lstats: ReturnType<typeof lstatSync>;
+  try {
+    lstats = lstatSync(transcriptPath);
+    if (lstats.isSymbolicLink() || !lstats.isFile()) {
+      return null;
+    }
+  } catch {
+    return null;
+  }
+  const noFollowFlag =
+    platform !== 'win32' && typeof fsConstants.O_NOFOLLOW === 'number'
+      ? fsConstants.O_NOFOLLOW
+      : 0;
+  let fd: number;
+  try {
+    fd = openSync(transcriptPath, fsConstants.O_RDONLY | noFollowFlag);
+  } catch {
+    return null;
+  }
+  try {
+    const stats = fstatSync(fd);
+    if (!stats.isFile()) {
+      closeSync(fd);
+      return null;
+    }
+    if (
+      platform !== 'win32' &&
+      (stats.ino !== lstats.ino || stats.dev !== lstats.dev)
+    ) {
+      closeSync(fd);
+      return null;
+    }
+    return { fd, stats };
+  } catch {
+    closeSync(fd);
+    return null;
+  }
+}
+
+function scanTranscriptDelegationEvents(
+  transcriptPath: string,
+  projectId: string,
+  conversationId: string,
+  detailProfile: DetailProfile,
+  receivedAt: string,
+  platform: string = process.platform,
+  maxBytes: number = MAX_BATCH_BYTES,
+): IngestEventInput[] {
+  const state = createTranscriptCorrelationState();
+  const collected: IngestEventInput[] = [];
+  const opened = openSafeTranscriptFd(transcriptPath, platform);
+  if (!opened) {
+    return collected;
+  }
+  const { fd, stats } = opened;
+  const processLine = (rawPart: string) => {
+    const line = rawPart.endsWith('\r') ? rawPart.slice(0, -1) : rawPart;
+    if (line.trim().length === 0) {
+      return;
+    }
+    try {
+      const parsed: unknown = JSON.parse(line);
+      const events = parseAntigravityTranscriptRecord(parsed, {
+        projectId,
+        conversationId,
+        sourcePath: transcriptPath,
+        detailProfile,
+        receivedAt,
+        state,
+        skipToolLifecycleEvents: true,
+      });
+      for (const ev of events) {
+        if (
+          ev.type === CANONICAL_EVENT_TYPES.AGENT_DELEGATED ||
+          ev.type === CANONICAL_EVENT_TYPES.AGENT_STARTED ||
+          ev.type === CANONICAL_EVENT_TYPES.AGENT_COMPLETED ||
+          ev.type === CANONICAL_EVENT_TYPES.SESSION_COMPLETED ||
+          (ev.type === CANONICAL_EVENT_TYPES.AGENT_MESSAGE_SENT &&
+            ev.nativeId?.includes(':delegation-prompt:'))
+        ) {
+          collected.push(ev);
+        }
+      }
+    } catch {
+      // Ignora linhas malformadas no backfill de delegações.
+    }
+  };
+  try {
+    const limit = Math.min(Number(stats.size), maxBytes);
+    let pos = 0;
+    let carry = '';
+    while (pos < limit) {
+      const toRead = Math.min(CHUNK_SIZE_BYTES, limit - pos);
+      const buf = Buffer.allocUnsafe(toRead);
+      const read = readSync(fd, buf, 0, toRead, pos);
+      if (read <= 0) {
+        break;
+      }
+      pos += read;
+      const text = carry + buf.subarray(0, read).toString('utf8');
+      const parts = text.split('\n');
+      carry = parts.pop() ?? '';
+      for (const part of parts) {
+        processLine(part);
+      }
+    }
+    if (carry.trim().length > 0) {
+      processLine(carry);
+    }
+  } finally {
+    closeSync(fd);
+  }
+  return collected;
+}
+
 export class AntigravityAdapter implements HarnessAdapterPort {
   readonly id = 'antigravity' as const;
   readonly displayName = 'Antigravity';
@@ -438,6 +567,8 @@ export class AntigravityAdapter implements HarnessAdapterPort {
   readonly #platform: string;
   readonly #transcriptStates = new Map<string, TranscriptCorrelationState>();
   readonly #backfillCheckedCounts = new Map<string, number>();
+  readonly #delegationBackfillChecked = new Map<string, number>();
+  readonly #parentSwarmBackfillOffsets = new Map<string, number>();
 
   constructor(options: AntigravityAdapterOptions) {
     this.#persistence = options.persistence;
@@ -628,22 +759,27 @@ export class AntigravityAdapter implements HarnessAdapterPort {
       let state: TranscriptCorrelationState;
       if (tRead.resetDetected) {
         state = createTranscriptCorrelationState();
+        this.#hydrateSwarmWorkers(project.id, conversationId, state);
         this.#transcriptStates.set(sourceKey, state);
       } else {
         const cached = this.#transcriptStates.get(sourceKey);
         if (cached) {
           state = cached;
         } else if (existingCursor && existingCursor.byteOffset > 0) {
+          const hydrated = createTranscriptCorrelationState();
+          this.#hydrateSwarmWorkers(project.id, conversationId, hydrated);
           state = reconstructPendingTools(
             transcriptPath,
             existingCursor.byteOffset,
             project.id,
             conversationId,
             nowIso,
+            hydrated,
           );
           this.#transcriptStates.set(sourceKey, state);
         } else {
           state = createTranscriptCorrelationState();
+          this.#hydrateSwarmWorkers(project.id, conversationId, state);
           this.#transcriptStates.set(sourceKey, state);
         }
       }
@@ -680,7 +816,10 @@ export class AntigravityAdapter implements HarnessAdapterPort {
         }
       }
 
-      if (state.pendingTools.length === 0) {
+      if (
+        state.pendingTools.length === 0 &&
+        state.swarmWorkersByName.size === 0
+      ) {
         this.#transcriptStates.delete(sourceKey);
       }
 
@@ -697,6 +836,18 @@ export class AntigravityAdapter implements HarnessAdapterPort {
         res.rejected.length,
       );
     }
+
+    // 2.5. Backfill idempotente de delegações ausentes (ex.: sessões de swarm já ingeridas antes do suporte).
+    const delegationBackfill = this.#backfillMissingDelegations(
+      project.id,
+      inspectedTranscriptBySession,
+      detailProfile,
+      nowMs,
+      nowIso,
+    );
+    eventsAccepted += delegationBackfill.acceptedCount;
+    duplicatesSkipped += delegationBackfill.duplicateCount;
+    diagnosticsEmitted += delegationBackfill.diagnosticsEmitted;
 
     // 3. Reconciliar sessões Antigravity presas em `running` (ex.: históricas sem hook `Stop`).
     const reconciled = this.#reconcileStaleRunningSessions(
@@ -816,20 +967,36 @@ export class AntigravityAdapter implements HarnessAdapterPort {
         ) {
           let state = this.#transcriptStates.get(sourceKey);
           if (!state && candidatePath && cursor && cursor.byteOffset > 0) {
+            const hydrated = createTranscriptCorrelationState();
+            this.#hydrateSwarmWorkers(projectId, session.id, hydrated);
             state = reconstructPendingTools(
               candidatePath,
               cursor.byteOffset,
               projectId,
               session.id,
               nowIso,
+              hydrated,
             );
-            if (state.pendingTools.length > 0) {
+            if (
+              state.pendingTools.length > 0 ||
+              state.swarmWorkersByName.size > 0
+            ) {
               this.#transcriptStates.set(sourceKey, state);
             }
           }
           const hasOpenPendingTools = (state?.pendingTools.length ?? 0) > 0;
           if (!hasOpenPendingTools) {
             reason = 'transcript-finished-idle';
+          } else if (idleMs >= ABANDONED_SESSION_IDLE_MS) {
+            reason = 'transcript-inactive';
+          }
+        } else if (tail.isWaitingOnBoard && idleMs >= FINISHED_TURN_IDLE_MS) {
+          const parents = delegationGraph.parentsByChild.get(session.id);
+          const hasActiveParent =
+            parents !== undefined &&
+            [...parents].some((parentId) => activeRunningIds.has(parentId));
+          if (parents && parents.size > 0 && !hasActiveParent) {
+            reason = 'swarm-worker-parked';
           } else if (idleMs >= ABANDONED_SESSION_IDLE_MS) {
             reason = 'transcript-inactive';
           }
@@ -968,6 +1135,250 @@ export class AntigravityAdapter implements HarnessAdapterPort {
       duplicateCount: res.duplicateCount,
       diagnosticsEmitted,
     };
+  }
+
+  #hydrateSwarmWorkers(
+    projectId: string,
+    sessionId: string,
+    state: TranscriptCorrelationState,
+  ): void {
+    // Percorre em ordem descendente e grava apenas a ocorrência mais recente de cada role,
+    // suportando >200 delegações sem perder workers recentes ou nomes reutilizados.
+    const seenRoles = new Set<string>();
+    const delegations = this.#persistence.events.query({
+      projectId,
+      sessionId,
+      type: CANONICAL_EVENT_TYPES.AGENT_DELEGATED,
+      order: 'desc',
+      limit: 500,
+    });
+    for (const { event } of delegations) {
+      const role =
+        typeof event.data.role === 'string' ? event.data.role.trim() : '';
+      const childId =
+        typeof event.data.toAgentId === 'string'
+          ? event.data.toAgentId.trim()
+          : '';
+      if (
+        role.length > 0 &&
+        childId.length > 0 &&
+        childId !== sessionId &&
+        !seenRoles.has(role)
+      ) {
+        seenRoles.add(role);
+        state.swarmWorkersByName.set(role, childId);
+      }
+    }
+  }
+
+  #backfillMissingDelegations(
+    projectId: string,
+    inspectedTranscriptBySession: ReadonlyMap<string, string>,
+    detailProfile: DetailProfile,
+    nowMs: number,
+    nowIso: string,
+  ): {
+    readonly acceptedCount: number;
+    readonly duplicateCount: number;
+    readonly diagnosticsEmitted: number;
+  } {
+    const allSessions = this.#persistence.sessions.listByProject(projectId);
+    const agSessions = allSessions.filter(
+      (session) => session.harness === 'antigravity',
+    );
+    if (agSessions.length === 0) {
+      return { acceptedCount: 0, duplicateCount: 0, diagnosticsEmitted: 0 };
+    }
+
+    const agSessionById = new Map(agSessions.map((s) => [s.id, s]));
+    let delegationGraph = buildDelegationGraph(
+      loadSessionDelegations(this.#persistence.events, projectId),
+    );
+    const promptEvents = this.#persistence.events.listUserPromptEvents
+      ? this.#persistence.events.listUserPromptEvents(projectId)
+      : [];
+    const sessionsWithPrompts = new Set<string>();
+    for (const record of promptEvents) {
+      if (record.event.sessionId) {
+        sessionsWithPrompts.add(record.event.sessionId);
+      }
+    }
+
+    let acceptedCount = 0;
+    let duplicateCount = 0;
+    let diagnosticsEmitted = 0;
+    const scannedParents = new Set<string>();
+
+    for (const session of agSessions) {
+      if (delegationGraph.delegatedSubagentIds.has(session.id)) {
+        continue;
+      }
+      if (sessionsWithPrompts.has(session.id)) {
+        continue;
+      }
+      if (
+        this.#delegationBackfillChecked.get(session.id) === session.eventCount
+      ) {
+        continue;
+      }
+
+      const initialEvents = this.#persistence.events.query({
+        projectId,
+        sessionId: session.id,
+        type: CANONICAL_EVENT_TYPES.AGENT_MESSAGE_RECEIVED,
+        order: 'asc',
+        limit: 10,
+      });
+      const sysMsgRecord = initialEvents.find(
+        ({ event }) =>
+          event.source.originalEventType ===
+            'transcript:SYSTEM:SYSTEM_MESSAGE' &&
+          typeof event.data.fromAgentId === 'string' &&
+          UUID_REGEX.test(event.data.fromAgentId) &&
+          event.data.fromAgentId !== session.id,
+      );
+      if (!sysMsgRecord) {
+        this.#delegationBackfillChecked.set(session.id, session.eventCount);
+        continue;
+      }
+
+      const parentId = String(sysMsgRecord.event.data.fromAgentId);
+      const parentSession = agSessionById.get(parentId);
+      if (!parentSession) {
+        continue;
+      }
+
+      const parentSourceKey = `antigravity:transcript:${projectId}:${parentId}`;
+      const parentCursor = this.#persistence.cursors.findByKey(parentSourceKey);
+      const parentPath =
+        inspectedTranscriptBySession.get(parentId) ??
+        (parentCursor?.sourcePath &&
+        isSafeExistingTranscriptPath(
+          parentCursor.sourcePath,
+          this.#geminiHomeDir,
+          this.#platform,
+        )
+          ? parentCursor.sourcePath
+          : undefined);
+      const parentOffset = parentCursor?.byteOffset ?? 0;
+
+      if (!scannedParents.has(parentId)) {
+        scannedParents.add(parentId);
+        const offsetKey = `${projectId}:${parentId}`;
+        if (
+          parentPath &&
+          this.#parentSwarmBackfillOffsets.get(offsetKey) !== parentOffset
+        ) {
+          this.#parentSwarmBackfillOffsets.set(offsetKey, parentOffset);
+          const scanned = scanTranscriptDelegationEvents(
+            parentPath,
+            projectId,
+            parentId,
+            detailProfile,
+            nowIso,
+            this.#platform,
+          );
+          if (scanned.length > 0) {
+            const res = this.#ingestEvents.execute(scanned);
+            acceptedCount += res.acceptedCount;
+            duplicateCount += res.duplicateCount;
+            diagnosticsEmitted += this.#recordRejectedDiagnostics(
+              projectId,
+              parentPath,
+              0,
+              nowIso,
+              res.rejected.length,
+            );
+            delegationGraph = buildDelegationGraph(
+              loadSessionDelegations(this.#persistence.events, projectId),
+            );
+          }
+        }
+      }
+
+      if (delegationGraph.delegatedSubagentIds.has(session.id)) {
+        this.#delegationBackfillChecked.set(session.id, session.eventCount);
+        continue;
+      }
+
+      // Evita duplicar `derived` + `native` durante corrida de flush normal: só emite fallback
+      // derivado quando o pai não estiver mais rodando ou estiver ocioso >= FINISHED_TURN_IDLE_MS.
+      const parentLastMs = Date.parse(parentSession.lastEventAt);
+      const parentStillFlushing =
+        parentPath !== undefined &&
+        parentSession.status === 'running' &&
+        !Number.isNaN(parentLastMs) &&
+        nowMs - parentLastMs < FINISHED_TURN_IDLE_MS;
+      if (parentStillFlushing) {
+        continue;
+      }
+
+      const msgBody =
+        typeof sysMsgRecord.event.data.content === 'string'
+          ? sysMsgRecord.event.data.content
+          : typeof sysMsgRecord.event.data.summary === 'string'
+            ? sysMsgRecord.event.data.summary
+            : undefined;
+      const role = extractSwarmRoleFromAssignment(msgBody) ?? 'subagent';
+      const fallbackEvents: IngestEventInput[] = [
+        {
+          nativeId: `ag:${parentId}:backfill-delegated:${session.id}`,
+          source: {
+            harness: 'antigravity',
+            adapterVersion: ADAPTER_VERSION,
+            originalEventType: 'transcript:backfill:delegation',
+          },
+          projectId,
+          sessionId: parentId,
+          occurredAt: sysMsgRecord.event.occurredAt,
+          receivedAt: nowIso,
+          actor: { id: parentId, kind: 'agent' },
+          type: CANONICAL_EVENT_TYPES.AGENT_DELEGATED,
+          data: {
+            fromAgentId: parentId,
+            toAgentId: session.id,
+            role,
+            typeName: role === 'subagent' ? 'subagent' : 'swarm-worker',
+          },
+          fidelity: 'derived',
+        },
+        {
+          nativeId: `ag:${parentId}:backfill-subagent-started:${session.id}`,
+          source: {
+            harness: 'antigravity',
+            adapterVersion: ADAPTER_VERSION,
+            originalEventType: 'transcript:backfill:delegation',
+          },
+          projectId,
+          sessionId: parentId,
+          occurredAt: sysMsgRecord.event.occurredAt,
+          receivedAt: nowIso,
+          actor: { id: session.id, label: role, kind: 'subagent' },
+          type: CANONICAL_EVENT_TYPES.AGENT_STARTED,
+          data: {
+            parentAgentId: parentId,
+            role,
+          },
+          fidelity: 'derived',
+        },
+      ];
+      const res = this.#ingestEvents.execute(fallbackEvents);
+      acceptedCount += res.acceptedCount;
+      duplicateCount += res.duplicateCount;
+      diagnosticsEmitted += this.#recordRejectedDiagnostics(
+        projectId,
+        `antigravity:backfill:${projectId}`,
+        0,
+        nowIso,
+        res.rejected.length,
+      );
+      delegationGraph = buildDelegationGraph(
+        loadSessionDelegations(this.#persistence.events, projectId),
+      );
+      this.#delegationBackfillChecked.set(session.id, session.eventCount);
+    }
+
+    return { acceptedCount, duplicateCount, diagnosticsEmitted };
   }
 
   #onlyWaitingOrDiagnosticAfter(
