@@ -75,6 +75,7 @@ export interface MainRuntimeContext {
   };
   readonly watchers: WatcherCoordinator;
   readonly antigravity: HarnessAdapterPort;
+  readonly startWatchers: () => void;
   readonly shutdown: () => void;
 }
 
@@ -179,13 +180,16 @@ export function bootstrapMainRuntime(
     dataDir,
   });
 
-  if (options.enableWatchers !== false) {
+  let closed = false;
+  const startWatchers = (): void => {
+    if (closed || options.enableWatchers === false) {
+      return;
+    }
     for (const project of listProjects.execute()) {
       watchers.watchProject(project);
     }
-  }
+  };
 
-  let closed = false;
   const shutdown = (): void => {
     if (closed) {
       return;
@@ -219,6 +223,7 @@ export function bootstrapMainRuntime(
     getHistoryStorageInfo,
     watchers,
     antigravity,
+    startWatchers,
     shutdown,
   };
 }

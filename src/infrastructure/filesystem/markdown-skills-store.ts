@@ -1,14 +1,17 @@
+import { randomBytes } from 'node:crypto';
 import {
   closeSync,
   type Dirent,
   constants as fsConstants,
   fstatSync,
+  fsyncSync,
   lstatSync,
   mkdirSync,
   openSync,
   readdirSync,
   readSync,
   realpathSync,
+  renameSync,
   rmdirSync,
   type Stats,
   unlinkSync,
@@ -806,29 +809,38 @@ export class MarkdownSkillsStore {
       );
     }
 
-    // No Windows, libuv retorna EINVAL para O_WRONLY | O_TRUNC sem O_CREAT; existência foi validada acima.
-    const writeFlags =
-      process.platform === 'win32'
-        ? fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_TRUNC
-        : fsConstants.O_WRONLY | fsConstants.O_TRUNC;
-    let fd: number;
-    try {
-      fd = openNoFollow(realFile, writeFlags);
-    } catch (error) {
-      if (isNodeError(error) && error.code === 'ENOENT') {
-        throw new SkillStoreError(
-          'FILE_NOT_FOUND',
-          `Skill "${cleanRel}" não encontrada para atualização.`,
-        );
-      }
-      throw error;
-    }
+    const tmpPath = join(
+      dirname(realFile),
+      `.${basename(realFile)}.tmp.${randomBytes(6).toString('hex')}`,
+    );
+    const fd = openNoFollow(
+      tmpPath,
+      fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL,
+    );
     let stats: Stats;
     try {
       writeFileSync(fd, content, 'utf8');
+      fsyncSync(fd);
       stats = fstatSync(fd);
-    } finally {
+    } catch (error) {
       closeSync(fd);
+      try {
+        unlinkSync(tmpPath);
+      } catch {
+        // Ignora falha ao remover temporário.
+      }
+      throw error;
+    }
+    closeSync(fd);
+    try {
+      renameSync(tmpPath, realFile);
+    } catch (error) {
+      try {
+        unlinkSync(tmpPath);
+      } catch {
+        // Ignora falha ao remover temporário.
+      }
+      throw error;
     }
     return this.#buildDocument(
       scope,
@@ -1080,14 +1092,36 @@ export class MarkdownSkillsStore {
         'O destino selecionado não é um arquivo regular.',
       );
     }
+    const tmpPath = join(
+      realParent,
+      `.${basename(resolvedDest)}.tmp.${randomBytes(6).toString('hex')}`,
+    );
     const fd = openNoFollow(
-      targetFile,
-      fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_TRUNC,
+      tmpPath,
+      fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL,
     );
     try {
       writeFileSync(fd, source.content, 'utf8');
-    } finally {
+      fsyncSync(fd);
+    } catch (error) {
       closeSync(fd);
+      try {
+        unlinkSync(tmpPath);
+      } catch {
+        // Ignora falha ao remover temporário.
+      }
+      throw error;
+    }
+    closeSync(fd);
+    try {
+      renameSync(tmpPath, targetFile);
+    } catch (error) {
+      try {
+        unlinkSync(tmpPath);
+      } catch {
+        // Ignora falha ao remover temporário.
+      }
+      throw error;
     }
     return realpathSync.native(targetFile);
   }

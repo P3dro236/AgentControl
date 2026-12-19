@@ -564,6 +564,45 @@ export function SessionGraphCanvas({
     fitToView(baseScene);
   };
 
+  const cleanupWindowDragRef = useRef<(() => void) | null>(null);
+
+  const clearPendingDragListeners = useCallback(() => {
+    cleanupWindowDragRef.current?.();
+    cleanupWindowDragRef.current = null;
+  }, []);
+
+  const resetActiveInteractions = useCallback(() => {
+    clearPendingDragListeners();
+    cardDragRef.current = null;
+    panDragRef.current = null;
+    if (rafIdRef.current !== null) {
+      cancelAnimationFrame(rafIdRef.current);
+      rafIdRef.current = null;
+    }
+    lastRafTsRef.current = null;
+    if (pendingPersistRef.current) {
+      pendingPersistRef.current = false;
+      persistStoredPositions(overridesRef.current);
+    }
+    setDraggingKey(null);
+    setIsPanning(false);
+    setAlignmentGuides([]);
+    setRenderOverrides(null);
+    commitCollidedKeys([]);
+    physicsRef.current = new GraphPhysicsEngine();
+  }, [clearPendingDragListeners, commitCollidedKeys]);
+
+  useEffect(() => {
+    if (loading || isEmpty) {
+      resetActiveInteractions();
+    }
+  }, [loading, isEmpty, resetActiveInteractions]);
+
+  useEffect(
+    () => () => clearPendingDragListeners(),
+    [clearPendingDragListeners],
+  );
+
   const startCardDrag = (
     event: PointerEvent<SVGGElement>,
     key: string,
@@ -582,6 +621,34 @@ export function SessionGraphCanvas({
     const currentView = viewRef.current;
     const wx = (sx - currentView.pan.x) / currentView.zoom;
     const wy = (sy - currentView.pan.y) / currentView.zoom;
+    clearPendingDragListeners();
+    const clearIfUncaptured = (ev?: globalThis.PointerEvent) => {
+      const current = cardDragRef.current;
+      if (!current || current.captured) {
+        clearPendingDragListeners();
+        return;
+      }
+      if (ev && ev.pointerId !== current.pointerId) {
+        return;
+      }
+      clearPendingDragListeners();
+      cardDragRef.current = null;
+      setDraggingKey(null);
+      setAlignmentGuides([]);
+    };
+    const onWindowPointerUp = (ev: globalThis.PointerEvent) =>
+      clearIfUncaptured(ev);
+    const onWindowPointerCancel = (ev: globalThis.PointerEvent) =>
+      clearIfUncaptured(ev);
+    const onWindowBlur = () => clearIfUncaptured();
+    window.addEventListener('pointerup', onWindowPointerUp);
+    window.addEventListener('pointercancel', onWindowPointerCancel);
+    window.addEventListener('blur', onWindowBlur);
+    cleanupWindowDragRef.current = () => {
+      window.removeEventListener('pointerup', onWindowPointerUp);
+      window.removeEventListener('pointercancel', onWindowPointerCancel);
+      window.removeEventListener('blur', onWindowBlur);
+    };
     // Não acionar setPointerCapture no pointerdown para preservar o evento click nativo no Chromium/Electron.
     cardDragRef.current = {
       key,
@@ -620,6 +687,12 @@ export function SessionGraphCanvas({
   };
 
   const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === 'mouse' && (event.buttons & 1) === 0) {
+      if (cardDragRef.current || panDragRef.current) {
+        endPointerInteraction(event);
+      }
+      return;
+    }
     const cardDrag = cardDragRef.current;
     if (cardDrag && cardDrag.pointerId === event.pointerId) {
       const dxScreen = event.clientX - cardDrag.startX;
@@ -629,6 +702,7 @@ export function SessionGraphCanvas({
       }
       if (!cardDrag.captured) {
         cardDrag.captured = true;
+        clearPendingDragListeners();
         canvasRef.current?.setPointerCapture?.(event.pointerId);
       }
 
@@ -819,6 +893,7 @@ export function SessionGraphCanvas({
   const endPointerInteraction = (event: PointerEvent<HTMLDivElement>) => {
     const cardDrag = cardDragRef.current;
     if (cardDrag && cardDrag.pointerId === event.pointerId) {
+      clearPendingDragListeners();
       const draggedKey = cardDrag.key;
       const didMove = cardDrag.moved;
       const wasCaptured = cardDrag.captured;
@@ -1145,6 +1220,7 @@ export function SessionGraphCanvas({
           onPointerMove={handlePointerMove}
           onPointerUp={endPointerInteraction}
           onPointerCancel={endPointerInteraction}
+          onLostPointerCapture={endPointerInteraction}
           onKeyDown={handleCanvasKeyDown}
         >
           <svg

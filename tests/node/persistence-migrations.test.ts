@@ -41,8 +41,8 @@ describe('SqlitePersistence e MigrationRunner', () => {
       expect(persistence.getAppliedMigrations()).toEqual([]);
 
       const firstRun = persistence.migrate(ALL_MIGRATIONS);
-      expect(firstRun).toHaveLength(3);
-      expect(firstRun.map((m) => m.version)).toEqual([1, 2, 3]);
+      expect(firstRun).toHaveLength(4);
+      expect(firstRun.map((m) => m.version)).toEqual([1, 2, 3, 4]);
 
       const secondRun = persistence.migrate(ALL_MIGRATIONS);
       expect(secondRun).toHaveLength(0);
@@ -51,20 +51,30 @@ describe('SqlitePersistence e MigrationRunner', () => {
       expect(health).toEqual({
         engine: 'node:sqlite',
         journalMode: 'WAL',
-        schemaVersion: 3,
-        appliedMigrations: 3,
+        schemaVersion: 4,
+        appliedMigrations: 4,
         healthy: true,
       });
     } finally {
       persistence.close();
     }
 
-    // Verifica foreign_keys ON e erro ao usar apos close().
+    // Verifica foreign_keys ON, índices compostos de consulta e erro ao usar apos close().
     const rawDb = new SqliteDatabase(dbPath);
     const fkRow = rawDb.connection.prepare('PRAGMA foreign_keys;').get() as {
       foreign_keys?: number;
     };
     expect(fkRow.foreign_keys).toBe(1);
+    const planRows = rawDb.connection
+      .prepare(
+        "EXPLAIN QUERY PLAN SELECT id FROM events WHERE project_id = 'p1' AND type = 'tool.started' ORDER BY occurred_at ASC, rowid_seq ASC LIMIT 10;",
+      )
+      .all() as Array<{ detail?: string }>;
+    expect(
+      planRows.some((r) =>
+        (r.detail ?? '').includes('idx_events_project_type_occ'),
+      ),
+    ).toBe(true);
     rawDb.close();
     expect(() => rawDb.getJournalMode()).toThrow();
   });
@@ -124,8 +134,8 @@ describe('SqlitePersistence e MigrationRunner', () => {
     const migrations: readonly MigrationDefinition[] = [
       ...ALL_MIGRATIONS,
       {
-        version: 4,
-        name: '0004_broken',
+        version: 5,
+        name: '0005_broken',
         sql: `
           CREATE TABLE partial_table (id TEXT PRIMARY KEY);
           INVALID SQL STATEMENT;
@@ -140,12 +150,12 @@ describe('SqlitePersistence e MigrationRunner', () => {
       persistence.migrate([
         ...ALL_MIGRATIONS,
         {
-          version: 4,
-          name: '0004_fixed',
+          version: 5,
+          name: '0005_fixed',
           sql: 'CREATE TABLE partial_table (id TEXT PRIMARY KEY);',
         },
       ]);
-      expect(persistence.getHealth().schemaVersion).toBe(4);
+      expect(persistence.getHealth().schemaVersion).toBe(5);
     } finally {
       persistence.close();
     }

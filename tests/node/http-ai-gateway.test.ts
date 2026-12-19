@@ -544,4 +544,46 @@ describe('HttpAiGateway', () => {
       }),
     ).rejects.toMatchObject({ code: 'AI_INVALID_CREDENTIAL' });
   });
+
+  it('aborta leitura de stream em cancelAll e nao grava cache apos shutdown', async () => {
+    const prefs = createMemoryPrefs();
+    const setSpy = vi.spyOn(prefs, 'set');
+    const fetchFn = vi.fn().mockImplementation(async () => {
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('{"models":['));
+        },
+      });
+      return new Response(body, {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    const gateway = new HttpAiGateway({
+      preferences: prefs,
+      credentialStore: createMemoryCredentials({
+        'gemini-key': 'sk-gem',
+      }),
+      fetchFn,
+    });
+    gateway.setConfig({
+      providerId: 'google-gemini',
+      model: 'gemini-4-hydrogen',
+      credentialKey: 'gemini-key',
+    });
+    setSpy.mockClear();
+
+    const pending = gateway.listRemoteModels({
+      requestId: 'req-stream-cancel',
+      providerId: 'google-gemini',
+      credentialKey: 'gemini-key',
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    gateway.cancelAll();
+
+    await expect(pending).rejects.toMatchObject({ code: 'AI_CANCELED' });
+    expect(setSpy).not.toHaveBeenCalled();
+  });
 });

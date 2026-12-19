@@ -377,7 +377,7 @@ describe('IPC handlers (seguranca e validacao)', () => {
     expect(antigravity.uninstall).toHaveBeenCalledWith(project);
   });
 
-  it('valida canais da Fase 3 (grafo, preferencias de layout, arvore e diff)', () => {
+  it('valida canais da Fase 3 (grafo, preferencias de layout, arvore e diff)', async () => {
     const project = {
       id: 'p1',
       name: 'demo',
@@ -489,7 +489,7 @@ describe('IPC handlers (seguranca e validacao)', () => {
     ).toMatchObject({ ok: true, data: { projectId: 'p1' } });
 
     expect(
-      byChannel.get(IPC_CHANNELS.FILES_GET_DIFF)?.(frame, {
+      await byChannel.get(IPC_CHANNELS.FILES_GET_DIFF)?.(frame, {
         projectId: 'p1',
         relativePath: 'README.md',
       }),

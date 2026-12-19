@@ -124,7 +124,12 @@ export function useLiveCaptureSync({
     };
 
     const runSync = async () => {
-      if (!active || document.hidden || inFlightRef.current) {
+      if (!active || document.hidden) {
+        return;
+      }
+      if (inFlightRef.current) {
+        // Evita deadlock permanente quando o efeito reinicia com uma requisição anterior ainda em voo.
+        scheduleNext(BASE_POLL_MS);
         return;
       }
       inFlightRef.current = true;

@@ -1,4 +1,9 @@
-import { type ChildProcess, execFile, spawn } from 'node:child_process';
+import {
+  type ChildProcess,
+  execFile,
+  execFileSync,
+  spawn,
+} from 'node:child_process';
 import { lstatSync, realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
@@ -51,6 +56,7 @@ function buildSanitizedEnv(): NodeJS.ProcessEnv {
 
 function terminateProcessTree(
   child: ChildProcess,
+  sync = false,
 ): ReturnType<typeof setTimeout> | null {
   const pid = child.pid;
   if (!pid) {
@@ -61,6 +67,27 @@ function terminateProcessTree(
       child.stdin?.end();
     } catch {
       // Ignora erro ao fechar stdin.
+    }
+    if (sync) {
+      try {
+        execFileSync('taskkill.exe', ['/PID', String(pid), '/T', '/F'], {
+          windowsHide: true,
+          timeout: 2_000,
+          stdio: 'ignore',
+        });
+      } catch {
+        // Fallback direto caso taskkill falhe ou processo já tenha encerrado.
+      }
+      if (child.exitCode === null) {
+        try {
+          child.kill();
+        } catch {
+          // Ignora erro caso já tenha encerrado.
+        }
+      }
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+      return null;
     }
     execFile(
       'taskkill.exe',
@@ -93,13 +120,18 @@ function terminateProcessTree(
     return fallbackTimer;
   }
   try {
-    process.kill(-pid, 'SIGTERM');
+    process.kill(-pid, sync ? 'SIGKILL' : 'SIGTERM');
   } catch {
     try {
-      child.kill('SIGTERM');
+      child.kill(sync ? 'SIGKILL' : 'SIGTERM');
     } catch {
       return null;
     }
+  }
+  if (sync) {
+    child.stdout?.destroy();
+    child.stderr?.destroy();
+    return null;
   }
   const killTimer = setTimeout(() => {
     try {
@@ -470,7 +502,7 @@ export class SkillsTerminalRunner {
     if (this.#activeChild) {
       this.#stopSessionId = this.#snapshot.sessionId;
       this.#stopReason = 'shutdown';
-      terminateProcessTree(this.#activeChild);
+      terminateProcessTree(this.#activeChild, true);
       this.#activeChild = null;
     }
   }

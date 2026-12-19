@@ -88,7 +88,12 @@ function isAbortError(error: unknown): boolean {
 async function readBoundedText(
   response: Response,
   maxBytes: number,
+  signal?: AbortSignal,
 ): Promise<string> {
+  if (signal?.aborted) {
+    await response.body?.cancel().catch(() => undefined);
+    throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
+  }
   const headerLength = response.headers?.get('content-length');
   if (headerLength !== null && headerLength !== undefined) {
     const parsedLength = Number.parseInt(headerLength, 10);
@@ -103,6 +108,9 @@ async function readBoundedText(
 
   if (!response.body) {
     const buf = await response.arrayBuffer();
+    if (signal?.aborted) {
+      throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
+    }
     if (buf.byteLength > maxBytes) {
       throw new HttpAiGatewayError(
         'AI_RESPONSE_TOO_LARGE',
@@ -113,11 +121,19 @@ async function readBoundedText(
   }
 
   const reader = response.body.getReader();
+  const onAbort = () => {
+    void reader.cancel().catch(() => undefined);
+  };
+  signal?.addEventListener('abort', onAbort, { once: true });
   const chunks: Uint8Array[] = [];
   let totalBytes = 0;
 
   try {
     while (true) {
+      if (signal?.aborted) {
+        await reader.cancel().catch(() => undefined);
+        throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
+      }
       const { done, value } = await reader.read();
       if (done) {
         break;
@@ -135,7 +151,11 @@ async function readBoundedText(
       }
       chunks.push(value);
     }
+    if (signal?.aborted) {
+      throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
+    }
   } finally {
+    signal?.removeEventListener('abort', onAbort);
     reader.releaseLock();
   }
 
@@ -444,6 +464,7 @@ export class HttpAiGateway implements AiGatewayPort {
   readonly #now: () => Date;
   readonly #activeControllers = new Map<string, AbortController>();
   readonly #canceledRequestIds = new Set<string>();
+  #disposed = false;
 
   constructor(options: HttpAiGatewayOptions) {
     this.#preferences = options.preferences;
@@ -633,6 +654,12 @@ export class HttpAiGateway implements AiGatewayPort {
         'Identificador de requisição inválido.',
       );
     }
+    if (this.#disposed) {
+      throw new HttpAiGatewayError(
+        'AI_CANCELED',
+        'Requisição de IA cancelada pelo encerramento do aplicativo.',
+      );
+    }
     if (this.#activeControllers.has(params.requestId)) {
       throw new HttpAiGatewayError(
         'DUPLICATE_REQUEST_ID',
@@ -661,9 +688,19 @@ export class HttpAiGateway implements AiGatewayPort {
       if (!response.ok) {
         let snippet = '';
         try {
-          snippet = await readBoundedText(response, MAX_ERROR_SNIPPET_BYTES);
+          snippet = await readBoundedText(
+            response,
+            MAX_ERROR_SNIPPET_BYTES,
+            controller.signal,
+          );
         } catch {
           snippet = '';
+        }
+        if (this.#canceledRequestIds.has(params.requestId) || this.#disposed) {
+          throw new HttpAiGatewayError(
+            'AI_CANCELED',
+            'Requisição de IA cancelada pelo usuário.',
+          );
         }
         const safeSnippet = redactSecret(snippet.trim(), params.apiKey).slice(
           0,
@@ -676,7 +713,23 @@ export class HttpAiGateway implements AiGatewayPort {
         );
       }
 
-      const rawText = await readBoundedText(response, MAX_AI_RESPONSE_BYTES);
+      const rawText = await readBoundedText(
+        response,
+        MAX_AI_RESPONSE_BYTES,
+        controller.signal,
+      );
+      if (this.#canceledRequestIds.has(params.requestId) || this.#disposed) {
+        throw new HttpAiGatewayError(
+          'AI_CANCELED',
+          'Requisição de IA cancelada pelo usuário.',
+        );
+      }
+      if (timedOut) {
+        throw new HttpAiGatewayError(
+          'AI_TIMEOUT',
+          'A requisição de IA excedeu o tempo limite configurado.',
+        );
+      }
       try {
         return JSON.parse(rawText);
       } catch {
@@ -686,7 +739,7 @@ export class HttpAiGateway implements AiGatewayPort {
         );
       }
     } catch (error) {
-      if (this.#canceledRequestIds.has(params.requestId)) {
+      if (this.#canceledRequestIds.has(params.requestId) || this.#disposed) {
         throw new HttpAiGatewayError(
           'AI_CANCELED',
           'Requisição de IA cancelada pelo usuário.',
@@ -792,6 +845,12 @@ export class HttpAiGateway implements AiGatewayPort {
       headers: buildProviderModelsHeaders(input.providerId, apiKey),
       apiKey,
     });
+    if (this.#disposed) {
+      throw new HttpAiGatewayError(
+        'AI_CANCELED',
+        'Requisição de IA cancelada pelo encerramento do aplicativo.',
+      );
+    }
 
     const models = extractRemoteModelIds(input.providerId, json);
     const fetchedAt = this.#now().toISOString();
@@ -894,6 +953,7 @@ export class HttpAiGateway implements AiGatewayPort {
   }
 
   cancelAll(): void {
+    this.#disposed = true;
     for (const [requestId, controller] of this.#activeControllers.entries()) {
       this.#canceledRequestIds.add(requestId);
       controller.abort();

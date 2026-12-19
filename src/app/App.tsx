@@ -234,14 +234,20 @@ export function App() {
   }, [optionsOpen, toggleOptions, toggleRail]);
 
   const loadSessionGraph = useCallback(
-    async (projectId: string, sessionId: string) => {
+    async (
+      projectId: string,
+      sessionId: string,
+      options?: { readonly silent?: boolean },
+    ) => {
       const bridge = window.agentControl;
       if (!bridge) {
         return;
       }
       const reqId = graphRequestIdRef.current + 1;
       graphRequestIdRef.current = reqId;
-      setGraphLoading(true);
+      if (!options?.silent) {
+        setGraphLoading(true);
+      }
       try {
         const res = await bridge.getSessionGraph({ projectId, sessionId });
         if (graphRequestIdRef.current !== reqId) {
@@ -559,7 +565,9 @@ export function App() {
     (projectId: string) => {
       void loadProjectDetails(projectId);
       if (selectedSessionIdRef.current) {
-        void loadSessionGraph(projectId, selectedSessionIdRef.current);
+        void loadSessionGraph(projectId, selectedSessionIdRef.current, {
+          silent: true,
+        });
       }
     },
     [loadProjectDetails, loadSessionGraph],

@@ -90,12 +90,12 @@ describe('project-files-inspector (arvore e diffs honestos)', () => {
     expect(dirB?.children?.some((c) => c.name === 'keep.txt')).toBe(true);
   });
 
-  it('retorna unavailable para pasta sem Git e bloqueia caminhos invalidos/traversal', () => {
+  it('retorna unavailable para pasta sem Git e bloqueia caminhos invalidos/traversal', async () => {
     const root = makeTempDir('ac-nogit-');
     writeFileSync(join(root, 'file.txt'), 'hello\n', 'utf8');
     const project = makeProject(root);
 
-    const noGit = inspectProjectFileDiff(project, 'file.txt');
+    const noGit = await inspectProjectFileDiff(project, 'file.txt');
     expect(noGit.status).toBe('unavailable');
     expect(noGit.reason).toBe('NOT_GIT_REPOSITORY');
 
@@ -109,13 +109,13 @@ describe('project-files-inspector (arvore e diffs honestos)', () => {
       'file.txt:stream',
       '',
     ]) {
-      const res = inspectProjectFileDiff(project, bad);
+      const res = await inspectProjectFileDiff(project, bad);
       expect(res.status).toBe('unavailable');
       expect(res.reason).toBe('INVALID_PATH');
     }
   });
 
-  it('calcula diff honesto para modificado, deletado, inalterado, nao rastreado, binario, >256KB e subdiretorio de monorepo', () => {
+  it('calcula diff honesto para modificado, deletado, inalterado, nao rastreado, binario, >256KB e subdiretorio de monorepo', async () => {
     const repo = makeTempDir('ac-git-');
     mkdirSync(join(repo, 'packages', 'app', 'src'), { recursive: true });
     writeFileSync(
@@ -173,36 +173,39 @@ describe('project-files-inspector (arvore e diffs honestos)', () => {
     // Registra o subdiretorio packages/app como projeto para testar --show-toplevel.
     const subProject = makeProject(join(repo, 'packages', 'app'));
 
-    const modified = inspectProjectFileDiff(subProject, 'src/index.ts');
+    const modified = await inspectProjectFileDiff(subProject, 'src/index.ts');
     expect(modified.status).toBe('available');
     expect(modified.addedLines).toBe(2);
     expect(modified.removedLines).toBe(1);
     expect(modified.hunks.length).toBe(1);
 
-    const deleted = inspectProjectFileDiff(subProject, 'src/removed.ts');
+    const deleted = await inspectProjectFileDiff(subProject, 'src/removed.ts');
     expect(deleted.status).toBe('available');
     expect(deleted.isDeleted).toBe(true);
     expect(deleted.removedLines).toBe(1);
     expect(deleted.targetLabel).toContain('removido');
 
-    const unchanged = inspectProjectFileDiff(subProject, 'src/same.ts');
+    const unchanged = await inspectProjectFileDiff(subProject, 'src/same.ts');
     expect(unchanged.status).toBe('unchanged');
 
-    const untracked = inspectProjectFileDiff(subProject, 'src/new.ts');
+    const untracked = await inspectProjectFileDiff(subProject, 'src/new.ts');
     expect(untracked.status).toBe('available');
     expect(untracked.baseLabel).toBe('Novo arquivo');
     expect(untracked.targetLabel).toBe('Working Tree');
     expect(untracked.addedLines).toBe(1);
     expect(untracked.removedLines).toBe(0);
 
-    const missing = inspectProjectFileDiff(subProject, 'src/does-not-exist.ts');
+    const missing = await inspectProjectFileDiff(
+      subProject,
+      'src/does-not-exist.ts',
+    );
     expect(missing.status).toBe('unavailable');
     expect(missing.reason).toBe('NO_PREVIOUS_VERSION');
 
-    const binary = inspectProjectFileDiff(subProject, 'src/bin.dat');
+    const binary = await inspectProjectFileDiff(subProject, 'src/bin.dat');
     expect(binary.status).toBe('binary');
 
-    const tooLarge = inspectProjectFileDiff(subProject, 'src/big.txt');
+    const tooLarge = await inspectProjectFileDiff(subProject, 'src/big.txt');
     expect(tooLarge.status).toBe('too-large');
 
     // Diretorio (tree em HEAD) removido do disco nao pode ser tratado como blob.
@@ -239,17 +242,20 @@ describe('project-files-inspector (arvore e diffs honestos)', () => {
       'utf8',
     );
 
-    const removedTree = inspectProjectFileDiff(subProject, 'old-dir');
+    const removedTree = await inspectProjectFileDiff(subProject, 'old-dir');
     expect(removedTree.status).toBe('unavailable');
     expect(removedTree.reason).toBe('NO_PREVIOUS_VERSION');
 
-    const slugDiff = inspectProjectFileDiff(subProject, 'src/[...slug].ts');
+    const slugDiff = await inspectProjectFileDiff(
+      subProject,
+      'src/[...slug].ts',
+    );
     expect(slugDiff.status).toBe('available');
     expect(slugDiff.addedLines).toBe(1);
     expect(slugDiff.removedLines).toBe(1);
   }, 15_000);
 
-  it('mostra diff do ultimo commit para alteracoes ja commitadas (modificado, criado, renomeado, removido e grande porte)', () => {
+  it('mostra diff do ultimo commit para alteracoes ja commitadas (modificado, criado, renomeado, removido e grande porte)', async () => {
     const repo = makeTempDir('ac-git-committed-');
     mkdirSync(join(repo, 'packages', 'app', 'src'), { recursive: true });
     const largeInitial = Array.from(
@@ -344,11 +350,14 @@ describe('project-files-inspector (arvore e diffs honestos)', () => {
     const subProject = makeProject(join(repo, 'packages', 'app'));
 
     // Arquivo intocado desde o commit inicial segue unchanged.
-    const rootOnly = inspectProjectFileDiff(subProject, 'src/root-only.ts');
+    const rootOnly = await inspectProjectFileDiff(
+      subProject,
+      'src/root-only.ts',
+    );
     expect(rootOnly.status).toBe('unchanged');
 
     // Modificado e commitado: fallback para o ultimo commit que tocou o arquivo.
-    const committedMod = inspectProjectFileDiff(subProject, 'src/app.ts');
+    const committedMod = await inspectProjectFileDiff(subProject, 'src/app.ts');
     expect(committedMod.status).toBe('available');
     expect(committedMod.baseLabel).toMatch(/^Commit [0-9a-f]{7}$/);
     expect(committedMod.targetLabel).toMatch(/^Commit [0-9a-f]{7}$/);
@@ -356,7 +365,10 @@ describe('project-files-inspector (arvore e diffs honestos)', () => {
     expect(committedMod.removedLines).toBe(1);
 
     // Criado em commit posterior a raiz: mostra linhas adicionadas.
-    const committedAdd = inspectProjectFileDiff(subProject, 'src/added.ts');
+    const committedAdd = await inspectProjectFileDiff(
+      subProject,
+      'src/added.ts',
+    );
     expect(committedAdd.status).toBe('available');
     expect(committedAdd.baseLabel).toBe('Novo arquivo');
     expect(committedAdd.targetLabel).toMatch(/^Commit [0-9a-f]{7}$/);
@@ -364,21 +376,30 @@ describe('project-files-inspector (arvore e diffs honestos)', () => {
     expect(committedAdd.removedLines).toBe(0);
 
     // Removido e commitado: mostra linhas removidas do commit pai.
-    const committedDel = inspectProjectFileDiff(subProject, 'src/legacy.ts');
+    const committedDel = await inspectProjectFileDiff(
+      subProject,
+      'src/legacy.ts',
+    );
     expect(committedDel.status).toBe('available');
     expect(committedDel.isDeleted).toBe(true);
     expect(committedDel.targetLabel).toContain('(removido)');
     expect(committedDel.removedLines).toBe(1);
 
     // Renomeado + modificado e commitado: resolve caminho anterior e exibe diff real.
-    const committedRen = inspectProjectFileDiff(subProject, 'src/renamed.ts');
+    const committedRen = await inspectProjectFileDiff(
+      subProject,
+      'src/renamed.ts',
+    );
     expect(committedRen.status).toBe('available');
     expect(committedRen.baseLabel).toContain('old-name.ts');
     expect(committedRen.addedLines).toBe(1);
     expect(committedRen.removedLines).toBe(1);
 
     // Arquivo grande com edicoes no inicio e no fim (>600k celulas LCS): fallback git diff.
-    const committedLarge = inspectProjectFileDiff(subProject, 'src/large.ts');
+    const committedLarge = await inspectProjectFileDiff(
+      subProject,
+      'src/large.ts',
+    );
     expect(committedLarge.status).toBe('available');
     expect(committedLarge.hunks).toHaveLength(2);
     expect(committedLarge.addedLines).toBe(2);
@@ -390,7 +411,10 @@ describe('project-files-inspector (arvore e diffs honestos)', () => {
       'export const version = 3;\nexport const extra = true;\n',
       'utf8',
     );
-    const workingTreeMod = inspectProjectFileDiff(subProject, 'src/app.ts');
+    const workingTreeMod = await inspectProjectFileDiff(
+      subProject,
+      'src/app.ts',
+    );
     expect(workingTreeMod.status).toBe('available');
     expect(workingTreeMod.baseLabel).toBe('HEAD');
     expect(workingTreeMod.targetLabel).toBe('Working Tree');
@@ -409,14 +433,17 @@ describe('project-files-inspector (arvore e diffs honestos)', () => {
       `${workingLarge}\n`,
       'utf8',
     );
-    const workingLargeDiff = inspectProjectFileDiff(subProject, 'src/large.ts');
+    const workingLargeDiff = await inspectProjectFileDiff(
+      subProject,
+      'src/large.ts',
+    );
     expect(workingLargeDiff.status).toBe('available');
     expect(workingLargeDiff.baseLabel).toBe('HEAD');
     expect(workingLargeDiff.targetLabel).toBe('Working Tree');
     expect(workingLargeDiff.hunks).toHaveLength(2);
   }, 15_000);
 
-  it('suporta caminhos com espacos, colisao de prefixo, case canonico no Windows, merge --no-ff e HEAD sem commits', () => {
+  it('suporta caminhos com espacos, colisao de prefixo, case canonico no Windows, merge --no-ff e HEAD sem commits', async () => {
     // 1. Repositorio com HEAD sem commits (unborn HEAD) e arquivo vazio (0 bytes).
     const unbornRepo = makeTempDir('ac-git-unborn-');
     git(unbornRepo, ['init']);
@@ -428,13 +455,16 @@ describe('project-files-inspector (arvore e diffs honestos)', () => {
     writeFileSync(join(unbornRepo, 'empty.ts'), '', 'utf8');
     const unbornProject = makeProject(unbornRepo);
 
-    const unbornDraft = inspectProjectFileDiff(unbornProject, 'draft.ts');
+    const unbornDraft = await inspectProjectFileDiff(unbornProject, 'draft.ts');
     expect(unbornDraft.status).toBe('available');
     expect(unbornDraft.baseLabel).toBe('Novo arquivo');
     expect(unbornDraft.targetLabel).toBe('Working Tree');
     expect(unbornDraft.addedLines).toBe(1);
 
-    const emptyUntracked = inspectProjectFileDiff(unbornProject, 'empty.ts');
+    const emptyUntracked = await inspectProjectFileDiff(
+      unbornProject,
+      'empty.ts',
+    );
     expect(emptyUntracked.status).toBe('unchanged');
 
     // 2. Monorepo e nomes de arquivos com espacos + colisao de prefixo + merge --no-ff.
@@ -478,14 +508,14 @@ describe('project-files-inspector (arvore e diffs honestos)', () => {
     const subProject = makeProject(subRoot);
 
     // Arquivo rastreado com espaco no caminho e sem alteracoes desde a raiz -> unchanged (nunca Novo arquivo).
-    const unchangedWithSpace = inspectProjectFileDiff(
+    const unchangedWithSpace = await inspectProjectFileDiff(
       subProject,
       'docs/Meu Guia.md',
     );
     expect(unchangedWithSpace.status).toBe('unchanged');
 
     // Colisao de prefixo ("docs/meu" pequeno vs "docs/meu relatorio.txt" > 256 KB) deve retornar too-large.
-    const prefixCollision = inspectProjectFileDiff(
+    const prefixCollision = await inspectProjectFileDiff(
       subProject,
       'docs/meu relatorio.txt',
     );
@@ -523,13 +553,16 @@ describe('project-files-inspector (arvore e diffs honestos)', () => {
       'merge feat-space',
     ]);
 
-    const mergedMod = inspectProjectFileDiff(subProject, 'docs/Meu Guia.md');
+    const mergedMod = await inspectProjectFileDiff(
+      subProject,
+      'docs/Meu Guia.md',
+    );
     expect(mergedMod.status).toBe('available');
     expect(mergedMod.baseLabel).toMatch(/^Commit [0-9a-f]{7}$/);
     expect(mergedMod.addedLines).toBe(1);
     expect(mergedMod.removedLines).toBe(1);
 
-    const mergedRename = inspectProjectFileDiff(
+    const mergedRename = await inspectProjectFileDiff(
       subProject,
       'docs/Novo Nome.md',
     );
@@ -540,7 +573,10 @@ describe('project-files-inspector (arvore e diffs honestos)', () => {
 
     // No Windows (FS case-insensitive), entrada com case divergente resolve o caminho canonico no Git.
     if (process.platform === 'win32') {
-      const wrongCase = inspectProjectFileDiff(subProject, 'DOCS/MEU GUIA.MD');
+      const wrongCase = await inspectProjectFileDiff(
+        subProject,
+        'DOCS/MEU GUIA.MD',
+      );
       expect(wrongCase.status).toBe('available');
       expect(wrongCase.baseLabel).toMatch(/^Commit [0-9a-f]{7}$/);
       expect(wrongCase.addedLines).toBe(1);

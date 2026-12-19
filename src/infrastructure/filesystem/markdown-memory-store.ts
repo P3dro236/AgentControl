@@ -1,15 +1,19 @@
+import { randomBytes } from 'node:crypto';
 import {
   closeSync,
   type Dirent,
   constants as fsConstants,
   fstatSync,
+  fsyncSync,
   lstatSync,
   mkdirSync,
   openSync,
   readdirSync,
   readSync,
   realpathSync,
+  renameSync,
   type Stats,
+  unlinkSync,
   writeFileSync,
 } from 'node:fs';
 import {
@@ -915,26 +919,60 @@ export class MarkdownMemoryStore {
       );
     }
 
-    let fd: number;
-    const writeFlags =
-      fsConstants.O_WRONLY |
-      fsConstants.O_CREAT |
-      (createOnly ? fsConstants.O_EXCL : fsConstants.O_TRUNC);
-    try {
-      fd = openNoFollow(fileAbs, writeFlags);
-    } catch (error) {
-      if (createOnly && isNodeError(error) && error.code === 'EEXIST') {
-        throw new MemoryFileExistsError(cleanRel);
-      }
-      throw error;
-    }
-
     let stats: Stats;
-    try {
-      writeFileSync(fd, content, 'utf8');
-      stats = fstatSync(fd);
-    } finally {
+    if (createOnly) {
+      let fd: number;
+      try {
+        fd = openNoFollow(
+          fileAbs,
+          fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL,
+        );
+      } catch (error) {
+        if (isNodeError(error) && error.code === 'EEXIST') {
+          throw new MemoryFileExistsError(cleanRel);
+        }
+        throw error;
+      }
+      try {
+        writeFileSync(fd, content, 'utf8');
+        fsyncSync(fd);
+        stats = fstatSync(fd);
+      } finally {
+        closeSync(fd);
+      }
+    } else {
+      const tmpPath = join(
+        realParent,
+        `.${basename(fileAbs)}.tmp.${randomBytes(6).toString('hex')}`,
+      );
+      const fd = openNoFollow(
+        tmpPath,
+        fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL,
+      );
+      try {
+        writeFileSync(fd, content, 'utf8');
+        fsyncSync(fd);
+        stats = fstatSync(fd);
+      } catch (error) {
+        closeSync(fd);
+        try {
+          unlinkSync(tmpPath);
+        } catch {
+          // Ignora falha ao remover temporário.
+        }
+        throw error;
+      }
       closeSync(fd);
+      try {
+        renameSync(tmpPath, fileAbs);
+      } catch (error) {
+        try {
+          unlinkSync(tmpPath);
+        } catch {
+          // Ignora falha ao remover temporário.
+        }
+        throw error;
+      }
     }
 
     const realFile = realpathSync.native(fileAbs);

@@ -318,7 +318,7 @@ export interface IpcHandlersDependencies {
   readonly getProjectFileDiff?: (
     project: ProjectRecord,
     relativePath: string,
-  ) => ProjectFileDiff;
+  ) => ProjectFileDiff | Promise<ProjectFileDiff>;
   readonly watchers?: WatcherCoordinator;
   readonly antigravity?: HarnessAdapterPort;
   readonly findProjectById?: (projectId: string) => ProjectRecord | null;
@@ -1027,7 +1027,7 @@ export function registerIpcHandlers(
       logError,
       'FILES_DIFF_ERROR',
       'Falha ao calcular diff do arquivo.',
-      (args) => {
+      async (args) => {
         const payload = args[0];
         if (
           args.length !== 1 ||
@@ -1048,7 +1048,7 @@ export function registerIpcHandlers(
         }
         return {
           ok: true,
-          data: getProjectFileDiff(project, payload.relativePath),
+          data: await getProjectFileDiff(project, payload.relativePath),
         };
       },
     );

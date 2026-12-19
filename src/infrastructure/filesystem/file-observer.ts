@@ -13,9 +13,26 @@ const DEFAULT_IGNORED_DIRS = new Set([
   'out',
   'dist',
   'coverage',
+  '.venv',
+  'venv',
+  'target',
+  '.next',
+  '.nuxt',
+  '.turbo',
+  '.cache',
+  'build',
+  '__pycache__',
+  '.gradle',
+  '.idea',
 ]);
 const DEFAULT_IGNORED_SUFFIXES = ['.sqlite', '.sqlite-wal', '.sqlite-shm'];
 const DEFAULT_DEBOUNCE_MS = 80;
+const DEFAULT_MAX_WAIT_MS = 500;
+const MAX_SCAN_DEPTH = 12;
+const MAX_TRACKED_FILES = 15_000;
+const MAX_BASELINE_HASH_FILES = 500;
+const MAX_PENDING_PATHS = 2_000;
+const MAX_TRANSIENT_RETRIES = 3;
 const ADAPTER_VERSION = '0.1.0';
 
 interface FileSnapshot {
@@ -28,9 +45,11 @@ export interface LocalFileObserverOptions {
   readonly projectId: string;
   readonly rootPath: string;
   readonly debounceMs?: number;
+  readonly maxWaitMs?: number;
   readonly maxHashBytes?: number;
   readonly onEvents: (events: readonly IngestEventInput[]) => void;
   readonly onError?: (error: unknown) => void;
+  readonly onFatalError?: (error: unknown) => void;
   readonly now?: () => Date;
 }
 
@@ -62,15 +81,19 @@ export class LocalFileObserver {
   readonly #projectId: string;
   readonly #rootAbs: string;
   readonly #debounceMs: number;
+  readonly #maxWaitMs: number;
   readonly #maxHashBytes: number | undefined;
   readonly #onEvents: (events: readonly IngestEventInput[]) => void;
   readonly #onError: (error: unknown) => void;
+  readonly #onFatalError?: (error: unknown) => void;
   readonly #now: () => Date;
 
   readonly #knownFiles = new Map<string, FileSnapshot>();
   readonly #watchers = new Map<string, FSWatcher>();
   readonly #pendingPaths = new Set<string>();
+  readonly #transientRetries = new Map<string, number>();
   #flushTimer: ReturnType<typeof setTimeout> | null = null;
+  #maxWaitTimer: ReturnType<typeof setTimeout> | null = null;
   #running = false;
   #recursiveSupported = true;
   #fullRescanPending = false;
@@ -79,6 +102,7 @@ export class LocalFileObserver {
     this.#projectId = options.projectId;
     this.#rootAbs = resolve(options.rootPath);
     this.#debounceMs = options.debounceMs ?? DEFAULT_DEBOUNCE_MS;
+    this.#maxWaitMs = options.maxWaitMs ?? DEFAULT_MAX_WAIT_MS;
     this.#maxHashBytes = options.maxHashBytes;
     this.#onEvents = options.onEvents;
     this.#onError =
@@ -87,6 +111,7 @@ export class LocalFileObserver {
         const detail = error instanceof Error ? error.message : String(error);
         process.stderr.write(`[FileObserver:${this.#projectId}] ${detail}\n`);
       });
+    this.#onFatalError = options.onFatalError;
     this.#now = options.now ?? (() => new Date());
   }
 
@@ -95,7 +120,10 @@ export class LocalFileObserver {
       return;
     }
     this.#running = true;
-    this.#scanDirectory(this.#rootAbs, true);
+    this.#scanDirectory(this.#rootAbs, true, 0, {
+      filesSeen: 0,
+      hashedCount: 0,
+    });
 
     try {
       const watcher = watch(
@@ -105,7 +133,7 @@ export class LocalFileObserver {
           this.#handleRawWatchEvent(this.#rootAbs, filename);
         },
       );
-      watcher.on('error', (error) => this.#onError(error));
+      watcher.on('error', (error) => this.#handleFatalWatcherError(error));
       this.#watchers.set(this.#rootAbs, watcher);
       this.#recursiveSupported = true;
     } catch (error) {
@@ -119,6 +147,15 @@ export class LocalFileObserver {
     }
   }
 
+  #handleFatalWatcherError(error: unknown): void {
+    if (!this.#running) {
+      return;
+    }
+    this.stop();
+    this.#onError(error);
+    this.#onFatalError?.(error);
+  }
+
   stop(): void {
     if (!this.#running && this.#watchers.size === 0) {
       return;
@@ -128,7 +165,12 @@ export class LocalFileObserver {
       clearTimeout(this.#flushTimer);
       this.#flushTimer = null;
     }
+    if (this.#maxWaitTimer) {
+      clearTimeout(this.#maxWaitTimer);
+      this.#maxWaitTimer = null;
+    }
     this.#pendingPaths.clear();
+    this.#transientRetries.clear();
     for (const watcher of this.#watchers.values()) {
       try {
         watcher.close();
@@ -147,7 +189,19 @@ export class LocalFileObserver {
       const watcher = watch(dirAbs, (_eventType, filename) => {
         this.#handleRawWatchEvent(dirAbs, filename);
       });
-      watcher.on('error', (error) => this.#onError(error));
+      watcher.on('error', (error) => {
+        if (dirAbs === this.#rootAbs) {
+          this.#handleFatalWatcherError(error);
+          return;
+        }
+        try {
+          watcher.close();
+        } catch {
+          // Ignora erro ao fechar watcher de subdiretório.
+        }
+        this.#watchers.delete(dirAbs);
+        this.#onError(error);
+      });
       this.#watchers.set(dirAbs, watcher);
     } catch (error) {
       this.#onError(error);
@@ -181,8 +235,19 @@ export class LocalFileObserver {
     }
   }
 
-  #scanDirectory(dirAbs: string, populateBaseline: boolean): Set<string> {
+  #scanDirectory(
+    dirAbs: string,
+    populateBaseline: boolean,
+    depth = 0,
+    budget: { filesSeen: number; hashedCount: number } = {
+      filesSeen: 0,
+      hashedCount: 0,
+    },
+  ): Set<string> {
     const found = new Set<string>();
+    if (depth > MAX_SCAN_DEPTH || budget.filesSeen >= MAX_TRACKED_FILES) {
+      return found;
+    }
     let entries: string[] = [];
     try {
       entries = readdirSync(dirAbs);
@@ -191,6 +256,9 @@ export class LocalFileObserver {
     }
 
     for (const entry of entries) {
+      if (budget.filesSeen >= MAX_TRACKED_FILES) {
+        break;
+      }
       const childAbs = join(dirAbs, entry);
       const relPosix = toPosixRelative(this.#rootAbs, childAbs);
       if (!relPosix || isIgnoredRelativePath(relPosix)) {
@@ -202,14 +270,26 @@ export class LocalFileObserver {
           continue;
         }
         if (stats.isDirectory()) {
-          const nested = this.#scanDirectory(childAbs, populateBaseline);
+          const nested = this.#scanDirectory(
+            childAbs,
+            populateBaseline,
+            depth + 1,
+            budget,
+          );
           for (const item of nested) {
             found.add(item);
           }
         } else if (stats.isFile()) {
+          budget.filesSeen += 1;
           found.add(relPosix);
           if (populateBaseline) {
-            const sha256 = computeFileSha256(childAbs, this.#maxHashBytes);
+            const shouldHash = budget.hashedCount < MAX_BASELINE_HASH_FILES;
+            const sha256 = shouldHash
+              ? computeFileSha256(childAbs, this.#maxHashBytes)
+              : undefined;
+            if (shouldHash) {
+              budget.hashedCount += 1;
+            }
             this.#knownFiles.set(relPosix, {
               size: stats.size,
               mtimeMs: stats.mtimeMs,
@@ -245,7 +325,12 @@ export class LocalFileObserver {
       return;
     }
 
-    this.#pendingPaths.add(relPosix);
+    if (this.#pendingPaths.size >= MAX_PENDING_PATHS) {
+      this.#fullRescanPending = true;
+      this.#pendingPaths.clear();
+    } else {
+      this.#pendingPaths.add(relPosix);
+    }
     this.#scheduleFlush();
   }
 
@@ -253,12 +338,23 @@ export class LocalFileObserver {
     if (this.#flushTimer) {
       clearTimeout(this.#flushTimer);
     }
-    this.#flushTimer = setTimeout(() => {
-      this.#flushTimer = null;
+    const triggerFlush = () => {
+      if (this.#flushTimer) {
+        clearTimeout(this.#flushTimer);
+        this.#flushTimer = null;
+      }
+      if (this.#maxWaitTimer) {
+        clearTimeout(this.#maxWaitTimer);
+        this.#maxWaitTimer = null;
+      }
       if (this.#running) {
         this.#flushPending();
       }
-    }, this.#debounceMs);
+    };
+    this.#flushTimer = setTimeout(triggerFlush, this.#debounceMs);
+    if (!this.#maxWaitTimer) {
+      this.#maxWaitTimer = setTimeout(triggerFlush, this.#maxWaitMs);
+    }
   }
 
   #flushPending(): void {
@@ -284,22 +380,50 @@ export class LocalFileObserver {
       next: FileSnapshot;
     }> = [];
 
+    const retryLater = new Set<string>();
     for (const relPosix of candidates) {
       const absPath = join(this.#rootAbs, relPosix.split('/').join(sep));
       const previous = this.#knownFiles.get(relPosix);
 
       let stats: ReturnType<typeof lstatSync> | null = null;
+      let transientError = false;
       try {
         stats = lstatSync(absPath);
-      } catch {
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException | undefined)?.code;
+        if (code === 'EBUSY' || code === 'EPERM' || code === 'EACCES') {
+          transientError = true;
+        } else if (code !== 'ENOENT' && code !== 'ENOTDIR') {
+          continue;
+        }
         stats = null;
       }
 
+      if (transientError) {
+        const attempts = (this.#transientRetries.get(relPosix) ?? 0) + 1;
+        if (attempts <= MAX_TRANSIENT_RETRIES) {
+          this.#transientRetries.set(relPosix, attempts);
+          retryLater.add(relPosix);
+        } else {
+          this.#transientRetries.delete(relPosix);
+        }
+        continue;
+      }
+      this.#transientRetries.delete(relPosix);
+
       if (stats?.isSymbolicLink()) {
+        if (previous) {
+          this.#knownFiles.delete(relPosix);
+          deleted.push({ path: relPosix, previous });
+        }
         continue;
       }
 
       if (stats?.isDirectory()) {
+        if (previous) {
+          this.#knownFiles.delete(relPosix);
+          deleted.push({ path: relPosix, previous });
+        }
         if (!this.#recursiveSupported) {
           this.#attachNonRecursiveWatchers(absPath);
         }
@@ -488,6 +612,13 @@ export class LocalFileObserver {
       } catch (error) {
         this.#onError(error);
       }
+    }
+
+    if (retryLater.size > 0 && this.#running) {
+      for (const path of retryLater) {
+        this.#pendingPaths.add(path);
+      }
+      this.#scheduleFlush();
     }
   }
 

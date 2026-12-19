@@ -565,7 +565,10 @@ export class AntigravityAdapter implements HarnessAdapterPort {
   readonly #geminiHomeDir: string;
   readonly #now: () => Date;
   readonly #platform: string;
-  readonly #transcriptStates = new Map<string, TranscriptCorrelationState>();
+  readonly #transcriptStates = new Map<
+    string,
+    { byteOffset: number; state: TranscriptCorrelationState }
+  >();
   readonly #backfillCheckedCounts = new Map<string, number>();
   readonly #delegationBackfillChecked = new Map<string, number>();
   readonly #parentSwarmBackfillOffsets = new Map<string, number>();
@@ -760,11 +763,10 @@ export class AntigravityAdapter implements HarnessAdapterPort {
       if (tRead.resetDetected) {
         state = createTranscriptCorrelationState();
         this.#hydrateSwarmWorkers(project.id, conversationId, state);
-        this.#transcriptStates.set(sourceKey, state);
       } else {
         const cached = this.#transcriptStates.get(sourceKey);
-        if (cached) {
-          state = cached;
+        if (cached && cached.byteOffset === (existingCursor?.byteOffset ?? 0)) {
+          state = cached.state;
         } else if (existingCursor && existingCursor.byteOffset > 0) {
           const hydrated = createTranscriptCorrelationState();
           this.#hydrateSwarmWorkers(project.id, conversationId, hydrated);
@@ -776,13 +778,15 @@ export class AntigravityAdapter implements HarnessAdapterPort {
             nowIso,
             hydrated,
           );
-          this.#transcriptStates.set(sourceKey, state);
         } else {
           state = createTranscriptCorrelationState();
           this.#hydrateSwarmWorkers(project.id, conversationId, state);
-          this.#transcriptStates.set(sourceKey, state);
         }
       }
+      this.#transcriptStates.set(sourceKey, {
+        byteOffset: tRead.nextCursor.byteOffset,
+        state,
+      });
 
       const skipToolLifecycleEvents =
         sessionsWithHookTools.has(conversationId) ||
@@ -820,11 +824,15 @@ export class AntigravityAdapter implements HarnessAdapterPort {
         state.pendingTools.length === 0 &&
         state.swarmWorkersByName.size === 0
       ) {
-        this.#transcriptStates.delete(sourceKey);
+        // Mantém estado vazio indexado pelo byteOffset para evitar re-leitura síncrona a cada 4s em repouso.
       }
 
       const res = this.#ingestEvents.execute(tEvents, {
         cursor: tRead.nextCursor,
+      });
+      this.#transcriptStates.set(sourceKey, {
+        byteOffset: tRead.nextCursor.byteOffset,
+        state,
       });
       eventsAccepted += res.acceptedCount;
       duplicatesSkipped += res.duplicateCount;
@@ -912,15 +920,58 @@ export class AntigravityAdapter implements HarnessAdapterPort {
     interface EvaluatedCandidate {
       readonly session: (typeof runningSessions)[number];
       readonly candidatePath?: string;
+      readonly sourceKey: string;
+      readonly cursorOffset: number;
+      readonly idleMs: number;
       readonly tail: TranscriptTailInfo | null;
-      readonly reason: string | null;
+      reason: string | null;
+      deferredPendingCheck: boolean;
     }
+
+    const resolveDeferredPendingCheck = (
+      candidate: EvaluatedCandidate,
+    ): void => {
+      if (!candidate.deferredPendingCheck) {
+        return;
+      }
+      candidate.deferredPendingCheck = false;
+      const { session, candidatePath, sourceKey, cursorOffset, idleMs } =
+        candidate;
+      const cachedEntry = this.#transcriptStates.get(sourceKey);
+      let state =
+        cachedEntry && cachedEntry.byteOffset === cursorOffset
+          ? cachedEntry.state
+          : undefined;
+      if (!state && candidatePath && cursorOffset > 0) {
+        const hydrated = createTranscriptCorrelationState();
+        this.#hydrateSwarmWorkers(projectId, session.id, hydrated);
+        state = reconstructPendingTools(
+          candidatePath,
+          cursorOffset,
+          projectId,
+          session.id,
+          nowIso,
+          hydrated,
+        );
+        this.#transcriptStates.set(sourceKey, {
+          byteOffset: cursorOffset,
+          state,
+        });
+      }
+      const hasOpenPendingTools = (state?.pendingTools.length ?? 0) > 0;
+      if (!hasOpenPendingTools) {
+        candidate.reason = 'transcript-finished-idle';
+      } else if (idleMs >= ABANDONED_SESSION_IDLE_MS) {
+        candidate.reason = 'transcript-inactive';
+      }
+    };
 
     const evaluateSession = (
       session: (typeof runningSessions)[number],
     ): EvaluatedCandidate => {
       const sourceKey = `antigravity:transcript:${projectId}:${session.id}`;
       const cursor = this.#persistence.cursors.findByKey(sourceKey);
+      const cursorOffset = cursor?.byteOffset ?? 0;
       const candidatePath =
         inspectedTranscriptBySession.get(session.id) ??
         (cursor?.sourcePath &&
@@ -938,11 +989,13 @@ export class AntigravityAdapter implements HarnessAdapterPort {
       const lastEventMs = Date.parse(session.lastEventAt);
 
       let reason: string | null = null;
+      let deferredPendingCheck = false;
+      let idleMs = 0;
       if (tail) {
         const lastActivityMs = Number.isNaN(lastEventMs)
           ? tail.mtimeMs
           : Math.max(tail.mtimeMs, lastEventMs);
-        const idleMs = nowMs - lastActivityMs;
+        idleMs = nowMs - lastActivityMs;
         let transcriptCoversLastEvent =
           Number.isNaN(lastEventMs) || tail.mtimeMs >= lastEventMs;
 
@@ -965,30 +1018,28 @@ export class AntigravityAdapter implements HarnessAdapterPort {
           transcriptCoversLastEvent &&
           idleMs >= FINISHED_TURN_IDLE_MS
         ) {
-          let state = this.#transcriptStates.get(sourceKey);
-          if (!state && candidatePath && cursor && cursor.byteOffset > 0) {
-            const hydrated = createTranscriptCorrelationState();
-            this.#hydrateSwarmWorkers(projectId, session.id, hydrated);
-            state = reconstructPendingTools(
-              candidatePath,
-              cursor.byteOffset,
-              projectId,
-              session.id,
-              nowIso,
-              hydrated,
-            );
-            if (
-              state.pendingTools.length > 0 ||
-              state.swarmWorkersByName.size > 0
-            ) {
-              this.#transcriptStates.set(sourceKey, state);
-            }
-          }
-          const hasOpenPendingTools = (state?.pendingTools.length ?? 0) > 0;
-          if (!hasOpenPendingTools) {
-            reason = 'transcript-finished-idle';
-          } else if (idleMs >= ABANDONED_SESSION_IDLE_MS) {
-            reason = 'transcript-inactive';
+          // Adia `reconstructPendingTools` enquanto o pai aguarda subagentes ativos,
+          // preservando resolução preguiçosa no loop folha-primeiro e no breaker de ciclos (`A <-> B`).
+          const hasRunningDesc = hasActiveRunningDescendant(
+            session.id,
+            delegationGraph,
+            activeRunningIds,
+          );
+          if (hasRunningDesc) {
+            deferredPendingCheck = true;
+          } else {
+            const draft: EvaluatedCandidate = {
+              session,
+              ...(candidatePath ? { candidatePath } : {}),
+              sourceKey,
+              cursorOffset,
+              idleMs,
+              tail,
+              reason: null,
+              deferredPendingCheck: true,
+            };
+            resolveDeferredPendingCheck(draft);
+            reason = draft.reason;
           }
         } else if (tail.isWaitingOnBoard && idleMs >= FINISHED_TURN_IDLE_MS) {
           const parents = delegationGraph.parentsByChild.get(session.id);
@@ -1013,8 +1064,12 @@ export class AntigravityAdapter implements HarnessAdapterPort {
       return {
         session,
         ...(candidatePath ? { candidatePath } : {}),
+        sourceKey,
+        cursorOffset,
+        idleMs,
         tail,
         reason,
+        deferredPendingCheck,
       };
     };
 
@@ -1082,9 +1137,12 @@ export class AntigravityAdapter implements HarnessAdapterPort {
         }
         remaining.delete(sessionId);
         const candidate = evaluated.get(sessionId);
-        if (candidate?.reason) {
-          emitCompletion(candidate);
-          progressed = true;
+        if (candidate) {
+          resolveDeferredPendingCheck(candidate);
+          if (candidate.reason) {
+            emitCompletion(candidate);
+            progressed = true;
+          }
         }
       }
       if (!progressed) {
@@ -1095,9 +1153,32 @@ export class AntigravityAdapter implements HarnessAdapterPort {
     // Quebra ciclos puros de delegação ociosa (`A <-> B`): se todas as sessões restantes elegíveis
     // não possuírem nenhum descendente realmente ativo fora do conjunto elegível, reconcilia-as.
     if (remaining.size > 0) {
-      const eligibleCycleIds = new Set<string>();
+      // Avalia candidatos adiados que participem de ciclo mútuo antes de montar `eligibleCycleIds`.
+      const candidateCyclePool = new Set<string>();
       for (const sessionId of remaining) {
-        if (evaluated.get(sessionId)?.reason) {
+        const candidate = evaluated.get(sessionId);
+        if (candidate && (candidate.reason || candidate.deferredPendingCheck)) {
+          candidateCyclePool.add(sessionId);
+        }
+      }
+      const eligibleCycleIds = new Set<string>();
+      for (const sessionId of candidateCyclePool) {
+        const candidate = evaluated.get(sessionId);
+        if (!candidate) {
+          continue;
+        }
+        if (
+          candidate.deferredPendingCheck &&
+          !hasActiveRunningDescendant(
+            sessionId,
+            delegationGraph,
+            activeRunningIds,
+            candidateCyclePool,
+          )
+        ) {
+          resolveDeferredPendingCheck(candidate);
+        }
+        if (candidate.reason) {
           eligibleCycleIds.add(sessionId);
         }
       }

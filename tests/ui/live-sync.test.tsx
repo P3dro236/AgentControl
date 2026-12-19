@@ -359,4 +359,74 @@ describe('useLiveCaptureSync (Fase A)', () => {
     });
     expect(indicator.classList.contains('live-sync-btn--live')).toBe(true);
   });
+
+  it('reagenda polling sem deadlock apos pausa/retomada com sync anterior em voo', async () => {
+    vi.useFakeTimers();
+    setDocumentHidden(false);
+
+    let resolveFirst: ((value: unknown) => void) | undefined;
+    const syncMock = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveFirst = resolve;
+          }),
+      )
+      .mockResolvedValue({
+        ok: true,
+        data: {
+          eventsAccepted: 0,
+          duplicatesSkipped: 0,
+          newCursor: 'c-2',
+          syncedAt: '2026-12-18T00:00:08.000Z',
+          warnings: [],
+        },
+      });
+
+    setBridge(createLiveSyncBridge({ syncAntigravity: syncMock }));
+    render(<App />);
+    await flushMicrotasks();
+
+    // Dispara 1º sync (em voo).
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4000);
+    });
+    expect(syncMock).toHaveBeenCalledTimes(1);
+
+    // Pausa e retoma rapidamente enquanto o 1º sync ainda está em voo.
+    const pauseBtn = screen.getByRole('button', {
+      name: 'Captura automática ativa. Clique para pausar',
+    });
+    fireEvent.click(pauseBtn);
+    const resumeBtn = screen.getByRole('button', {
+      name: 'Captura pausada. Clique para retomar',
+    });
+    fireEvent.click(resumeBtn);
+
+    // Dispara tick com inFlightRef ainda true (não deve morrer em deadlock).
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4000);
+    });
+    expect(syncMock).toHaveBeenCalledTimes(1);
+
+    // Finaliza 1º sync e avança 4s -> deve disparar 2º sync automaticamente!
+    await act(async () => {
+      resolveFirst?.({
+        ok: true,
+        data: {
+          eventsAccepted: 0,
+          duplicatesSkipped: 0,
+          newCursor: 'c-1',
+          syncedAt: '2026-12-18T00:00:04.000Z',
+          warnings: [],
+        },
+      });
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4000);
+    });
+    expect(syncMock).toHaveBeenCalledTimes(2);
+  });
 });

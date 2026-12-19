@@ -44,6 +44,11 @@ export class WatcherCoordinator {
         onError: (error) => {
           this.#onError(project.id, error);
         },
+        onFatalError: () => {
+          if (this.#observers.get(project.id) === observer) {
+            this.#observers.delete(project.id);
+          }
+        },
       });
       observer.start();
       this.#observers.set(project.id, observer);

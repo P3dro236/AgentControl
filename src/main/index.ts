@@ -157,6 +157,11 @@ function startApplication(): void {
   }
 
   openWindow();
+  if (!isSmokeTest) {
+    setImmediate(() => {
+      activeRuntime.startWatchers();
+    });
+  }
 }
 
 const hasInstanceLock = isSmokeTest ? true : app.requestSingleInstanceLock();

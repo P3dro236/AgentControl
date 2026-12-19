@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import {
   closeSync,
   constants as fsConstants,
@@ -10,6 +10,7 @@ import {
   realpathSync,
 } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { promisify } from 'node:util';
 import type { ProjectRecord } from '../../core/domain/project';
 import {
   type ComputeUnifiedTextDiffResult,
@@ -335,9 +336,14 @@ type DiskTargetResolution =
     }
   | { readonly ok: false; readonly diff: ProjectFileDiff };
 
-function runGitTextRaw(cwd: string, args: readonly string[]): string | null {
+const execFileAsync = promisify(execFile);
+
+async function runGitTextRaw(
+  cwd: string,
+  args: readonly string[],
+): Promise<string | null> {
   try {
-    return execFileSync(
+    const { stdout } = await execFileAsync(
       'git',
       ['--literal-pathspecs', '-c', 'core.quotepath=false', ...args],
       {
@@ -345,26 +351,30 @@ function runGitTextRaw(cwd: string, args: readonly string[]): string | null {
         encoding: 'utf8',
         timeout: GIT_TIMEOUT_MS,
         windowsHide: true,
-        stdio: ['ignore', 'pipe', 'ignore'],
+        maxBuffer: 1024 * 1024,
       },
     );
+    return stdout;
   } catch {
     return null;
   }
 }
 
-function runGitText(cwd: string, args: readonly string[]): string | null {
-  const raw = runGitTextRaw(cwd, args);
+async function runGitText(
+  cwd: string,
+  args: readonly string[],
+): Promise<string | null> {
+  const raw = await runGitTextRaw(cwd, args);
   return raw === null ? null : raw.trim();
 }
 
-function runGitBuffer(
+async function runGitBuffer(
   cwd: string,
   args: readonly string[],
   maxBuffer: number,
-): Buffer | null {
+): Promise<Buffer | null> {
   try {
-    return execFileSync(
+    const { stdout } = await execFileAsync(
       'git',
       ['--literal-pathspecs', '-c', 'core.quotepath=false', ...args],
       {
@@ -373,23 +383,23 @@ function runGitBuffer(
         maxBuffer,
         timeout: GIT_TIMEOUT_MS,
         windowsHide: true,
-        stdio: ['ignore', 'pipe', 'ignore'],
       },
     );
+    return stdout;
   } catch {
     return null;
   }
 }
 
-function readGitBlob(
+async function readGitBlob(
   gitRoot: string,
   rev: string,
   objectPath: string,
   maxBytes: number,
-): ReadGitBlobResult {
+): Promise<ReadGitBlobResult> {
   // `ls-tree -l` resolve tipo regular (`100xxx blob`), OID e tamanho em 1 spawn,
   // preservando espaços/tabs no caminho sem depender de stdin.
-  const lsTreeRaw = runGitTextRaw(gitRoot, [
+  const lsTreeRaw = await runGitTextRaw(gitRoot, [
     'ls-tree',
     '-l',
     rev,
@@ -420,7 +430,7 @@ function readGitBlob(
     return { kind: 'too-large', actualBytes: sizeBytes };
   }
 
-  const buffer = runGitBuffer(
+  const buffer = await runGitBuffer(
     gitRoot,
     ['cat-file', 'blob', oid],
     maxBytes + GIT_BLOB_BUFFER_HEADROOM,
@@ -656,19 +666,19 @@ function resolveDiskTarget(
   };
 }
 
-function computeDiffWithGitFallback(
+async function computeDiffWithGitFallback(
   beforeText: string,
   afterText: string,
   gitRoot: string,
   gitDiffArgs: readonly string[],
   maxBytes: number,
-): ComputeUnifiedTextDiffResult {
+): Promise<ComputeUnifiedTextDiffResult> {
   const direct = computeUnifiedTextDiff(beforeText, afterText);
   if (direct.status !== 'too-large') {
     return direct;
   }
 
-  const patchBuffer = runGitBuffer(
+  const patchBuffer = await runGitBuffer(
     gitRoot,
     [
       'diff',
@@ -689,12 +699,12 @@ function computeDiffWithGitFallback(
   return parsed.status === 'available' ? parsed : direct;
 }
 
-function resolveRenamedParentPath(
+async function resolveRenamedParentPath(
   gitRoot: string,
   commitHash: string,
   gitObjectPath: string,
-): string | null {
-  const statusRaw = runGitTextRaw(gitRoot, [
+): Promise<string | null> {
+  const statusRaw = await runGitTextRaw(gitRoot, [
     'log',
     '-n',
     '1',
@@ -723,14 +733,14 @@ function resolveRenamedParentPath(
   return null;
 }
 
-function inspectLatestCommitDiff(
+async function inspectLatestCommitDiff(
   gitRoot: string,
   relPosix: string,
   gitObjectPath: string,
   maxBytes: number,
   headBlob?: { readonly oid: string; readonly text: string },
-): ProjectFileDiff | null {
-  const logRaw = runGitText(gitRoot, [
+): Promise<ProjectFileDiff | null> {
+  const logRaw = await runGitText(gitRoot, [
     'log',
     '-n',
     '1',
@@ -759,7 +769,7 @@ function inspectLatestCommitDiff(
 
   if (headBlob === undefined) {
     // Arquivo ausente no disco e no HEAD: verifica se foi removido nesse commit.
-    const parentBlob = readGitBlob(
+    const parentBlob = await readGitBlob(
       gitRoot,
       firstParentHash,
       gitObjectPath,
@@ -791,21 +801,21 @@ function inspectLatestCommitDiff(
   }
 
   let parentObjectPath = gitObjectPath;
-  let parentBlob = readGitBlob(
+  let parentBlob = await readGitBlob(
     gitRoot,
     firstParentHash,
     parentObjectPath,
     maxBytes,
   );
   if (parentBlob.kind === 'missing') {
-    const renamedFrom = resolveRenamedParentPath(
+    const renamedFrom = await resolveRenamedParentPath(
       gitRoot,
       commitHash,
       gitObjectPath,
     );
     if (renamedFrom) {
       parentObjectPath = renamedFrom;
-      parentBlob = readGitBlob(
+      parentBlob = await readGitBlob(
         gitRoot,
         firstParentHash,
         parentObjectPath,
@@ -841,7 +851,7 @@ function inspectLatestCommitDiff(
     };
   }
 
-  const diff = computeDiffWithGitFallback(
+  const diff = await computeDiffWithGitFallback(
     parentBlob.text,
     headBlob.text,
     gitRoot,
@@ -873,11 +883,11 @@ export interface InspectProjectFileDiffOptions {
   readonly maxBytes?: number;
 }
 
-export function inspectProjectFileDiff(
+export async function inspectProjectFileDiff(
   project: ProjectRecord,
   rawRelativePath: string,
   options: InspectProjectFileDiffOptions = {},
-): ProjectFileDiff {
+): Promise<ProjectFileDiff> {
   const maxBytes = Math.max(
     1,
     Math.trunc(options.maxBytes ?? DEFAULT_MAX_DIFF_BYTES),
@@ -908,7 +918,10 @@ export function inspectProjectFileDiff(
   }
   const { targetAbs, diskExists, diskSize, canonicalRelPosix } = diskTarget;
 
-  const topLevelRaw = runGitText(realRoot, ['rev-parse', '--show-toplevel']);
+  const topLevelRaw = await runGitText(realRoot, [
+    'rev-parse',
+    '--show-toplevel',
+  ]);
   if (!topLevelRaw) {
     return unavailableDiff(
       relPosix,
@@ -949,7 +962,12 @@ export function inspectProjectFileDiff(
     return unavailableDiff(relPosix, 'INVALID_PATH', 'Caminho Git inválido.');
   }
 
-  const headBlob = readGitBlob(realTopLevel, 'HEAD', gitObjectPath, maxBytes);
+  const headBlob = await readGitBlob(
+    realTopLevel,
+    'HEAD',
+    gitObjectPath,
+    maxBytes,
+  );
   if (headBlob.kind === 'too-large') {
     return tooLargeDiff(
       relPosix,
@@ -970,7 +988,7 @@ export function inspectProjectFileDiff(
 
   if (headBlob.kind === 'missing') {
     if (!diskExists) {
-      const committedDeletion = inspectLatestCommitDiff(
+      const committedDeletion = await inspectLatestCommitDiff(
         realTopLevel,
         relPosix,
         gitObjectPath,
@@ -1052,7 +1070,7 @@ export function inspectProjectFileDiff(
     return disk.diff;
   }
 
-  const diff = computeDiffWithGitFallback(
+  const diff = await computeDiffWithGitFallback(
     headBlob.text,
     disk.text,
     realTopLevel,
@@ -1060,7 +1078,7 @@ export function inspectProjectFileDiff(
     maxBytes,
   );
   if (diff.status === 'unchanged') {
-    const latestCommitDiff = inspectLatestCommitDiff(
+    const latestCommitDiff = await inspectLatestCommitDiff(
       realTopLevel,
       relPosix,
       gitObjectPath,
