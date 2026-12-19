@@ -81,6 +81,36 @@ function createInitialSession(
   };
 }
 
+function isSessionResumeEvent(event: CanonicalEvent): boolean {
+  if (
+    event.type === CANONICAL_EVENT_TYPES.SESSION_STARTED ||
+    event.type === CANONICAL_EVENT_TYPES.TOOL_STARTED ||
+    event.type === CANONICAL_EVENT_TYPES.AGENT_STARTED ||
+    event.type === CANONICAL_EVENT_TYPES.AGENT_DELEGATED
+  ) {
+    return true;
+  }
+  return (
+    event.type === CANONICAL_EVENT_TYPES.AGENT_MESSAGE_RECEIVED &&
+    event.actor?.kind === 'user'
+  );
+}
+
+function canReopenSession(
+  status: SessionStatus,
+  endedAt: string | undefined,
+  event: CanonicalEvent,
+): boolean {
+  if (
+    (status !== 'completed' && status !== 'failed') ||
+    endedAt === undefined ||
+    !isSessionResumeEvent(event)
+  ) {
+    return false;
+  }
+  return Date.parse(event.occurredAt) > Date.parse(endedAt);
+}
+
 function applyEventToSession(
   session: SessionRecord,
   event: CanonicalEvent,
@@ -97,16 +127,23 @@ function applyEventToSession(
       ? minIso(startedAt, event.occurredAt)
       : event.occurredAt;
     observedLate = false;
-  } else if (event.type === CANONICAL_EVENT_TYPES.SESSION_COMPLETED) {
+  }
+
+  if (event.type === CANONICAL_EVENT_TYPES.SESSION_COMPLETED) {
     status = 'completed';
     endedAt = endedAt ? maxIso(endedAt, event.occurredAt) : event.occurredAt;
   } else if (event.type === CANONICAL_EVENT_TYPES.SESSION_FAILED) {
     status = 'failed';
     endedAt = endedAt ? maxIso(endedAt, event.occurredAt) : event.occurredAt;
+  } else if (canReopenSession(status, endedAt, event)) {
+    // Novo turno real na mesma conversa após encerramento anterior volta a sessão para running.
+    status = 'running';
+    endedAt = undefined;
   }
 
+  const { endedAt: _prevEndedAt, ...baseSession } = session;
   return {
-    ...session,
+    ...baseSession,
     ...(title !== undefined ? { title } : {}),
     status,
     ...(startedAt !== undefined ? { startedAt } : {}),

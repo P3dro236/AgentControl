@@ -128,6 +128,32 @@ function parseOptionalIso(value: string | undefined): string | undefined {
   return Number.isNaN(ms) ? undefined : new Date(ms).toISOString();
 }
 
+export interface TranscriptTailRecordSummary {
+  readonly isFinishedTurn: boolean;
+  readonly createdAt?: string;
+}
+
+export function summarizeTranscriptTailRecord(
+  raw: unknown,
+): TranscriptTailRecordSummary | null {
+  if (!isPlainObject(raw)) {
+    return null;
+  }
+  const toolCalls = Array.isArray(raw.tool_calls) ? raw.tool_calls : [];
+  const isFinishedTurn =
+    raw.source === 'MODEL' &&
+    raw.type === 'PLANNER_RESPONSE' &&
+    raw.status === 'DONE' &&
+    toolCalls.length === 0;
+  const createdAt = parseOptionalIso(
+    typeof raw.created_at === 'string' ? raw.created_at : undefined,
+  );
+  return {
+    isFinishedTurn,
+    ...(createdAt ? { createdAt } : {}),
+  };
+}
+
 export function parseAntigravityTranscriptRecord(
   raw: unknown,
   ctx: TranscriptParseContext,

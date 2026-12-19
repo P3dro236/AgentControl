@@ -6,16 +6,21 @@ import {
   readFileSync,
   rmSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  AntigravityAdapter,
   isTrustedTranscriptPath,
   textReferencesProjectRoot,
 } from '../../src/adapters/harness/antigravity';
+import {
+  ABANDONED_SESSION_IDLE_MS,
+  AntigravityAdapter,
+  FINISHED_TURN_IDLE_MS,
+} from '../../src/adapters/harness/antigravity/antigravity-adapter';
 import { buildDiagnosticRuleContent } from '../../src/adapters/harness/antigravity/collector-template';
 import { CANONICAL_EVENT_TYPES } from '../../src/core/events';
 import { IngestEventsUseCase } from '../../src/core/use-cases/ingest-events';
@@ -736,6 +741,522 @@ describe('AntigravityAdapter (E2E e contrato)', () => {
       expect(readFileSync(join(agentsDir, 'hooks.json.bak'), 'utf8')).toBe(
         originalHooks,
       );
+    } finally {
+      persistence.close();
+    }
+  });
+
+  it('reconcilia sessoes antigas sem hook Stop como completed (inferred), preserva duracao e suporta retomada', () => {
+    const root = makeTempDir('ac-ag-stale-');
+    const dataDir = join(root, 'data');
+    const geminiHome = join(root, '.gemini');
+    const projectDir = join(root, 'repo');
+    mkdirSync(projectDir, { recursive: true });
+
+    const makeTranscript = (
+      convId: string,
+      lines: readonly unknown[],
+      mtimeDate: Date,
+    ) => {
+      const logsDir = join(
+        geminiHome,
+        'antigravity',
+        'brain',
+        convId,
+        '.system_generated',
+        'logs',
+      );
+      mkdirSync(logsDir, { recursive: true });
+      const filePath = join(logsDir, 'transcript.jsonl');
+      writeFileSync(
+        filePath,
+        `${lines.map((l) => JSON.stringify(l)).join('\n')}\n`,
+        'utf8',
+      );
+      utimesSync(filePath, mtimeDate, mtimeDate);
+      return filePath;
+    };
+
+    const t0 = new Date('2026-12-18T10:00:00.000Z');
+    const tFinish = new Date('2026-12-18T10:01:00.000Z');
+    // 1. Sessão antiga já finalizada com PLANNER_RESPONSE DONE sem tool_calls.
+    const oldFinishedPath = makeTranscript(
+      'conv-old-finished',
+      [
+        {
+          step_index: 0,
+          source: 'USER_EXPLICIT',
+          type: 'USER_INPUT',
+          created_at: t0.toISOString(),
+          content: `Revisar ${projectDir}`,
+        },
+        {
+          step_index: 1,
+          source: 'MODEL',
+          type: 'PLANNER_RESPONSE',
+          status: 'DONE',
+          created_at: tFinish.toISOString(),
+        },
+      ],
+      tFinish,
+    );
+
+    // 2. Sessão interrompida sem PLANNER_RESPONSE final (com tool_call em aberto).
+    const abandonedPath = makeTranscript(
+      'conv-abandoned',
+      [
+        {
+          step_index: 0,
+          source: 'USER_EXPLICIT',
+          type: 'USER_INPUT',
+          created_at: t0.toISOString(),
+          content: `Rodar testes em ${projectDir}`,
+        },
+        {
+          step_index: 1,
+          source: 'MODEL',
+          type: 'PLANNER_RESPONSE',
+          status: 'DONE',
+          created_at: tFinish.toISOString(),
+          tool_calls: [
+            { name: 'run_command', args: { CommandLine: '"npm test"' } },
+          ],
+        },
+      ],
+      tFinish,
+    );
+
+    const persistence = new SqlitePersistence(':memory:');
+    persistence.migrate(ALL_MIGRATIONS);
+
+    try {
+      const { project } = new RegisterProjectUseCase(
+        persistence.projects,
+        sha256Hex,
+      ).execute({ name: 'repo', rootPath: projectDir });
+
+      let currentNow = new Date('2026-12-18T10:01:30.000Z'); // 30s após mtime -> ainda ativas.
+      const ingestEvents = new IngestEventsUseCase(
+        persistence,
+        sha256Hex,
+        {},
+        () => currentNow,
+      );
+      const adapter = new AntigravityAdapter({
+        persistence,
+        ingestEvents,
+        dataDir,
+        geminiHomeDir: geminiHome,
+        now: () => currentNow,
+      });
+
+      // Com apenas 30s de inatividade, ambas continuam running.
+      adapter.syncProject(project);
+      expect(persistence.sessions.findById('conv-old-finished')?.status).toBe(
+        'running',
+      );
+      expect(persistence.sessions.findById('conv-abandoned')?.status).toBe(
+        'running',
+      );
+
+      // Após 3 minutos sem escrita (!tRead.changed): sessão com turno finalizado vira completed,
+      // enquanto a sessão com tool_call em aberto ainda aguarda limiar de abandono (15 min).
+      currentNow = new Date('2026-12-18T10:04:00.000Z');
+      const midSync = adapter.syncProject(project);
+      expect(midSync.eventsAccepted).toBe(1);
+      const finishedSession =
+        persistence.sessions.findById('conv-old-finished');
+      expect(finishedSession?.status).toBe('completed');
+      // endedAt deve preservar o timestamp real do último passo (não nowIso).
+      expect(finishedSession?.endedAt).toBe(tFinish.toISOString());
+      expect(persistence.sessions.findById('conv-abandoned')?.status).toBe(
+        'running',
+      );
+
+      // Re-sync imediato não gera duplicatas.
+      expect(adapter.syncProject(project).eventsAccepted).toBe(0);
+
+      // Após 20 minutos sem escrita: sessão abandonada também vira completed (inferred).
+      currentNow = new Date('2026-12-18T10:21:00.000Z');
+      const lateSync = adapter.syncProject(project);
+      expect(lateSync.eventsAccepted).toBe(1);
+      expect(persistence.sessions.findById('conv-abandoned')?.status).toBe(
+        'completed',
+      );
+
+      // Sessão órfã em running cujo transcript sumiu do disco também é reconciliada após 15 min.
+      rmSync(abandonedPath, { force: true });
+      ingestEvents.execute([
+        {
+          nativeId: 'ag:conv-orphan:session.started',
+          source: { harness: 'antigravity', adapterVersion: '0.2.0' },
+          projectId: project.id,
+          sessionId: 'conv-orphan',
+          occurredAt: '2026-12-18T09:00:00.000Z',
+          receivedAt: '2026-12-18T09:00:01.000Z',
+          actor: { kind: 'user' },
+          type: CANONICAL_EVENT_TYPES.SESSION_STARTED,
+          data: {},
+          fidelity: 'native',
+        },
+      ]);
+      expect(persistence.sessions.findById('conv-orphan')?.status).toBe(
+        'running',
+      );
+      adapter.syncProject(project);
+      expect(persistence.sessions.findById('conv-orphan')?.status).toBe(
+        'completed',
+      );
+
+      // Retomada: novo prompt na conversa concluída volta status para running e depois conclui novamente.
+      const tResume = new Date('2026-12-18T10:25:00.000Z');
+      const tResumeDone = new Date('2026-12-18T10:25:20.000Z');
+      currentNow = new Date('2026-12-18T10:25:25.000Z');
+      writeFileSync(
+        oldFinishedPath,
+        `${[
+          {
+            step_index: 0,
+            source: 'USER_EXPLICIT',
+            type: 'USER_INPUT',
+            created_at: t0.toISOString(),
+            content: `Revisar ${projectDir}`,
+          },
+          {
+            step_index: 1,
+            source: 'MODEL',
+            type: 'PLANNER_RESPONSE',
+            status: 'DONE',
+            created_at: tFinish.toISOString(),
+          },
+          {
+            step_index: 2,
+            source: 'USER_EXPLICIT',
+            type: 'USER_INPUT',
+            created_at: tResume.toISOString(),
+            content: 'Novo prompt na mesma conversa',
+          },
+          {
+            step_index: 3,
+            source: 'MODEL',
+            type: 'PLANNER_RESPONSE',
+            status: 'DONE',
+            created_at: tResumeDone.toISOString(),
+          },
+        ]
+          .map((l) => JSON.stringify(l))
+          .join('\n')}\n`,
+        'utf8',
+      );
+      utimesSync(oldFinishedPath, tResumeDone, tResumeDone);
+
+      adapter.syncProject(project);
+      const resumedSession = persistence.sessions.findById('conv-old-finished');
+      expect(resumedSession?.status).toBe('running');
+      expect(resumedSession?.endedAt).toBeUndefined();
+
+      currentNow = new Date(
+        tResumeDone.getTime() + FINISHED_TURN_IDLE_MS + 1000,
+      );
+      adapter.syncProject(project);
+      const completedAgain = persistence.sessions.findById('conv-old-finished');
+      expect(completedAgain?.status).toBe('completed');
+      expect(completedAgain?.endedAt).toBe(tResumeDone.toISOString());
+    } finally {
+      persistence.close();
+    }
+  });
+
+  it('trata bordas de reconciliacao: cauda >16KB, linha parcial, reinicio com pendingTools, retomada via hook/failed e eventos nao-retomada', () => {
+    const root = makeTempDir('ac-ag-edges-');
+    const dataDir = join(root, 'data');
+    const geminiHome = join(root, '.gemini');
+    const projectDir = join(root, 'repo');
+    mkdirSync(projectDir, { recursive: true });
+
+    const writeConvTranscript = (
+      convId: string,
+      rawContent: string,
+      mtimeDate: Date,
+    ) => {
+      const logsDir = join(
+        geminiHome,
+        'antigravity',
+        'brain',
+        convId,
+        '.system_generated',
+        'logs',
+      );
+      mkdirSync(logsDir, { recursive: true });
+      const filePath = join(logsDir, 'transcript.jsonl');
+      writeFileSync(filePath, rawContent, 'utf8');
+      utimesSync(filePath, mtimeDate, mtimeDate);
+      return filePath;
+    };
+
+    const t0 = new Date('2026-12-18T11:00:00.000Z');
+    const tDone = new Date('2026-12-18T11:01:00.000Z');
+
+    // 1. Resposta final > 16 KB (40 KB): leitura expansiva preserva isFinishedTurn e lastCreatedAt.
+    const hugePayload = 'x'.repeat(40 * 1024);
+    writeConvTranscript(
+      'conv-large-tail',
+      `${[
+        JSON.stringify({
+          step_index: 0,
+          source: 'USER_EXPLICIT',
+          type: 'USER_INPUT',
+          created_at: t0.toISOString(),
+          content: `Analisar ${projectDir}`,
+        }),
+        JSON.stringify({
+          step_index: 1,
+          source: 'MODEL',
+          type: 'PLANNER_RESPONSE',
+          status: 'DONE',
+          created_at: tDone.toISOString(),
+          content: hugePayload,
+        }),
+      ].join('\n')}\n`,
+      tDone,
+    );
+
+    // 2. Linha final parcialmente escrita/corrompida após PLANNER_RESPONSE DONE anterior -> NÃO pode retroceder.
+    writeConvTranscript(
+      'conv-partial-tail',
+      `${[
+        JSON.stringify({
+          step_index: 0,
+          source: 'USER_EXPLICIT',
+          type: 'USER_INPUT',
+          created_at: t0.toISOString(),
+          content: `Abrir ${projectDir}`,
+        }),
+        JSON.stringify({
+          step_index: 1,
+          source: 'MODEL',
+          type: 'PLANNER_RESPONSE',
+          status: 'DONE',
+          created_at: tDone.toISOString(),
+        }),
+        '{"step_index":2,"source":"USER_EXPLICIT","type":"USER_INPUT"',
+      ].join('\n')}`,
+      tDone,
+    );
+
+    // 3. Ferramenta pendente aberta antes de PLANNER_RESPONSE DONE sem tool_calls -> após restart,
+    // deve reconstruir pendingTools e NÃO fechar em 2 min.
+    writeConvTranscript(
+      'conv-restart-pending',
+      `${[
+        JSON.stringify({
+          step_index: 0,
+          source: 'USER_EXPLICIT',
+          type: 'USER_INPUT',
+          created_at: t0.toISOString(),
+          content: `Executar em ${projectDir}`,
+        }),
+        JSON.stringify({
+          step_index: 1,
+          source: 'MODEL',
+          type: 'PLANNER_RESPONSE',
+          status: 'DONE',
+          created_at: '2026-12-18T11:00:30.000Z',
+          tool_calls: [
+            { name: 'run_command', args: { CommandLine: '"sleep 60"' } },
+          ],
+        }),
+        JSON.stringify({
+          step_index: 2,
+          source: 'MODEL',
+          type: 'PLANNER_RESPONSE',
+          status: 'DONE',
+          created_at: tDone.toISOString(),
+        }),
+      ].join('\n')}\n`,
+      tDone,
+    );
+
+    const persistence = new SqlitePersistence(':memory:');
+    persistence.migrate(ALL_MIGRATIONS);
+
+    try {
+      const { project } = new RegisterProjectUseCase(
+        persistence.projects,
+        sha256Hex,
+      ).execute({ name: 'repo', rootPath: projectDir });
+
+      let currentNow = new Date(tDone.getTime() + 30_000);
+      const makeAdapter = () =>
+        new AntigravityAdapter({
+          persistence,
+          ingestEvents: new IngestEventsUseCase(
+            persistence,
+            sha256Hex,
+            {},
+            () => currentNow,
+          ),
+          dataDir,
+          geminiHomeDir: geminiHome,
+          now: () => currentNow,
+        });
+
+      // Primeira ingestão (30s): todas running.
+      makeAdapter().syncProject(project);
+      expect(persistence.sessions.findById('conv-large-tail')?.status).toBe(
+        'running',
+      );
+      expect(persistence.sessions.findById('conv-partial-tail')?.status).toBe(
+        'running',
+      );
+      expect(
+        persistence.sessions.findById('conv-restart-pending')?.status,
+      ).toBe('running');
+
+      // Reinicia adaptador com 3 min de inatividade (nova instância sem #transcriptStates em memória).
+      currentNow = new Date(tDone.getTime() + FINISHED_TURN_IDLE_MS + 60_000);
+      makeAdapter().syncProject(project);
+
+      // Cauda > 16 KB fecha corretamente com timestamp exato.
+      const large = persistence.sessions.findById('conv-large-tail');
+      expect(large?.status).toBe('completed');
+      expect(large?.endedAt).toBe(tDone.toISOString());
+
+      // Linha final parcial NÃO retrocede para o DONE anterior -> continua running até 15 min.
+      expect(persistence.sessions.findById('conv-partial-tail')?.status).toBe(
+        'running',
+      );
+
+      // Reinício com pendingTools em aberto reconstrói estado e aguarda limiar de 15 min.
+      expect(
+        persistence.sessions.findById('conv-restart-pending')?.status,
+      ).toBe('running');
+
+      // Retomada via hook sem nova escrita no transcript não fecha prematuramente nem colide nativeId.
+      const ingest = new IngestEventsUseCase(
+        persistence,
+        sha256Hex,
+        {},
+        () => currentNow,
+      );
+      const hookResumeAt = new Date(currentNow.getTime() - 1000).toISOString();
+      ingest.execute([
+        {
+          nativeId: 'ag-hook:conv-large-tail:pre:resume-1',
+          source: {
+            harness: 'antigravity',
+            adapterVersion: '0.2.0',
+            originalEventType: 'hook:PreToolUse',
+          },
+          projectId: project.id,
+          sessionId: 'conv-large-tail',
+          occurredAt: hookResumeAt,
+          receivedAt: currentNow.toISOString(),
+          actor: { id: 'conv-large-tail', kind: 'agent' },
+          type: CANONICAL_EVENT_TYPES.TOOL_STARTED,
+          data: {
+            invocationId: 'resume-1',
+            toolName: 'read_file',
+            status: 'running',
+          },
+          fidelity: 'native',
+        },
+      ]);
+      const reopenedByHook = persistence.sessions.findById('conv-large-tail');
+      expect(reopenedByHook?.status).toBe('running');
+      expect(reopenedByHook?.endedAt).toBeUndefined();
+
+      // Sync imediato após hook NÃO pode fechar com base no mtime antigo do transcript.
+      makeAdapter().syncProject(project);
+      expect(persistence.sessions.findById('conv-large-tail')?.status).toBe(
+        'running',
+      );
+
+      // Após 15+ min de inatividade sem alterar o tamanho do transcript -> fecha sem colisão de nativeId.
+      currentNow = new Date(
+        currentNow.getTime() + ABANDONED_SESSION_IDLE_MS + 60_000,
+      );
+      const afterAbandon = makeAdapter().syncProject(project);
+      expect(afterAbandon.eventsAccepted).toBeGreaterThanOrEqual(1);
+      expect(persistence.sessions.findById('conv-large-tail')?.status).toBe(
+        'completed',
+      );
+
+      // Eventos não-retomada (subagent message, diagnostic, atrasados) NÃO reabrem sessão concluída.
+      const completedEndedAt =
+        persistence.sessions.findById('conv-large-tail')?.endedAt ??
+        currentNow.toISOString();
+      ingest.execute([
+        {
+          nativeId: 'ag:conv-large-tail:non-resume-sub',
+          source: { harness: 'antigravity', adapterVersion: '0.2.0' },
+          projectId: project.id,
+          sessionId: 'conv-large-tail',
+          occurredAt: new Date(
+            Date.parse(completedEndedAt) + 5000,
+          ).toISOString(),
+          receivedAt: currentNow.toISOString(),
+          actor: { id: 'sub-1', kind: 'subagent' },
+          type: CANONICAL_EVENT_TYPES.AGENT_MESSAGE_RECEIVED,
+          data: { direction: 'inbound', visibility: 'metadata-only' },
+          fidelity: 'native',
+        },
+        {
+          nativeId: 'ag:conv-large-tail:late-tool',
+          source: { harness: 'antigravity', adapterVersion: '0.2.0' },
+          projectId: project.id,
+          sessionId: 'conv-large-tail',
+          occurredAt: completedEndedAt, // <= endedAt
+          receivedAt: currentNow.toISOString(),
+          actor: { id: 'conv-large-tail', kind: 'agent' },
+          type: CANONICAL_EVENT_TYPES.TOOL_STARTED,
+          data: {
+            invocationId: 'late-1',
+            toolName: 'read_file',
+            status: 'running',
+          },
+          fidelity: 'native',
+        },
+      ]);
+      expect(persistence.sessions.findById('conv-large-tail')?.status).toBe(
+        'completed',
+      );
+
+      // Retomada após SESSION_FAILED reabre para running e limpa endedAt.
+      ingest.execute([
+        {
+          nativeId: 'ag:conv-failed:fail',
+          source: { harness: 'antigravity', adapterVersion: '0.2.0' },
+          projectId: project.id,
+          sessionId: 'conv-failed',
+          occurredAt: '2026-12-18T11:00:00.000Z',
+          receivedAt: currentNow.toISOString(),
+          actor: { id: 'conv-failed', kind: 'agent' },
+          type: CANONICAL_EVENT_TYPES.SESSION_FAILED,
+          data: { terminationReason: 'ERROR' },
+          fidelity: 'native',
+        },
+      ]);
+      expect(persistence.sessions.findById('conv-failed')?.status).toBe(
+        'failed',
+      );
+      ingest.execute([
+        {
+          nativeId: 'ag:conv-failed:resume-user',
+          source: { harness: 'antigravity', adapterVersion: '0.2.0' },
+          projectId: project.id,
+          sessionId: 'conv-failed',
+          occurredAt: '2026-12-18T11:05:00.000Z',
+          receivedAt: currentNow.toISOString(),
+          actor: { kind: 'user' },
+          type: CANONICAL_EVENT_TYPES.AGENT_MESSAGE_RECEIVED,
+          data: { direction: 'inbound', visibility: 'metadata-only' },
+          fidelity: 'native',
+        },
+      ]);
+      const reopenedFailed = persistence.sessions.findById('conv-failed');
+      expect(reopenedFailed?.status).toBe('running');
+      expect(reopenedFailed?.endedAt).toBeUndefined();
     } finally {
       persistence.close();
     }
