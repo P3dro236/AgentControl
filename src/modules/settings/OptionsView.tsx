@@ -1,15 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { GRAPH_LAYOUT_SPECS } from '../../core/domain/session-graph';
+import { APP_THEME_SPECS } from '../../core/domain/theme';
 import {
   ActivityIcon,
   ChevronDownIcon,
   CloseIcon,
   KeyIcon,
   LayersIcon,
+  MoonIcon,
   SettingsIcon,
   SparklesIcon,
+  SunIcon,
 } from '../../shared/components/Icons';
 import type {
+  AppThemeId,
   GraphLayoutId,
   MemoryLocation,
   ProjectRecord,
@@ -29,7 +33,7 @@ interface CategorySpec {
 
 const OPTIONS_CATEGORIES: readonly CategorySpec[] = [
   { id: 'capture', label: 'Captura e Detalhamento' },
-  { id: 'general', label: 'Fluxograma e Memória' },
+  { id: 'general', label: 'Aparência e Geral' },
   { id: 'ai', label: 'Provedor de IA' },
   { id: 'credentials', label: 'Credenciais (SO)' },
   { id: 'diagnostics', label: 'Diagnósticos e Atalhos' },
@@ -93,10 +97,12 @@ interface OptionsViewProps {
   readonly openSignal: number;
   readonly selectedProject: ProjectRecord | null;
   readonly graphLayout: GraphLayoutId;
+  readonly theme: AppThemeId;
   readonly statusState: StatusLoadState;
   readonly integrationVersion: number;
   readonly onClose: () => void;
   readonly onChangeGraphLayout: (layout: GraphLayoutId) => void;
+  readonly onChangeTheme: (theme: AppThemeId) => void;
   readonly onProjectUpdated: (project: ProjectRecord) => void;
   readonly onIntegrationChanged: () => void;
   readonly onRefreshEvents: () => void;
@@ -111,10 +117,12 @@ export function OptionsView({
   openSignal,
   selectedProject,
   graphLayout,
+  theme,
   statusState,
   integrationVersion,
   onClose,
   onChangeGraphLayout,
+  onChangeTheme,
   onProjectUpdated,
   onIntegrationChanged,
   onRefreshEvents,
@@ -561,9 +569,78 @@ export function OptionsView({
                   sectionRefs.current.general = el;
                 }}
                 className="options-section-card"
-                aria-label="Fluxograma e Memória"
+                aria-label="Aparência e Geral"
               >
                 <div className="drawer-section">
+                  <div className="rail-section-header">
+                    {theme === 'light' ? (
+                      <SunIcon size={14} />
+                    ) : (
+                      <MoonIcon size={14} />
+                    )}
+                    <h2 className="panel-heading">Tema da interface</h2>
+                  </div>
+                  <fieldset
+                    className="drawer-layout-fieldset options-theme-grid"
+                    aria-label="Escolher tema da interface"
+                  >
+                    {APP_THEME_SPECS.map((spec) => {
+                      const checked = theme === spec.id;
+                      return (
+                        <label
+                          key={spec.id}
+                          className={
+                            checked
+                              ? 'drawer-layout-card drawer-layout-card--selected'
+                              : 'drawer-layout-card'
+                          }
+                        >
+                          <input
+                            type="radio"
+                            name="settings-app-theme"
+                            value={spec.id}
+                            checked={checked}
+                            onChange={() => onChangeTheme(spec.id)}
+                          />
+                          <span className="theme-card-head">
+                            <span className="theme-card-icon">
+                              {spec.id === 'light' ? (
+                                <SunIcon size={13} />
+                              ) : (
+                                <MoonIcon size={13} />
+                              )}
+                            </span>
+                            <span className="drawer-item-label">
+                              {spec.label}
+                            </span>
+                          </span>
+                          <span className="drawer-item-detail">
+                            {spec.description}
+                          </span>
+                          <span
+                            className="theme-swatch-strip"
+                            aria-hidden="true"
+                          >
+                            <span
+                              className={`theme-swatch-chip theme-swatch-chip--${spec.id}-app`}
+                            />
+                            <span
+                              className={`theme-swatch-chip theme-swatch-chip--${spec.id}-surface`}
+                            />
+                            <span
+                              className={`theme-swatch-chip theme-swatch-chip--${spec.id}-elevated`}
+                            />
+                            <span
+                              className={`theme-swatch-chip theme-swatch-chip--${spec.id}-accent`}
+                            />
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </fieldset>
+                </div>
+
+                <div className="drawer-section options-subsection">
                   <div className="rail-section-header">
                     <LayersIcon size={14} />
                     <h2 className="panel-heading">Layout do fluxograma</h2>

@@ -2,6 +2,10 @@ import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { BrowserWindow } from 'electron';
+import {
+  APP_THEME_WINDOW_BACKGROUNDS,
+  DEFAULT_APP_THEME,
+} from '../core/domain/theme';
 import { isTrustedSenderUrl, parseAllowedDevOrigin } from './ipc-handlers';
 
 export const MAIN_WINDOW_SECURITY_PREFERENCES = {
@@ -80,6 +84,7 @@ export interface MainWindowOptions {
   readonly isPackaged: boolean;
   readonly rendererUrl?: string;
   readonly baseDir?: string;
+  readonly backgroundColor?: string;
   readonly onLoadError?: (error: unknown) => void;
 }
 
@@ -101,7 +106,9 @@ export function createMainWindow(options: MainWindowOptions): BrowserWindow {
     minWidth: 1024,
     minHeight: 640,
     show: options.show,
-    backgroundColor: '#0E0F0E',
+    backgroundColor:
+      options.backgroundColor ??
+      APP_THEME_WINDOW_BACKGROUNDS[DEFAULT_APP_THEME],
     title: 'Agent Control',
     autoHideMenuBar: true,
     webPreferences: {

@@ -119,6 +119,8 @@ function createLiveSyncBridge(
       ok: true,
       data: { layout: 'hierarchy' },
     }),
+    getTheme: vi.fn().mockResolvedValue({ ok: true, data: { theme: 'dark' } }),
+    setTheme: vi.fn().mockResolvedValue({ ok: true, data: { theme: 'dark' } }),
     listProjectFiles: noopOk,
     getProjectFileDiff: noopOk,
     getContextStatus: noopOk,

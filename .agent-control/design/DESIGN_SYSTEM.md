@@ -7,12 +7,12 @@ Este documento registra **somente** decisões visuais já confirmadas na documen
 ## Decisões Visuais Confirmadas
 
 ### Direção Estética
-- Dark técnico, minimalista e de contraste funcional.
+- Mineral técnico, minimalista e de contraste funcional nos modos **Escuro** (padrão, obsidiana) e **Claro** (calcário quente).
 - **Evitar** gradientes e glows genéricos de IA.
 
 ### Paleta Mineral em 2 Camadas (`src/app/styles/tokens.css`)
 
-#### Camada 1 — Primitivos minerais (dark-only)
+#### Camada 1 — Primitivos minerais (escuro e claro)
 
 | Primitivo | Hex | Papel base |
 |---|---|---|
@@ -30,6 +30,25 @@ Este documento registra **somente** decisões visuais já confirmadas na documen
 | `--mineral-sage` | `#6FA87B` | Semântica de sucesso |
 | `--mineral-ochre` | `#C99A49` | Semântica de aviso / atenção |
 | `--mineral-rust` | `#E06C58` | Semântica de erro / falha |
+
+##### Primitivos do Modo Claro (`:root[data-theme='light']`)
+
+| Primitivo | Hex | Papel base |
+|---|---|---|
+| `--mineral-light-canvas` | `#EFECE6` | Fundo da aplicação (calcário quente) |
+| `--mineral-light-recessed` | `#E5E2D9` | Superfícies recessivas, inputs e botões sem borda |
+| `--mineral-light-surface` | `#FAF9F6` | Cartões, painéis e nós do grafo |
+| `--mineral-light-elevated` | `#DCD8CE` | Hover, selecionados e KPI primário |
+| `--mineral-light-hairline` | `#D9D5CA` | Divisórias sutis (`1px solid`) |
+| `--mineral-light-border-strong` | `#BFBBB0` | Bordas estruturais, scrollbar e grid do grafo |
+| `--mineral-light-border-control` | `#777B73` | Bordas de controles (`>= 3.3:1`) |
+| `--mineral-light-ink` | `#1B1D1B` | Texto primário (`16.1:1` em superfície, `11.9:1` em elevado) |
+| `--mineral-light-muted` | `#4B4F49` | Texto secundário (`7.9:1` em superfície, `5.9:1` em elevado) |
+| `--mineral-light-gray` | `#555A52` | Metadados e texto atenuado (`6.7:1` em superfície, `4.97:1` em elevado) |
+| `--mineral-light-terracotta` | `#9E3C19` | Acento sólido e foco (`6.4:1` com `--mineral-light-accent-ink: #FAF9F6`, `4.74:1` em elevado) |
+| `--mineral-light-sage` | `#245F35` | Semântica de sucesso (`>= 5.34:1` em elevado, `5.27:1` em diff) |
+| `--mineral-light-ochre` | `#7B4F0A` | Semântica de aviso (`>= 4.98:1` em elevado) |
+| `--mineral-light-rust` | `#A83220` | Semântica de erro (`>= 4.70:1` em elevado, `4.60:1` em diff) |
 
 #### Camada 2 — Tokens semânticos por papel
 

@@ -40,6 +40,7 @@ import type {
   SetCredentialPayload,
   SkillsScopePayload,
   SkillsTerminalStreamEvent,
+  ThemePreferencePayload,
   TransferSkillPayload,
   ValidateContextConsistencyPayload,
   WriteContextFilePayload,
@@ -79,6 +80,9 @@ const agentControlBridge: AgentControlBridge = {
     ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_GET_GRAPH_LAYOUT),
   setGraphLayout: (payload: GraphLayoutPreferencePayload) =>
     ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_SET_GRAPH_LAYOUT, payload),
+  getTheme: () => ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_GET_THEME),
+  setTheme: (payload: ThemePreferencePayload) =>
+    ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_SET_THEME, payload),
   listProjectFiles: (payload: ListProjectFilesPayload) =>
     ipcRenderer.invoke(IPC_CHANNELS.FILES_LIST_TREE, payload),
   getProjectFileDiff: (payload: GetProjectFileDiffPayload) =>

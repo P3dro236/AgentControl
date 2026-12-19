@@ -151,6 +151,8 @@ function createBridge(
       ok: true,
       data: { layout: 'hierarchy' },
     }),
+    getTheme: vi.fn().mockResolvedValue({ ok: true, data: { theme: 'dark' } }),
+    setTheme: vi.fn().mockResolvedValue({ ok: true, data: { theme: 'dark' } }),
     listProjectFiles: vi.fn().mockResolvedValue({
       ok: true,
       data: {

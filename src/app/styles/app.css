@@ -770,6 +770,70 @@ body,
   gap: var(--space-2);
 }
 
+.options-theme-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--space-2);
+}
+
+.theme-card-head {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.theme-card-icon {
+  display: inline-flex;
+  align-items: center;
+  color: var(--color-text-secondary);
+}
+
+.theme-swatch-strip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+}
+
+.theme-swatch-chip {
+  width: 14px;
+  height: 10px;
+  border-radius: 2px;
+  border: 1px solid var(--color-border-strong);
+}
+
+.theme-swatch-chip--dark-app {
+  background-color: var(--mineral-obsidian);
+}
+
+.theme-swatch-chip--dark-surface {
+  background-color: var(--mineral-surface);
+}
+
+.theme-swatch-chip--dark-elevated {
+  background-color: var(--mineral-elevated);
+}
+
+.theme-swatch-chip--dark-accent {
+  background-color: var(--mineral-terracotta);
+}
+
+.theme-swatch-chip--light-app {
+  background-color: var(--mineral-light-canvas);
+}
+
+.theme-swatch-chip--light-surface {
+  background-color: var(--mineral-light-surface);
+}
+
+.theme-swatch-chip--light-elevated {
+  background-color: var(--mineral-light-elevated);
+}
+
+.theme-swatch-chip--light-accent {
+  background-color: var(--mineral-light-terracotta);
+}
+
 .options-memory-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));

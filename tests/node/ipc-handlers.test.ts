@@ -422,6 +422,8 @@ describe('IPC handlers (seguranca e validacao)', () => {
       hunks: [],
     });
 
+    const onThemeChanged = vi.fn();
+
     registerIpcHandlers(
       {
         getSystemHealth: createUseCase(),
@@ -432,6 +434,7 @@ describe('IPC handlers (seguranca e validacao)', () => {
             prefsStore.set(key, value);
           },
         },
+        onThemeChanged,
         findProjectById: (id) => (id === 'p1' ? project : null),
         listProjectFiles: listFilesMock,
         getProjectFileDiff: getDiffMock,
@@ -469,6 +472,32 @@ describe('IPC handlers (seguranca e validacao)', () => {
     expect(
       byChannel.get(IPC_CHANNELS.PREFERENCES_GET_GRAPH_LAYOUT)?.(frame),
     ).toMatchObject({ ok: true, data: { layout: 'radial' } });
+
+    expect(
+      byChannel.get(IPC_CHANNELS.PREFERENCES_GET_THEME)?.({
+        senderFrame: null,
+      }),
+    ).toMatchObject({ ok: false, error: { code: 'UNAUTHORIZED_SENDER' } });
+    expect(
+      byChannel.get(IPC_CHANNELS.PREFERENCES_GET_THEME)?.(frame),
+    ).toMatchObject({ ok: true, data: { theme: 'dark' } });
+    expect(
+      byChannel.get(IPC_CHANNELS.PREFERENCES_GET_THEME)?.(frame, 'extra'),
+    ).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENTS' } });
+    expect(
+      byChannel.get(IPC_CHANNELS.PREFERENCES_SET_THEME)?.(frame, {
+        theme: 'solarized',
+      }),
+    ).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENTS' } });
+    expect(
+      byChannel.get(IPC_CHANNELS.PREFERENCES_SET_THEME)?.(frame, {
+        theme: 'light',
+      }),
+    ).toMatchObject({ ok: true, data: { theme: 'light' } });
+    expect(onThemeChanged).toHaveBeenCalledWith('light');
+    expect(
+      byChannel.get(IPC_CHANNELS.PREFERENCES_GET_THEME)?.(frame),
+    ).toMatchObject({ ok: true, data: { theme: 'light' } });
 
     expect(
       byChannel.get(IPC_CHANNELS.SESSIONS_GET_GRAPH)?.(frame, {

@@ -109,6 +109,7 @@ import type {
   DatabaseHealth,
   SystemStatus,
 } from '../../core/domain/system-status';
+import type { AppThemeId, AppThemeSpec } from '../../core/domain/theme';
 import type {
   EventFidelity,
   HarnessSourceId,
@@ -132,6 +133,8 @@ export type {
   AiQuestionnaireResult,
   AiScopeItem,
   AntigravityIntegrationStatus,
+  AppThemeId,
+  AppThemeSpec,
   ConfigurationFilePreview,
   ConfigurationPreview,
   ConsistencyCategory,
@@ -262,6 +265,14 @@ export interface GetSessionGraphPayload {
 
 export interface GraphLayoutPreferencePayload {
   readonly layout: GraphLayoutId;
+}
+
+export interface ThemePreferencePayload {
+  readonly theme: AppThemeId;
+}
+
+export interface ThemePreferenceResponse {
+  readonly theme: AppThemeId;
 }
 
 export interface ListProjectFilesPayload {
@@ -569,6 +580,10 @@ export interface AgentControlBridge {
   setGraphLayout(
     payload: GraphLayoutPreferencePayload,
   ): Promise<IpcResult<GraphLayoutPreferencePayload>>;
+  getTheme(): Promise<IpcResult<ThemePreferenceResponse>>;
+  setTheme(
+    payload: ThemePreferencePayload,
+  ): Promise<IpcResult<ThemePreferenceResponse>>;
   listProjectFiles(
     payload: ListProjectFilesPayload,
   ): Promise<IpcResult<ProjectFileTree>>;

@@ -6,6 +6,7 @@ import {
   useState,
 } from 'react';
 import { parseTurnSessionId } from '../core/domain/session-turns';
+import { APP_THEME_STORAGE_KEY, parseAppTheme } from '../core/domain/theme';
 import {
   MonitoringStage,
   type StatusLoadState,
@@ -22,6 +23,7 @@ import {
   useResizableWidth,
 } from '../shared/components/PanelResizeHandle';
 import type {
+  AppThemeId,
   GraphLayoutId,
   PersistedEvent,
   ProjectRecord,
@@ -78,6 +80,22 @@ function isEditableTarget(target: EventTarget | null): boolean {
   return target instanceof HTMLElement && target.isContentEditable;
 }
 
+function readStoredTheme(): AppThemeId {
+  try {
+    return parseAppTheme(window.localStorage.getItem(APP_THEME_STORAGE_KEY));
+  } catch {
+    return parseAppTheme(undefined);
+  }
+}
+
+function writeStoredTheme(theme: AppThemeId): void {
+  try {
+    window.localStorage.setItem(APP_THEME_STORAGE_KEY, theme);
+  } catch {
+    // Ignora bloqueio de localStorage em ambientes restritos.
+  }
+}
+
 export function App() {
   const [railOpen, setRailOpen] = useState<boolean>(readInitialRailOpen);
   const [rightSidebarWidth, setRightSidebarWidth] = useState(0);
@@ -108,6 +126,7 @@ export function App() {
   const [graph, setGraph] = useState<SessionGraphModel | null>(null);
   const [graphLoading, setGraphLoading] = useState(false);
   const [graphLayout, setGraphLayout] = useState<GraphLayoutId>('hierarchy');
+  const [theme, setTheme] = useState<AppThemeId>(readStoredTheme);
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('graph');
   const [focusedDiffPath, setFocusedDiffPath] = useState<string | null>(null);
   const [openCreateSkillSignal, setOpenCreateSkillSignal] = useState(0);
@@ -118,6 +137,8 @@ export function App() {
   const manualEmptySessionRef = useRef(false);
   const pinnedHistorySessionIdRef = useRef<string | null>(null);
   const layoutModifiedByUserRef = useRef(false);
+  const themeModifiedByUserRef = useRef(false);
+  const themeRequestIdRef = useRef(0);
   const selectedSessionIdRef = useRef<string | null>(null);
   const selectedProjectIdRef = useRef<string | null>(null);
   const optionsToggleRef = useRef<HTMLButtonElement>(null);
@@ -354,6 +375,10 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
+
+  useEffect(() => {
     let active = true;
     const bridge = window.agentControl;
 
@@ -396,6 +421,19 @@ export function App() {
       })
       .catch(() => {
         // Mantém layout padrão em caso de falha na leitura da preferência.
+      });
+
+    bridge
+      .getTheme()
+      .then((result) => {
+        if (active && result.ok && !themeModifiedByUserRef.current) {
+          const nextTheme = parseAppTheme(result.data.theme);
+          setTheme(nextTheme);
+          writeStoredTheme(nextTheme);
+        }
+      })
+      .catch(() => {
+        // Mantém tema local em caso de falha na leitura da preferência.
       });
 
     bridge
@@ -498,6 +536,32 @@ export function App() {
       }
     } catch {
       setProjectError('Não foi possível persistir o layout do fluxograma.');
+    }
+  }, []);
+
+  const handleChangeTheme = useCallback(async (nextTheme: AppThemeId) => {
+    const reqId = themeRequestIdRef.current + 1;
+    themeRequestIdRef.current = reqId;
+    themeModifiedByUserRef.current = true;
+    setTheme(nextTheme);
+    writeStoredTheme(nextTheme);
+    document.documentElement.dataset.theme = nextTheme;
+    const bridge = window.agentControl;
+    if (!bridge) {
+      return;
+    }
+    try {
+      const result = await bridge.setTheme({ theme: nextTheme });
+      if (themeRequestIdRef.current !== reqId) {
+        return;
+      }
+      if (!result.ok) {
+        setProjectError(result.error.message);
+      }
+    } catch {
+      if (themeRequestIdRef.current === reqId) {
+        setProjectError('Não foi possível persistir o tema da interface.');
+      }
     }
   }, []);
 
@@ -828,10 +892,12 @@ export function App() {
         openSignal={optionsOpenSignal}
         selectedProject={selectedProject}
         graphLayout={graphLayout}
+        theme={theme}
         statusState={statusState}
         integrationVersion={integrationVersion}
         onClose={closeOptions}
         onChangeGraphLayout={(layout) => void handleChangeGraphLayout(layout)}
+        onChangeTheme={(nextTheme) => void handleChangeTheme(nextTheme)}
         onProjectUpdated={handleProjectUpdated}
         onIntegrationChanged={handleIntegrationChanged}
         onRefreshEvents={handleRefresh}

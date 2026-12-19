@@ -61,6 +61,12 @@ import {
   slugifySkillSegment,
 } from '../core/domain/skills';
 import {
+  APP_THEME_PREF_KEY,
+  type AppThemeId,
+  isAppThemeId,
+  parseAppTheme,
+} from '../core/domain/theme';
+import {
   EVENT_FIDELITIES,
   type EventFidelity,
   HARNESS_SOURCES,
@@ -314,6 +320,7 @@ export interface IpcHandlersDependencies {
   readonly getSessionGraph?: GetSessionGraphUseCase;
   readonly history?: HistoryIpcDependencies;
   readonly preferences?: PreferencesRepositoryPort;
+  readonly onThemeChanged?: (theme: AppThemeId) => void;
   readonly listProjectFiles?: (project: ProjectRecord) => ProjectFileTree;
   readonly getProjectFileDiff?: (
     project: ProjectRecord,
@@ -982,6 +989,43 @@ export function registerIpcHandlers(
           new Date().toISOString(),
         );
         return { ok: true, data: { layout } };
+      },
+    );
+
+    registerAuthorizedHandler(
+      IPC_CHANNELS.PREFERENCES_GET_THEME,
+      options,
+      logError,
+      'PREFERENCES_GET_ERROR',
+      'Falha ao consultar tema da interface.',
+      (args) => {
+        if (args.length > 0) {
+          return invalidArgsResult('Este canal não aceita argumentos.');
+        }
+        const theme = parseAppTheme(preferences.get(APP_THEME_PREF_KEY));
+        return { ok: true, data: { theme } };
+      },
+    );
+
+    registerAuthorizedHandler(
+      IPC_CHANNELS.PREFERENCES_SET_THEME,
+      options,
+      logError,
+      'PREFERENCES_SET_ERROR',
+      'Falha ao salvar preferência de tema da interface.',
+      (args) => {
+        const payload = args[0];
+        if (
+          args.length !== 1 ||
+          !isPlainObject(payload) ||
+          !isAppThemeId(payload.theme)
+        ) {
+          return invalidArgsResult('Tema da interface inválido.');
+        }
+        const theme = payload.theme;
+        preferences.set(APP_THEME_PREF_KEY, theme, new Date().toISOString());
+        deps.onThemeChanged?.(theme);
+        return { ok: true, data: { theme } };
       },
     );
   }

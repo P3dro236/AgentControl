@@ -1,5 +1,7 @@
 :root {
-  /* Camada 1: Primitivos minerais (dark-only) */
+  color-scheme: dark;
+
+  /* Camada 1: Primitivos minerais (escuro e claro) */
   --mineral-obsidian: #0e0f0e;
   --mineral-recessed: #121412;
   --mineral-surface: #161816;
@@ -14,6 +16,23 @@
   --mineral-sage: #6fa87b;
   --mineral-ochre: #c99a49;
   --mineral-rust: #e06c58;
+
+  /* Primitivos minerais claros (calcário quente, grafite fosco e terracota queimada) */
+  --mineral-light-canvas: #efece6;
+  --mineral-light-recessed: #e5e2d9;
+  --mineral-light-surface: #faf9f6;
+  --mineral-light-elevated: #dcd8ce;
+  --mineral-light-hairline: #d9d5ca;
+  --mineral-light-border-strong: #bfbbb0;
+  --mineral-light-border-control: #777b73;
+  --mineral-light-ink: #1b1d1b;
+  --mineral-light-muted: #4b4f49;
+  --mineral-light-gray: #555a52;
+  --mineral-light-terracotta: #9e3c19;
+  --mineral-light-accent-ink: #faf9f6;
+  --mineral-light-sage: #245f35;
+  --mineral-light-ochre: #7b4f0a;
+  --mineral-light-rust: #a83220;
 
   /* Camada 2: Tokens semânticos por papel */
   --color-bg-app: var(--mineral-obsidian);
@@ -80,4 +99,28 @@
   --motion-panel: 180ms;
   --motion-dialog: 240ms;
   --transition-fast: 140ms var(--ease-out);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --color-bg-app: var(--mineral-light-canvas);
+  --color-bg-recessed: var(--mineral-light-recessed);
+  --color-bg-surface: var(--mineral-light-surface);
+  --color-bg-elevated: var(--mineral-light-elevated);
+  --color-bg-scrim: rgba(27, 29, 27, 0.36);
+  --color-border-hairline: var(--mineral-light-hairline);
+  --color-border-strong: var(--mineral-light-border-strong);
+  --color-border-control: var(--mineral-light-border-control);
+  --color-text-primary: var(--mineral-light-ink);
+  --color-text-secondary: var(--mineral-light-muted);
+  --color-text-muted: var(--mineral-light-gray);
+  --color-accent-solid: var(--mineral-light-terracotta);
+  --color-accent-ink: var(--mineral-light-accent-ink);
+  --color-accent-subtle: rgba(158, 60, 25, 0.1);
+  --color-status-success: var(--mineral-light-sage);
+  --color-status-warning: var(--mineral-light-ochre);
+  --color-status-error: var(--mineral-light-rust);
+  --color-diff-add-bg: rgba(36, 95, 53, 0.08);
+  --color-diff-del-bg: rgba(168, 50, 32, 0.08);
 }

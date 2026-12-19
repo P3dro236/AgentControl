@@ -13,6 +13,8 @@ export const IPC_CHANNELS = {
   SESSIONS_GET_GRAPH: 'sessions:get-graph',
   PREFERENCES_GET_GRAPH_LAYOUT: 'preferences:get-graph-layout',
   PREFERENCES_SET_GRAPH_LAYOUT: 'preferences:set-graph-layout',
+  PREFERENCES_GET_THEME: 'preferences:get-theme',
+  PREFERENCES_SET_THEME: 'preferences:set-theme',
   FILES_LIST_TREE: 'files:list-tree',
   FILES_GET_DIFF: 'files:get-diff',
   CONTEXT_GET_STATUS: 'context:get-status',

@@ -1,4 +1,11 @@
-import { app, BrowserWindow } from 'electron';
+import { app, BrowserWindow, nativeTheme } from 'electron';
+import {
+  APP_THEME_PREF_KEY,
+  APP_THEME_WINDOW_BACKGROUNDS,
+  type AppThemeId,
+  DEFAULT_APP_THEME,
+  parseAppTheme,
+} from '../core/domain/theme';
 import {
   exportMarkdownReportToPath,
   exportProjectHistoryJsonToPath,
@@ -24,6 +31,7 @@ const isSmokeTest =
 let runtime: MainRuntimeContext | null = null;
 let smokeTimer: ReturnType<typeof setTimeout> | null = null;
 let mainWindow: BrowserWindow | null = null;
+let currentTheme: AppThemeId = DEFAULT_APP_THEME;
 
 function clearSmokeTimer(): void {
   if (smokeTimer) {
@@ -43,6 +51,7 @@ function openWindow(): BrowserWindow {
     show: !isSmokeTest,
     isPackaged: app.isPackaged,
     rendererUrl: process.env.ELECTRON_RENDERER_URL,
+    backgroundColor: APP_THEME_WINDOW_BACKGROUNDS[currentTheme],
     onLoadError: (error) => {
       const detail = error instanceof Error ? error.message : String(error);
       process.stderr.write(`AGENT_CONTROL_WINDOW_LOAD_ERROR: ${detail}\n`);
@@ -82,6 +91,10 @@ function startApplication(): void {
     },
   });
   runtime = activeRuntime;
+  currentTheme = parseAppTheme(
+    activeRuntime.persistence.preferences.get(APP_THEME_PREF_KEY),
+  );
+  nativeTheme.themeSource = currentTheme;
 
   registerIpcHandlers(
     {
@@ -118,6 +131,13 @@ function startApplication(): void {
           }),
       },
       preferences: activeRuntime.persistence.preferences,
+      onThemeChanged: (theme) => {
+        currentTheme = theme;
+        nativeTheme.themeSource = theme;
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.setBackgroundColor(APP_THEME_WINDOW_BACKGROUNDS[theme]);
+        }
+      },
       listProjectFiles: (project) => inspectProjectFileTree(project),
       getProjectFileDiff: (project, relativePath) =>
         inspectProjectFileDiff(project, relativePath),

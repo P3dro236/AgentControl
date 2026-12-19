@@ -159,6 +159,11 @@ function createBridge(
       ok: true,
       data: { layout },
     })),
+    getTheme: vi.fn().mockResolvedValue({ ok: true, data: { theme: 'dark' } }),
+    setTheme: vi.fn().mockImplementation(async ({ theme }) => ({
+      ok: true,
+      data: { theme },
+    })),
     listProjectFiles: vi.fn().mockResolvedValue({
       ok: true,
       data: {
@@ -3531,5 +3536,81 @@ describe('App shell da Fase 1', () => {
         sessionId: 'sub-hidden',
       });
     });
+  });
+
+  it('alterna tema Escuro/Claro nas Opções e persiste em localStorage e IPC', async () => {
+    window.localStorage.removeItem('agent-control.ui.theme');
+    delete document.documentElement.dataset.theme;
+    const setThemeMock = vi.fn().mockImplementation(async ({ theme }) => ({
+      ok: true,
+      data: { theme },
+    }));
+    setBridge(createBridge({ setTheme: setThemeMock }));
+
+    render(<App />);
+    expect(document.documentElement.dataset.theme).toBe('dark');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Opções' }));
+    const lightRadio = screen.getByRole('radio', { name: /Claro/i });
+    const darkRadio = screen.getByRole('radio', { name: /Escuro/i });
+    expect((darkRadio as HTMLInputElement).checked).toBe(true);
+
+    fireEvent.click(lightRadio);
+    await waitFor(() => {
+      expect(setThemeMock).toHaveBeenCalledWith({ theme: 'light' });
+    });
+    expect(document.documentElement.dataset.theme).toBe('light');
+    expect(window.localStorage.getItem('agent-control.ui.theme')).toBe('light');
+
+    fireEvent.click(darkRadio);
+    await waitFor(() => {
+      expect(setThemeMock).toHaveBeenCalledWith({ theme: 'dark' });
+    });
+    expect(document.documentElement.dataset.theme).toBe('dark');
+    expect(window.localStorage.getItem('agent-control.ui.theme')).toBe('dark');
+  });
+
+  it('hidrata tema inicial via getTheme() sem sobrescrever escolha manual anterior', async () => {
+    window.localStorage.removeItem('agent-control.ui.theme');
+    delete document.documentElement.dataset.theme;
+    setBridge(
+      createBridge({
+        getTheme: vi
+          .fn()
+          .mockResolvedValue({ ok: true, data: { theme: 'light' } }),
+      }),
+    );
+
+    const first = render(<App />);
+    await waitFor(() => {
+      expect(document.documentElement.dataset.theme).toBe('light');
+    });
+    expect(window.localStorage.getItem('agent-control.ui.theme')).toBe('light');
+    first.unmount();
+
+    // Se o usuario alterar antes da resposta assincrona de getTheme(), preserva escolha manual.
+    window.localStorage.removeItem('agent-control.ui.theme');
+    delete document.documentElement.dataset.theme;
+    let resolveTheme: ((val: unknown) => void) | null = null;
+    const pendingGetTheme = new Promise((resolve) => {
+      resolveTheme = resolve;
+    });
+    setBridge(
+      createBridge({
+        getTheme: vi.fn().mockReturnValue(pendingGetTheme),
+      }),
+    );
+
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Opções' }));
+    fireEvent.click(screen.getByRole('radio', { name: /Claro/i }));
+    expect(document.documentElement.dataset.theme).toBe('light');
+
+    await act(async () => {
+      resolveTheme?.({ ok: true, data: { theme: 'dark' } });
+      await pendingGetTheme;
+    });
+    expect(document.documentElement.dataset.theme).toBe('light');
+    expect(window.localStorage.getItem('agent-control.ui.theme')).toBe('light');
   });
 });
