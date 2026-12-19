@@ -2,7 +2,6 @@ import type {
   GraphActorNode,
   GraphDirectionalEdge,
   GraphLayoutId,
-  GraphMessageItem,
   GraphToolNode,
   SessionGraphModel,
 } from '../../shared/ipc/contracts';
@@ -14,7 +13,35 @@ export interface Point2D {
 
 export type GraphPositionOverrides = Readonly<Record<string, Point2D>>;
 
-export const GRAPH_GRID_SNAP = 16;
+export const GRAPH_GRID_SNAP = 24;
+
+const MAX_DRAG_COORD = 48_000;
+const GUIDE_OVERHANG = 12;
+
+export interface AlignmentGuide {
+  readonly axis: 'x' | 'y';
+  readonly position: number;
+  readonly start: number;
+  readonly end: number;
+}
+
+export interface Rect2D {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface AlignmentSnapResult {
+  readonly x: number;
+  readonly y: number;
+  readonly guides: readonly AlignmentGuide[];
+}
+
+export interface DragCollisionResult {
+  readonly overrides: GraphPositionOverrides;
+  readonly collidedKeys: readonly string[];
+}
 
 export function actorPositionKey(actorId: string): string {
   return `actor:${actorId}`;
@@ -58,7 +85,6 @@ export interface PositionedEdgePath {
   readonly fromNodeId: string;
   readonly toNodeId: string;
   readonly edge?: GraphDirectionalEdge;
-  readonly message?: GraphMessageItem;
 }
 
 export interface PositionedTether {
@@ -74,13 +100,6 @@ export interface PositionedTether {
   readonly hasFailure: boolean;
 }
 
-export interface SwimlaneLifeline {
-  readonly actorId: string;
-  readonly x: number;
-  readonly y1: number;
-  readonly y2: number;
-}
-
 export interface PositionedGraphScene {
   readonly layout: GraphLayoutId;
   readonly width: number;
@@ -89,7 +108,6 @@ export interface PositionedGraphScene {
   readonly tools: readonly PositionedToolBox[];
   readonly edges: readonly PositionedEdgePath[];
   readonly tethers: readonly PositionedTether[];
-  readonly lifelines: readonly SwimlaneLifeline[];
 }
 
 const ACTOR_W = 228;
@@ -308,6 +326,7 @@ function edgeLabel(edge: GraphDirectionalEdge): string {
 function resolveBoxOverlaps(
   boxes: MutableOverlapBox[],
   gap = MIN_BOX_GAP,
+  clampToPadding = true,
 ): { readonly shiftX: number; readonly shiftY: number } {
   const maxPasses = 32;
   for (let pass = 0; pass < maxPasses; pass += 1) {
@@ -361,7 +380,7 @@ function resolveBoxOverlaps(
     }
   }
 
-  if (boxes.length === 0) {
+  if (!clampToPadding || boxes.length === 0) {
     return { shiftX: 0, shiftY: 0 };
   }
 
@@ -388,6 +407,9 @@ function resolveBoxOverlaps(
   return { shiftX, shiftY };
 }
 
+const MIN_CANVAS_WIDTH = 720;
+const MIN_CANVAS_HEIGHT = 400;
+
 function minBoundsForLayout(layout: GraphLayoutId): {
   readonly width: number;
   readonly height: number;
@@ -395,11 +417,11 @@ function minBoundsForLayout(layout: GraphLayoutId): {
   if (layout === 'radial') {
     return { width: 760, height: 520 };
   }
-  return { width: 720, height: 400 };
+  return { width: MIN_CANVAS_WIDTH, height: MIN_CANVAS_HEIGHT };
 }
 
 function finalizePlacedScene(
-  layout: 'hierarchy' | 'radial',
+  layout: GraphLayoutId,
   graph: SessionGraphModel,
   actorPlacement: Map<string, MutableOverlapBox>,
   toolPlacement: Map<string, MutableOverlapBox>,
@@ -466,7 +488,6 @@ function finalizePlacedScene(
     tools: toolBoxes,
     edges: buildDirectionalEdges(graph.edges, actorBoxMap),
     tethers: buildAllTethers(toolBoxes, actorBoxMap),
-    lifelines: [],
   };
 }
 
@@ -704,127 +725,6 @@ function computeHierarchyLayout(
   return finalizePlacedScene('hierarchy', graph, actorPlacement, toolPlacement);
 }
 
-function computeSwimlanesLayout(
-  graph: SessionGraphModel,
-): PositionedGraphScene {
-  const laneGap = 88;
-  const laneStep = ACTOR_W + laneGap;
-  const actorBoxes: PositionedActorBox[] = [];
-  const laneCenterX = new Map<string, number>();
-
-  for (let i = 0; i < graph.actors.length; i += 1) {
-    const actor = graph.actors[i];
-    if (!actor) {
-      continue;
-    }
-    const x = PADDING + i * laneStep;
-    const y = PADDING;
-    actorBoxes.push({
-      actor,
-      x: round(x),
-      y: round(y),
-      width: ACTOR_W,
-      height: ACTOR_H,
-    });
-    laneCenterX.set(actor.id, x + ACTOR_W / 2);
-  }
-
-  const actorBoxMap = new Map(actorBoxes.map((b) => [b.actor.id, b]));
-  const rowStartY = PADDING + ACTOR_H + 44;
-  const rowStepY = 52;
-  const edges: PositionedEdgePath[] = [];
-
-  for (let i = 0; i < graph.messages.length; i += 1) {
-    const msg = graph.messages[i];
-    if (!msg) {
-      continue;
-    }
-    const fx = laneCenterX.get(msg.fromNodeId);
-    const tx = laneCenterX.get(msg.toNodeId);
-    if (fx === undefined || tx === undefined || fx === tx) {
-      continue;
-    }
-    const y = rowStartY + i * rowStepY;
-    const isReturn = tx < fx;
-    const label =
-      msg.kind === 'delegation'
-        ? msg.role
-          ? `delegar: ${msg.role}`
-          : 'delegação'
-        : msg.direction === 'inbound'
-          ? 'retorno'
-          : 'mensagem';
-    edges.push({
-      id: `swim:${msg.id}`,
-      d: `M ${round(fx)} ${round(y)} L ${round(tx)} ${round(y)}`,
-      labelX: round((fx + tx) / 2),
-      labelY: round(y - 10),
-      label: `#${i + 1} ${label}`,
-      sourceAnchor: { x: round(fx), y: round(y) },
-      targetAnchor: { x: round(tx), y: round(y) },
-      isReturnFlow: isReturn,
-      hasDelegation: msg.kind === 'delegation',
-      isActive: graph.state === 'active' && i === graph.messages.length - 1,
-      fromNodeId: msg.fromNodeId,
-      toNodeId: msg.toNodeId,
-      message: msg,
-    });
-  }
-
-  const toolsStartY =
-    rowStartY + Math.max(1, graph.messages.length) * rowStepY + 28;
-  const toolsByAgent = groupToolsByAgent(graph.tools);
-  const toolBoxes: PositionedToolBox[] = [];
-  let maxBottomY = toolsStartY;
-
-  for (const actor of graph.actors) {
-    const cx = laneCenterX.get(actor.id);
-    if (cx === undefined) {
-      continue;
-    }
-    const agentTools = toolsByAgent.get(actor.id) ?? [];
-    let ty = toolsStartY;
-    for (const tool of agentTools) {
-      toolBoxes.push({
-        tool,
-        x: round(cx - TOOL_W / 2),
-        y: round(ty),
-        width: TOOL_W,
-        height: TOOL_H,
-      });
-      ty += TOOL_H + 10;
-      if (ty > maxBottomY) {
-        maxBottomY = ty;
-      }
-    }
-  }
-
-  const lifelineEndY = maxBottomY + 16;
-  const lifelines: SwimlaneLifeline[] = actorBoxes.map((box) => ({
-    actorId: box.actor.id,
-    x: round(box.x + box.width / 2),
-    y1: round(box.y + box.height),
-    y2: round(lifelineEndY),
-  }));
-
-  const bounds = computeSceneBounds(
-    actorBoxes,
-    toolBoxes,
-    720,
-    lifelineEndY + PADDING,
-  );
-  return {
-    layout: 'swimlanes',
-    width: bounds.width,
-    height: bounds.height,
-    actors: actorBoxes,
-    tools: toolBoxes,
-    edges,
-    tethers: buildAllTethers(toolBoxes, actorBoxMap),
-    lifelines,
-  };
-}
-
 function computeRadialLayout(graph: SessionGraphModel): PositionedGraphScene {
   const centerActor =
     graph.actors.find((a) => a.kind === 'agent') ?? graph.actors[0];
@@ -943,22 +843,331 @@ export function computePositionedGraph(
   if (graph.actors.length === 0) {
     return {
       layout,
-      width: 720,
-      height: 400,
+      width: MIN_CANVAS_WIDTH,
+      height: MIN_CANVAS_HEIGHT,
       actors: [],
       tools: [],
       edges: [],
       tethers: [],
-      lifelines: [],
     };
-  }
-  if (layout === 'swimlanes') {
-    return computeSwimlanesLayout(graph);
   }
   if (layout === 'radial') {
     return computeRadialLayout(graph);
   }
   return computeHierarchyLayout(graph);
+}
+
+function clampDragCoord(value: number): number {
+  return round(Math.min(MAX_DRAG_COORD, Math.max(-MAX_DRAG_COORD, value)));
+}
+
+function hasOwnOverrideKey(
+  overrides: GraphPositionOverrides,
+  key: string,
+): boolean {
+  return Object.hasOwn(overrides, key);
+}
+
+export function computeAlignmentSnap(
+  moving: Rect2D,
+  others: readonly Rect2D[],
+  threshold = 6,
+): AlignmentSnapResult {
+  const xAnchors = [0, moving.width / 2, moving.width];
+  const yAnchors = [0, moving.height / 2, moving.height];
+
+  let bestDx = threshold + 1;
+  let bestX = moving.x;
+  let xGuide: AlignmentGuide | null = null;
+
+  let bestDy = threshold + 1;
+  let bestY = moving.y;
+  let yGuide: AlignmentGuide | null = null;
+
+  for (const other of others) {
+    const otherXs = [other.x, other.x + other.width / 2, other.x + other.width];
+    for (const anchor of xAnchors) {
+      for (const targetX of otherXs) {
+        const diff = targetX - (moving.x + anchor);
+        if (Math.abs(diff) <= threshold && Math.abs(diff) < Math.abs(bestDx)) {
+          bestDx = diff;
+          bestX = moving.x + diff;
+          xGuide = {
+            axis: 'x',
+            position: round(targetX),
+            start: round(Math.min(moving.y, other.y) - GUIDE_OVERHANG),
+            end: round(
+              Math.max(moving.y + moving.height, other.y + other.height) +
+                GUIDE_OVERHANG,
+            ),
+          };
+        }
+      }
+    }
+
+    const otherYs = [
+      other.y,
+      other.y + other.height / 2,
+      other.y + other.height,
+    ];
+    for (const anchor of yAnchors) {
+      for (const targetY of otherYs) {
+        const diff = targetY - (moving.y + anchor);
+        if (Math.abs(diff) <= threshold && Math.abs(diff) < Math.abs(bestDy)) {
+          bestDy = diff;
+          bestY = moving.y + diff;
+          yGuide = {
+            axis: 'y',
+            position: round(targetY),
+            start: round(Math.min(moving.x, other.x) - GUIDE_OVERHANG),
+            end: round(
+              Math.max(moving.x + moving.width, other.x + other.width) +
+                GUIDE_OVERHANG,
+            ),
+          };
+        }
+      }
+    }
+  }
+
+  const guides: AlignmentGuide[] = [];
+  if (xGuide) {
+    guides.push({
+      ...xGuide,
+      start: round(Math.min(xGuide.start, bestY - GUIDE_OVERHANG)),
+      end: round(Math.max(xGuide.end, bestY + moving.height + GUIDE_OVERHANG)),
+    });
+  }
+  if (yGuide) {
+    guides.push({
+      ...yGuide,
+      start: round(Math.min(yGuide.start, bestX - GUIDE_OVERHANG)),
+      end: round(Math.max(yGuide.end, bestX + moving.width + GUIDE_OVERHANG)),
+    });
+  }
+
+  return { x: round(bestX), y: round(bestY), guides };
+}
+
+export function resolveDragCollisionOverrides(
+  baseScene: PositionedGraphScene,
+  currentOverrides: GraphPositionOverrides,
+  draggedKey: string,
+  desiredPos: Point2D,
+  gap = MIN_BOX_GAP,
+): DragCollisionResult {
+  const positioned = applyPositionOverrides(baseScene, currentOverrides);
+  const clampedDesired: Point2D = {
+    x: clampDragCoord(desiredPos.x),
+    y: clampDragCoord(desiredPos.y),
+  };
+
+  const draggedActor = positioned.actors.find(
+    (a) => actorPositionKey(a.actor.id) === draggedKey,
+  );
+  const draggedTool = positioned.tools.find(
+    (t) => toolPositionKey(t.tool.id) === draggedKey,
+  );
+
+  if (!draggedActor && !draggedTool) {
+    return { overrides: currentOverrides, collidedKeys: [] };
+  }
+
+  const draggedActorDelta: Point2D = draggedActor
+    ? {
+        x: clampedDesired.x - draggedActor.x,
+        y: clampedDesired.y - draggedActor.y,
+      }
+    : { x: 0, y: 0 };
+
+  const actorBoxes: MutableOverlapBox[] = positioned.actors.map((box) => {
+    const key = actorPositionKey(box.actor.id);
+    const isDragged = key === draggedKey;
+    return {
+      id: key,
+      x: isDragged ? clampedDesired.x : box.x,
+      y: isDragged ? clampedDesired.y : box.y,
+      width: box.width,
+      height: box.height,
+      pinned: isDragged,
+    };
+  });
+
+  const actorById = new Map<string, MutableOverlapBox>();
+  for (const box of actorBoxes) {
+    actorById.set(box.id.slice('actor:'.length), box);
+  }
+
+  const actorStart = new Map<string, Point2D>();
+  for (const box of actorBoxes) {
+    actorStart.set(box.id, { x: box.x, y: box.y });
+  }
+
+  const toolBoxes: Array<
+    MutableOverlapBox & {
+      readonly agentId: string;
+      readonly followParent: boolean;
+      readonly startX: number;
+      readonly startY: number;
+    }
+  > = positioned.tools.map((box) => {
+    const key = toolPositionKey(box.tool.id);
+    const isDragged = key === draggedKey;
+    const isOwnOverride = hasOwnOverrideKey(currentOverrides, key);
+    const followParent = !isDragged && !isOwnOverride;
+    const movedWithDraggedParent =
+      followParent &&
+      draggedActor !== undefined &&
+      box.tool.agentId === draggedActor.actor.id;
+
+    const x = isDragged
+      ? clampedDesired.x
+      : movedWithDraggedParent
+        ? box.x + draggedActorDelta.x
+        : box.x;
+    const y = isDragged
+      ? clampedDesired.y
+      : movedWithDraggedParent
+        ? box.y + draggedActorDelta.y
+        : box.y;
+
+    return {
+      id: key,
+      agentId: box.tool.agentId,
+      followParent,
+      startX: x,
+      startY: y,
+      x,
+      y,
+      width: box.width,
+      height: box.height,
+      pinned: isDragged || movedWithDraggedParent,
+    };
+  });
+
+  const actorPrePassA = new Map<string, Point2D>();
+  for (const box of actorBoxes) {
+    actorPrePassA.set(box.id, { x: box.x, y: box.y });
+  }
+
+  // Pass A: separa atores primeiro para que atores empurrados carreguem suas pílulas de ferramenta.
+  resolveBoxOverlaps(actorBoxes, gap, false);
+
+  for (const tool of toolBoxes) {
+    if (!tool.followParent || tool.pinned) {
+      continue;
+    }
+    const parentKey = actorPositionKey(tool.agentId);
+    const parentBox = actorById.get(tool.agentId);
+    const prev = actorPrePassA.get(parentKey);
+    if (!parentBox || !prev) {
+      continue;
+    }
+    tool.x += parentBox.x - prev.x;
+    tool.y += parentBox.y - prev.y;
+  }
+
+  // Pass B: separa colisões restantes entre pílulas de ferramenta e atores.
+  const actorPrePassB = new Map<string, Point2D>();
+  for (const box of actorBoxes) {
+    actorPrePassB.set(box.id, { x: box.x, y: box.y });
+  }
+  const toolPrePassB = new Map<string, Point2D>();
+  for (const tool of toolBoxes) {
+    toolPrePassB.set(tool.id, { x: tool.x, y: tool.y });
+  }
+
+  const allBoxes: MutableOverlapBox[] = [...actorBoxes, ...toolBoxes];
+  resolveBoxOverlaps(allBoxes, gap, false);
+
+  // Se um ator não-arrastado foi empurrado no Pass B, reposiciona suas pílulas
+  // filhas a partir da posição pré-Pass B (evita duplo deslocamento e desacoplamento).
+  let movedParentInPassB = false;
+  for (const tool of toolBoxes) {
+    if (!tool.followParent || tool.pinned) {
+      continue;
+    }
+    const parentKey = actorPositionKey(tool.agentId);
+    const parentBox = actorById.get(tool.agentId);
+    const prevParent = actorPrePassB.get(parentKey);
+    const prevTool = toolPrePassB.get(tool.id);
+    if (!parentBox || !prevParent || !prevTool) {
+      continue;
+    }
+    const dx = parentBox.x - prevParent.x;
+    const dy = parentBox.y - prevParent.y;
+    if (Math.abs(dx) > 0.01 || Math.abs(dy) > 0.01) {
+      tool.x = prevTool.x + dx;
+      tool.y = prevTool.y + dy;
+      movedParentInPassB = true;
+    }
+  }
+
+  if (movedParentInPassB) {
+    const pinnedActors = actorBoxes.map((b) => ({ ...b, pinned: true }));
+    const settleBoxes: MutableOverlapBox[] = [...pinnedActors, ...toolBoxes];
+    resolveBoxOverlaps(settleBoxes, gap, false);
+  }
+
+  const nextOverrides: Record<string, Point2D> = {
+    ...currentOverrides,
+    [draggedKey]: clampedDesired,
+  };
+  const collidedKeys: string[] = [];
+
+  for (const box of actorBoxes) {
+    if (box.id === draggedKey) {
+      continue;
+    }
+    const orig = actorStart.get(box.id);
+    if (!orig) {
+      continue;
+    }
+    if (Math.abs(box.x - orig.x) > 0.01 || Math.abs(box.y - orig.y) > 0.01) {
+      nextOverrides[box.id] = {
+        x: clampDragCoord(box.x),
+        y: clampDragCoord(box.y),
+      };
+      collidedKeys.push(box.id);
+    }
+  }
+
+  for (const tool of toolBoxes) {
+    if (tool.id === draggedKey || tool.pinned) {
+      continue;
+    }
+    const parentKey = actorPositionKey(tool.agentId);
+    const parentBox = actorById.get(tool.agentId);
+    const parentOrig = actorStart.get(parentKey);
+    const parentDx = parentBox && parentOrig ? parentBox.x - parentOrig.x : 0;
+    const parentDy = parentBox && parentOrig ? parentBox.y - parentOrig.y : 0;
+
+    if (tool.followParent) {
+      const residualX = tool.x - (tool.startX + parentDx);
+      const residualY = tool.y - (tool.startY + parentDy);
+      if (Math.abs(residualX) > 0.01 || Math.abs(residualY) > 0.01) {
+        nextOverrides[tool.id] = {
+          x: clampDragCoord(tool.x),
+          y: clampDragCoord(tool.y),
+        };
+        collidedKeys.push(tool.id);
+      }
+      continue;
+    }
+
+    if (
+      Math.abs(tool.x - tool.startX) > 0.01 ||
+      Math.abs(tool.y - tool.startY) > 0.01
+    ) {
+      nextOverrides[tool.id] = {
+        x: clampDragCoord(tool.x),
+        y: clampDragCoord(tool.y),
+      };
+      collidedKeys.push(tool.id);
+    }
+  }
+
+  return { overrides: nextOverrides, collidedKeys };
 }
 
 export function applyPositionOverrides(
@@ -976,7 +1185,7 @@ export function applyPositionOverrides(
       return box;
     }
     const nextX = round(override.x);
-    const nextY = scene.layout === 'swimlanes' ? box.y : round(override.y);
+    const nextY = round(override.y);
     actorDeltas.set(box.actor.id, { x: nextX - box.x, y: nextY - box.y });
     return { ...box, x: nextX, y: nextY };
   });
@@ -1000,73 +1209,34 @@ export function applyPositionOverrides(
   const actorBoxMap = new Map(actors.map((b) => [b.actor.id, b]));
   const tethers = buildAllTethers(tools, actorBoxMap);
 
-  let edges: PositionedEdgePath[];
-  let lifelines: SwimlaneLifeline[] = [];
-  let minHeight = 400;
-
-  if (scene.layout === 'swimlanes') {
-    const laneCenterX = new Map(
-      actors.map((b) => [b.actor.id, b.x + b.width / 2]),
+  const edges: PositionedEdgePath[] = scene.edges.map((edge) => {
+    const from = actorBoxMap.get(edge.fromNodeId);
+    const to = actorBoxMap.get(edge.toNodeId);
+    if (!from || !to) {
+      return edge;
+    }
+    const geom = buildObsidianEdge(
+      from,
+      to,
+      Boolean(edge.edge?.hasOppositePair),
+      edge.isReturnFlow,
     );
-    edges = scene.edges.map((edge) => {
-      const fx = laneCenterX.get(edge.fromNodeId);
-      const tx = laneCenterX.get(edge.toNodeId);
-      if (fx === undefined || tx === undefined) {
-        return edge;
-      }
-      const y = edge.sourceAnchor.y;
-      return {
-        ...edge,
-        d: `M ${round(fx)} ${round(y)} L ${round(tx)} ${round(y)}`,
-        labelX: round((fx + tx) / 2),
-        sourceAnchor: { x: round(fx), y: round(y) },
-        targetAnchor: { x: round(tx), y: round(y) },
-        isReturnFlow: tx < fx,
-      };
-    });
-    const maxToolBottom = tools.reduce(
-      (max, t) => Math.max(max, t.y + t.height + 16),
-      0,
-    );
-    const prevLifelineEnd = scene.lifelines[0]?.y2 ?? 0;
-    const lifelineEndY = Math.max(prevLifelineEnd, maxToolBottom);
-    lifelines = actors.map((box) => ({
-      actorId: box.actor.id,
-      x: round(box.x + box.width / 2),
-      y1: round(box.y + box.height),
-      y2: round(lifelineEndY),
-    }));
-    minHeight = Math.max(400, lifelineEndY + PADDING);
-  } else {
-    edges = scene.edges.map((edge) => {
-      const from = actorBoxMap.get(edge.fromNodeId);
-      const to = actorBoxMap.get(edge.toNodeId);
-      if (!from || !to) {
-        return edge;
-      }
-      const geom = buildObsidianEdge(
-        from,
-        to,
-        Boolean(edge.edge?.hasOppositePair),
-        edge.isReturnFlow,
-      );
-      return {
-        ...edge,
-        d: geom.d,
-        labelX: geom.labelX,
-        labelY: geom.labelY,
-        sourceAnchor: geom.sourceAnchor,
-        targetAnchor: geom.targetAnchor,
-      };
-    });
-  }
+    return {
+      ...edge,
+      d: geom.d,
+      labelX: geom.labelX,
+      labelY: geom.labelY,
+      sourceAnchor: geom.sourceAnchor,
+      targetAnchor: geom.targetAnchor,
+    };
+  });
 
   const layoutMin = minBoundsForLayout(scene.layout);
   const bounds = computeSceneBounds(
     actors,
     tools,
     layoutMin.width,
-    Math.max(layoutMin.height, minHeight),
+    layoutMin.height,
   );
   return {
     ...scene,
@@ -1076,6 +1246,5 @@ export function applyPositionOverrides(
     tools,
     edges,
     tethers,
-    lifelines,
   };
 }

@@ -44,27 +44,9 @@ export function HistoryOverviewSection({
 
   return (
     <div className="history-section-stack">
-      <p className="history-insight-text">
-        Recorte com{' '}
-        <strong className="tabular">{overview.matchingSessionCount}</strong> de{' '}
-        <strong className="tabular">{overview.totalSessionsInProject}</strong>{' '}
-        sessões ({overview.analyzedEventCount} eventos analisados).
-        {overview.terminalFailureRate !== null
-          ? ` Taxa de falha nas encerradas: ${formatPercent(overview.terminalFailureRate)}.`
-          : ''}
-        {overview.observedLateSessions > 0
-          ? ` ${overview.observedLateSessions} sessão(ões) observada(s) tardiamente.`
-          : ''}
-        {overview.unassignedEventCount > 0
-          ? ` ${overview.unassignedEventCount} evento(s) sem sessão associada.`
-          : ''}{' '}
-        Tokens, custo estimado e métricas de skills não são coletados.
-      </p>
-
       {overview.isTruncated && (
         <p className="rail-error" role="status">
-          Varredura analítica truncada nos 25.000 eventos mais recentes. Aplique
-          filtros de data para inspecionar períodos completos.
+          Limitado aos 25.000 eventos mais recentes. Filtre por data.
         </p>
       )}
 
@@ -98,7 +80,7 @@ export function HistoryOverviewSection({
             {overview.totalToolInvocations}
           </strong>
           <span className="tree-file-meta tabular">
-            {overview.totalToolFailures} falha(s) de ferramenta
+            {overview.totalToolFailures} falhas
           </span>
         </div>
         <div className="history-kpi-cell">
@@ -106,18 +88,25 @@ export function HistoryOverviewSection({
           <strong className="history-kpi-value tabular">
             {overview.totalAgentFailures} / {overview.totalDiagnostics}
           </strong>
-          <span className="tree-file-meta">
-            falhas de agente · diagnósticos
-          </span>
+          <span className="tree-file-meta">falhas · alertas</span>
         </div>
       </section>
+
+      <p className="history-insight-text tabular">
+        {overview.totalSessionsInProject} no projeto
+        {overview.terminalFailureRate !== null
+          ? ` · falha ${formatPercent(overview.terminalFailureRate)}`
+          : ''}
+        {overview.observedLateSessions > 0
+          ? ` · ${overview.observedLateSessions} tardia(s)`
+          : ''}
+        {' · sem coleta de tokens/custo'}
+      </p>
 
       <section className="history-card">
         <h3 className="panel-heading">Ferramentas</h3>
         {overview.tools.length === 0 ? (
-          <p className="diagnostics-message">
-            Nenhuma invocação de ferramenta registrada no recorte.
-          </p>
+          <p className="diagnostics-message">Sem invocações no período.</p>
         ) : (
           <section
             className="history-table-wrap"
@@ -132,7 +121,7 @@ export function HistoryOverviewSection({
               <thead>
                 <tr>
                   <th scope="col">Ferramenta</th>
-                  <th scope="col">Volume (sucesso / falha)</th>
+                  <th scope="col">Sucesso / falha</th>
                   <th scope="col" className="num">
                     Total
                   </th>
@@ -206,9 +195,8 @@ export function HistoryOverviewSection({
         {confirmDeleteId && (
           <div className="memory-confirm-bar" role="alert">
             <span>
-              Excluir permanentemente a sessão{' '}
-              <code className="tabular">{confirmDeleteId}</code> e os eventos
-              associados? Esta ação não pode ser desfeita.
+              Excluir sessão <code className="tabular">{confirmDeleteId}</code>{' '}
+              e seus eventos?
             </span>
             <div className="memory-confirm-actions">
               <button
@@ -234,9 +222,7 @@ export function HistoryOverviewSection({
         )}
 
         {overview.sessions.length === 0 ? (
-          <p className="diagnostics-message">
-            Nenhuma sessão encontrada para os filtros selecionados.
-          </p>
+          <p className="diagnostics-message">Nenhuma sessão encontrada.</p>
         ) : (
           <section
             className="history-table-wrap"
@@ -364,7 +350,10 @@ export function HistoryOverviewSection({
           </h3>
           <ul className="events-list">
             {overview.failures.map((f) => (
-              <li key={f.eventId} className="event-row">
+              <li
+                key={f.eventId}
+                className="event-row event-row--history-failure"
+              >
                 <span className="event-time tabular">
                   {formatShortIso(f.occurredAt)}
                 </span>

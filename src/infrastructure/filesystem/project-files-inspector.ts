@@ -361,7 +361,7 @@ export function inspectProjectFileDiff(
     return unavailableDiff(
       relPosix,
       'NOT_GIT_REPOSITORY',
-      'Diff indisponível: o projeto não possui repositório Git para fornecer versão anterior confiável.',
+      'Repositório Git não detectado.',
     );
   }
 
@@ -372,7 +372,7 @@ export function inspectProjectFileDiff(
     return unavailableDiff(
       relPosix,
       'NOT_GIT_REPOSITORY',
-      'Diff indisponível: não foi possível resolver a raiz do Git.',
+      'Raiz do Git indisponível.',
     );
   }
 
@@ -381,7 +381,7 @@ export function inspectProjectFileDiff(
     return unavailableDiff(
       relPosix,
       'INVALID_PATH',
-      'Diff indisponível: diretório do projeto fora do repositório Git.',
+      'Diretório fora do repositório Git.',
     );
   }
 
@@ -405,7 +405,7 @@ export function inspectProjectFileDiff(
     return unavailableDiff(
       relPosix,
       'NO_PREVIOUS_VERSION',
-      'Diff indisponível: arquivo não possui versão anterior registrada no HEAD.',
+      'Sem versão anterior no HEAD.',
     );
   }
 
@@ -418,7 +418,7 @@ export function inspectProjectFileDiff(
     return unavailableDiff(
       relPosix,
       'NO_PREVIOUS_VERSION',
-      'Diff indisponível: arquivo não possui versão anterior registrada no HEAD.',
+      'Sem versão anterior no HEAD.',
     );
   }
 
@@ -430,7 +430,7 @@ export function inspectProjectFileDiff(
       reason: 'FILE_TOO_LARGE',
       maxBytes,
       actualBytes: Math.max(headSize, diskSize),
-      message: `Diff indisponível: arquivo excede o limite de ${Math.round(maxBytes / 1024)} KB para inspeção segura.`,
+      message: `Limite de ${Math.round(maxBytes / 1024)} KB excedido.`,
       addedLines: 0,
       removedLines: 0,
       hunks: [],
@@ -446,7 +446,7 @@ export function inspectProjectFileDiff(
     return unavailableDiff(
       relPosix,
       'NO_PREVIOUS_VERSION',
-      'Diff indisponível: falha ao ler a versão base no HEAD.',
+      'Falha ao ler versão no HEAD.',
     );
   }
 
@@ -455,7 +455,7 @@ export function inspectProjectFileDiff(
       relativePath: relPosix,
       status: 'binary',
       reason: 'BINARY_FILE',
-      message: 'Diff textual indisponível: arquivo binário detectado.',
+      message: 'Arquivo binário.',
       addedLines: 0,
       removedLines: 0,
       hunks: [],
@@ -470,8 +470,7 @@ export function inspectProjectFileDiff(
         relativePath: relPosix,
         status: 'too-large',
         reason: 'DIFF_TOO_COMPLEX',
-        message:
-          'Diff indisponível: volume de linhas alteradas excede o limite seguro de visualização.',
+        message: 'Muitas linhas alteradas para visualização.',
         addedLines: 0,
         removedLines: 0,
         hunks: [],
@@ -507,7 +506,7 @@ export function inspectProjectFileDiff(
       reason: 'FILE_TOO_LARGE',
       maxBytes,
       actualBytes: diskBuffer.length,
-      message: `Diff indisponível: arquivo excede o limite de ${Math.round(maxBytes / 1024)} KB para inspeção segura.`,
+      message: `Limite de ${Math.round(maxBytes / 1024)} KB excedido.`,
       addedLines: 0,
       removedLines: 0,
       hunks: [],
@@ -519,7 +518,7 @@ export function inspectProjectFileDiff(
       relativePath: relPosix,
       status: 'binary',
       reason: 'BINARY_FILE',
-      message: 'Diff textual indisponível: arquivo binário detectado.',
+      message: 'Arquivo binário.',
       addedLines: 0,
       removedLines: 0,
       hunks: [],
@@ -533,7 +532,7 @@ export function inspectProjectFileDiff(
       status: 'unchanged',
       baseLabel: 'HEAD',
       targetLabel: 'Working Tree',
-      message: 'Sem diferenças pendentes em relação ao HEAD atual.',
+      message: 'Sem alterações.',
       addedLines: 0,
       removedLines: 0,
       hunks: [],
@@ -544,8 +543,7 @@ export function inspectProjectFileDiff(
       relativePath: relPosix,
       status: 'too-large',
       reason: 'DIFF_TOO_COMPLEX',
-      message:
-        'Diff indisponível: volume de linhas alteradas excede o limite seguro de visualização.',
+      message: 'Muitas linhas alteradas para visualização.',
       addedLines: 0,
       removedLines: 0,
       hunks: [],

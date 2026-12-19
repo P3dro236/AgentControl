@@ -421,10 +421,10 @@ export function analyzeMemoryConsistency(
       reference: slot.relativePath,
       message:
         slot.status === 'missing'
-          ? 'Arquivo mínimo obrigatório ainda não foi criado.'
+          ? 'Arquivo obrigatório não criado.'
           : slot.status === 'too_large'
-            ? 'Arquivo mínimo obrigatório excede o limite máximo de 512 KB.'
-            : 'Arquivo mínimo obrigatório existe, mas está vazio.',
+            ? 'Arquivo obrigatório excede o limite máximo de 512 KB.'
+            : 'Arquivo obrigatório vazio.',
     });
   }
 
@@ -483,7 +483,7 @@ export function analyzeMemoryConsistency(
               severity: 'warning',
               documentPath: doc.relativePath,
               reference: rawTarget,
-              message: `Link relativo aponta para caminho inexistente no projeto: ${projRel}.`,
+              message: `Caminho ausente no projeto: ${projRel}.`,
             });
           }
         }
@@ -493,7 +493,7 @@ export function analyzeMemoryConsistency(
           severity: 'warning',
           documentPath: doc.relativePath,
           reference: rawTarget,
-          message: `Link relativo aponta para caminho inexistente na memória: ${resolved}.`,
+          message: `Caminho ausente na memória: ${resolved}.`,
         });
       }
     }
@@ -523,7 +523,7 @@ export function analyzeMemoryConsistency(
               severity: 'warning',
               documentPath: doc.relativePath,
               reference: token,
-              message: `Caminho citado na memória não existe no projeto: ${normalized}.`,
+              message: `Caminho ausente no projeto: ${normalized}.`,
             });
           }
         }
@@ -544,7 +544,7 @@ export function analyzeMemoryConsistency(
               severity: 'warning',
               documentPath: doc.relativePath,
               reference: token,
-              message: `Dependência "${pkgName}" citada com versão não está listada em package.json.`,
+              message: `"${pkgName}" ausente em package.json.`,
             });
           } else {
             const declaredMajor = extractDeclaredMajor(declaredRange);
@@ -554,7 +554,7 @@ export function analyzeMemoryConsistency(
                 severity: 'warning',
                 documentPath: doc.relativePath,
                 reference: token,
-                message: `Versão citada (${token}) diverge da versão major em package.json (${declaredRange}).`,
+                message: `Versão (${token}) diverge de package.json (${declaredRange}).`,
               });
             }
           }
@@ -572,7 +572,7 @@ export function analyzeMemoryConsistency(
             severity: 'warning',
             documentPath: doc.relativePath,
             reference: `npm run ${scriptName}`,
-            message: `Comando "npm run ${scriptName}" citado não existe nos scripts de package.json.`,
+            message: `Script "npm run ${scriptName}" ausente em package.json.`,
           });
         }
       }
@@ -591,7 +591,7 @@ export function analyzeMemoryConsistency(
           severity: 'warning',
           documentPath: doc.relativePath,
           message:
-            'CURRENT_STATE.md afirma que não há código-fonte, mas foram encontrados arquivos em src/.',
+            'CURRENT_STATE.md indica ausência de código, mas há arquivos em src/.',
         });
       }
     }

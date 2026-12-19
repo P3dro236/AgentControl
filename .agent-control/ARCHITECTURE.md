@@ -35,7 +35,7 @@ docs/
 | Runtime desktop multiplataforma | **Confirmada** | Electron `^45` + `electron-vite` `^6` (Vite `^8`), IPC tipado via `contextBridge` ([ADR-0004](../docs/decisoes/ADR-0004-runtime-desktop-e-ipc.md)) |
 | Bundler, linter, formatador e test runner | **Confirmada** | Vite / `electron-vite`, Biome `^2.6`, Vitest `^5.1` + Testing Library |
 | Banco local (eventos e índices) | **Confirmada** | SQLite nativo via `node:sqlite` (`DatabaseSync`, `WAL`, migrações SHA-256 — [ADR-0005](../docs/decisoes/ADR-0005-persistencia-sqlite-local.md)) |
-| Biblioteca de grafo e layouts | **Confirmada** | Canvas SVG + React sem dependências externas + 3 layouts determinísticos (`hierarchy`, `swimlanes`, `radial` — [ADR-0007](../docs/decisoes/ADR-0007-motor-de-grafo-e-layouts.md)) |
+| Biblioteca de grafo e layouts | **Confirmada** | Canvas SVG + React sem dependências externas + 2 layouts determinísticos (`hierarchy`, `radial` — [ADR-0007](../docs/decisoes/ADR-0007-motor-de-grafo-e-layouts.md)) |
 
 ## Módulos Previstos e Responsabilidades
 

@@ -297,6 +297,11 @@ export function AntigravityPanel({
   )?.label;
   const showCapabilities = mode !== 'settings';
   const showProfileConfig = mode !== 'status';
+  const availableCapabilitiesCount = status
+    ? CAPABILITY_LABELS.filter(
+        ({ key }) => status.detection.capabilities[key] === 'available',
+      ).length
+    : 0;
   const headingId = `antigravity-integration-heading-${mode}`;
 
   return (
@@ -322,7 +327,7 @@ export function AntigravityPanel({
 
       {loading && (
         <p className="diagnostics-message" role="status">
-          Verificando instalação do Antigravity…
+          Verificando…
         </p>
       )}
 
@@ -331,33 +336,39 @@ export function AntigravityPanel({
           <p className="integration-detection">
             {status.detection.detected
               ? `Instalação local detectada (${status.detection.detectedPaths.length} ${status.detection.detectedPaths.length === 1 ? 'diretório' : 'diretórios'}).`
-              : 'Antigravity não detectado nos diretórios padrão. Ainda é possível configurar os hooks do projeto.'}
+              : 'Antigravity não detectado. Hooks locais disponíveis.'}
           </p>
 
           {showCapabilities && (
-            <ul
-              className="capabilities-list"
-              aria-label="Capacidades declaradas"
-            >
-              {CAPABILITY_LABELS.map(({ key, label }) => {
-                const available =
-                  status.detection.capabilities[key] === 'available';
-                return (
-                  <li key={key} className="capability-item">
-                    <span>{label}</span>
-                    <span
-                      className={
-                        available
-                          ? 'capability-state capability-state--ok tabular'
-                          : 'capability-state tabular'
-                      }
-                    >
-                      {available ? 'disponível' : 'indisponível'}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
+            <details className="preview-details">
+              <summary className="tabular">
+                Capacidades ({availableCapabilitiesCount}/
+                {CAPABILITY_LABELS.length})
+              </summary>
+              <ul
+                className="capabilities-list"
+                aria-label="Capacidades declaradas"
+              >
+                {CAPABILITY_LABELS.map(({ key, label }) => {
+                  const available =
+                    status.detection.capabilities[key] === 'available';
+                  return (
+                    <li key={key} className="capability-item">
+                      <span>{label}</span>
+                      <span
+                        className={
+                          available
+                            ? 'capability-state capability-state--ok tabular'
+                            : 'capability-state tabular'
+                        }
+                      >
+                        {available ? 'ok' : '—'}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </details>
           )}
 
           {showProfileConfig && (
@@ -415,7 +426,7 @@ export function AntigravityPanel({
                     }}
                   />
                   <span>
-                    Incluir regra opcional de observabilidade (
+                    Incluir regra opcional (
                     <code className="tabular">
                       .agents/rules/agent-control-observability.md
                     </code>
@@ -469,7 +480,7 @@ export function AntigravityPanel({
                 <>
                   <button
                     type="button"
-                    className="rail-action-btn integration-btn-primary"
+                    className="rail-action-btn rail-action-btn--primary"
                     disabled={busy}
                     onClick={() => void handleUninstall()}
                   >
@@ -502,7 +513,7 @@ export function AntigravityPanel({
               aria-label="Pré-visualização de alterações"
             >
               <h3 className="panel-heading">
-                Arquivos que serão modificados ({preview.files.length})
+                Arquivos alterados ({preview.files.length})
               </h3>
               <ul className="preview-files">
                 {preview.files.map((file) => (
@@ -539,9 +550,7 @@ export function AntigravityPanel({
 
               <div className="preview-prompt">
                 <div className="preview-file-head">
-                  <span className="panel-heading">
-                    Prompt estruturado de referência
-                  </span>
+                  <span className="panel-heading">Prompt de referência</span>
                   <button
                     type="button"
                     className="rail-action-btn"

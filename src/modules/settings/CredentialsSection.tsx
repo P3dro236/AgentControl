@@ -138,8 +138,7 @@ export function CredentialsSection({
         )}
       </div>
       <p className="drawer-item-detail">
-        Segredos são criptografados pelo sistema operacional; preferências
-        guardam apenas referências e os valores nunca retornam à interface.
+        Criptografadas pelo sistema operacional (somente gravação).
       </p>
 
       {status && !status.available && status.reason && (

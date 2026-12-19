@@ -462,13 +462,13 @@ describe('IPC handlers (seguranca e validacao)', () => {
 
     expect(
       byChannel.get(IPC_CHANNELS.PREFERENCES_SET_GRAPH_LAYOUT)?.(frame, {
-        layout: 'swimlanes',
+        layout: 'radial',
       }),
-    ).toMatchObject({ ok: true, data: { layout: 'swimlanes' } });
+    ).toMatchObject({ ok: true, data: { layout: 'radial' } });
 
     expect(
       byChannel.get(IPC_CHANNELS.PREFERENCES_GET_GRAPH_LAYOUT)?.(frame),
-    ).toMatchObject({ ok: true, data: { layout: 'swimlanes' } });
+    ).toMatchObject({ ok: true, data: { layout: 'radial' } });
 
     expect(
       byChannel.get(IPC_CHANNELS.SESSIONS_GET_GRAPH)?.(frame, {

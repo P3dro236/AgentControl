@@ -16,7 +16,7 @@ Monitoramento como tela inicial; projetos como unidade central; alternância ent
 - Seleção de agente abre painel lateral com mensagens, ferramentas, arquivos e histórico.
 
 ## Configurabilidade
-Prototipar vários layouts com o mesmo modelo de dados. Usuário escolhe visualização nas configurações (persistida em `app_preferences`). Modos implementados na Fase 3 ([ADR-0007](../decisoes/ADR-0007-motor-de-grafo-e-layouts.md)): **Hierárquico** (delegação), **Raias Temporais** (ida e volta cronológica) e **Radial** (hub de ferramentas). Comparar legibilidade de delegação, ida/volta, associação de ferramentas, desempenho e inspeção.
+Prototipar vários layouts com o mesmo modelo de dados. Usuário escolhe visualização nas configurações (persistida em `app_preferences`). Modos implementados ([ADR-0007](../decisoes/ADR-0007-motor-de-grafo-e-layouts.md)): **Hierárquico** (delegação) e **Radial** (hub de ferramentas). Comparar legibilidade de delegação, ida/volta, associação de ferramentas, desempenho e inspeção.
 
 ## Estados
 - Ativo: canvas atualizado em tempo real.

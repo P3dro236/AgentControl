@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AiAssistedEditBar } from '../../shared/components/AiAssistedEditBar';
-import { BookOpenIcon, SparklesIcon } from '../../shared/components/Icons';
+import { SparklesIcon } from '../../shared/components/Icons';
 import type {
   ConsistencyCategory,
   ConsistencyReport,
@@ -29,9 +29,9 @@ const CATEGORY_LABELS: Readonly<Record<ConsistencyCategory, string>> = {
 };
 
 const SLOT_STATUS_LABELS = {
-  present: 'presente',
+  present: '',
   empty: 'vazio',
-  missing: 'ausente',
+  missing: '—',
   too_large: '>512 KB',
 } as const;
 
@@ -370,7 +370,7 @@ export function MemoryWorkspacePanel({
         return;
       }
       setStatus(res.data);
-      setFeedback('Estrutura de pastas criada (nenhum Markdown inventado).');
+      setFeedback('Pastas criadas.');
     } catch {
       if (
         contextVersionRef.current === version &&
@@ -701,11 +701,6 @@ export function MemoryWorkspacePanel({
     <div className="memory-workspace">
       <aside className="memory-sidebar" aria-label="Navegação da memória">
         <div className="files-block">
-          <div className="rail-section-header">
-            <BookOpenIcon size={14} />
-            <h2 className="panel-heading">Memória Operacional</h2>
-          </div>
-
           <fieldset className="memory-segmented" aria-label="Escopo da memória">
             <button
               type="button"
@@ -735,21 +730,18 @@ export function MemoryWorkspacePanel({
           </fieldset>
 
           {effectiveScope === 'project' && project && (
-            <label className="memory-location-label">
-              <span className="memory-field-caption">Localização</span>
-              <select
-                className="memory-location-select"
-                aria-label="Localização da memória do projeto"
-                value={project.memoryLocation}
-                disabled={busy}
-                onChange={(e) =>
-                  void handleChangeLocation(e.target.value as MemoryLocation)
-                }
-              >
-                <option value="project">No projeto (.agent-control/)</option>
-                <option value="central">Pasta central</option>
-              </select>
-            </label>
+            <select
+              className="memory-location-select"
+              aria-label="Localização da memória do projeto"
+              value={project.memoryLocation}
+              disabled={busy}
+              onChange={(e) =>
+                void handleChangeLocation(e.target.value as MemoryLocation)
+              }
+            >
+              <option value="project">No projeto (.agent-control/)</option>
+              <option value="central">Pasta central</option>
+            </select>
           )}
 
           {status && (
@@ -855,7 +847,7 @@ export function MemoryWorkspacePanel({
           )}
           {status?.truncated && (
             <p className="memory-field-caption" role="status">
-              Listagem truncada (limite de arquivos ou profundidade atingido).
+              Listagem truncada.
             </p>
           )}
         </div>
@@ -863,7 +855,7 @@ export function MemoryWorkspacePanel({
         <div className="files-block files-block--tree">
           {effectiveScope === 'project' ? (
             <>
-              <h3 className="memory-group-title">Mínimos (7)</h3>
+              <h3 className="memory-group-title">Essenciais</h3>
               <ul className="tree-list">
                 {requiredSlots.map((slot) => (
                   <li key={slot.relativePath}>
@@ -883,17 +875,19 @@ export function MemoryWorkspacePanel({
                       <span className="tree-file-name tabular">
                         {slot.relativePath}
                       </span>
-                      <span
-                        className={`memory-slot-status memory-slot-status--${slot.status} tabular`}
-                      >
-                        {SLOT_STATUS_LABELS[slot.status]}
-                      </span>
+                      {slot.status !== 'present' && (
+                        <span
+                          className={`memory-slot-status memory-slot-status--${slot.status} tabular`}
+                        >
+                          {SLOT_STATUS_LABELS[slot.status]}
+                        </span>
+                      )}
                     </button>
                   </li>
                 ))}
               </ul>
 
-              <h3 className="memory-group-title">Complementares (4)</h3>
+              <h3 className="memory-group-title">Opcionais</h3>
               <ul className="tree-list">
                 {optionalSlots.map((slot) => (
                   <li key={slot.relativePath}>
@@ -913,11 +907,13 @@ export function MemoryWorkspacePanel({
                       <span className="tree-file-name tabular">
                         {slot.relativePath}
                       </span>
-                      <span
-                        className={`memory-slot-status memory-slot-status--${slot.status} tabular`}
-                      >
-                        {SLOT_STATUS_LABELS[slot.status]}
-                      </span>
+                      {slot.status !== 'present' && (
+                        <span
+                          className={`memory-slot-status memory-slot-status--${slot.status} tabular`}
+                        >
+                          {SLOT_STATUS_LABELS[slot.status]}
+                        </span>
+                      )}
                     </button>
                   </li>
                 ))}
@@ -925,7 +921,7 @@ export function MemoryWorkspacePanel({
             </>
           ) : (
             <>
-              <h3 className="memory-group-title">Recomendados (3)</h3>
+              <h3 className="memory-group-title">Recomendados</h3>
               <ul className="tree-list">
                 {recommendedSlots.map((slot) => (
                   <li key={slot.relativePath}>
@@ -945,11 +941,13 @@ export function MemoryWorkspacePanel({
                       <span className="tree-file-name tabular">
                         {slot.relativePath}
                       </span>
-                      <span
-                        className={`memory-slot-status memory-slot-status--${slot.status} tabular`}
-                      >
-                        {SLOT_STATUS_LABELS[slot.status]}
-                      </span>
+                      {slot.status !== 'present' && (
+                        <span
+                          className={`memory-slot-status memory-slot-status--${slot.status} tabular`}
+                        >
+                          {SLOT_STATUS_LABELS[slot.status]}
+                        </span>
+                      )}
                     </button>
                   </li>
                 ))}
@@ -960,7 +958,7 @@ export function MemoryWorkspacePanel({
           {customFiles.length > 0 && (
             <>
               <h3 className="memory-group-title">
-                Outros arquivos ({customFiles.length})
+                Outros ({customFiles.length})
               </h3>
               <ul className="tree-list">
                 {customFiles.map((file) => (
@@ -976,9 +974,6 @@ export function MemoryWorkspacePanel({
                     >
                       <span className="tree-file-name tabular">
                         {file.relativePath}
-                      </span>
-                      <span className="tree-file-meta tabular">
-                        {file.sizeBytes} B
                       </span>
                     </button>
                   </li>
@@ -1013,19 +1008,15 @@ export function MemoryWorkspacePanel({
             </div>
 
             <p className="diagnostics-message">
-              Cria apenas a estrutura de diretórios, sem gerar conteúdo
-              automático. Copie o prompt abaixo para seu agente, revise as
-              alterações e clique em <strong>Atualizar</strong>.
+              Crie as pastas e envie o prompt ao agente.
             </p>
 
-            <div className="diff-state-card">
-              <span className="diff-state-title">Diretório absoluto</span>
+            <div className="memory-progress-row">
               <code className="command-text tabular">
                 {status.memoryRootPath}
               </code>
-              <span className="memory-field-caption">
-                Estrutura de pastas:{' '}
-                {status.directoriesExist ? 'criada' : 'ainda não criada'}
+              <span className="module-badge tabular">
+                {status.directoriesExist ? 'Pastas criadas' : 'Pendente'}
               </span>
             </div>
 
@@ -1108,11 +1099,10 @@ export function MemoryWorkspacePanel({
                 {consistency.findings.length === 0 ? (
                   <div className="diff-state-card">
                     <span className="diff-state-title">
-                      Nenhuma divergência detectada
+                      Nenhuma divergência
                     </span>
                     <span className="memory-field-caption">
-                      Arquivos mínimos, caminhos, comandos `npm run` e versões
-                      citadas estão consistentes com o estado atual do projeto.
+                      Caminhos, comandos e versões consistentes.
                     </span>
                   </div>
                 ) : (
@@ -1189,8 +1179,7 @@ export function MemoryWorkspacePanel({
               </>
             ) : (
               <p className="diagnostics-message">
-                Execute Validar consistência para verificar referências e
-                comandos do projeto.
+                Valide para checar referências e comandos.
               </p>
             )}
           </section>
@@ -1202,23 +1191,6 @@ export function MemoryWorkspacePanel({
               tabs.find((t) => t.relativePath === activePath) ?? null;
             return (
               <>
-                {activeMemoryTab && (
-                  <div className="skills-action-strip">
-                    <span className="memory-field-caption tabular">
-                      Memória · {activeMemoryTab.relativePath}
-                    </span>
-                    <div className="memory-editor-actions">
-                      <button
-                        type="button"
-                        className="rail-action-btn"
-                        disabled={saving}
-                        onClick={() => setAiEditOpen((prev) => !prev)}
-                      >
-                        <SparklesIcon size={12} /> Editar com IA
-                      </button>
-                    </div>
-                  </div>
-                )}
                 {activeMemoryTab && aiEditOpen && (
                   <AiAssistedEditBar
                     key={`${contextKey}:${activeMemoryTab.relativePath}`}
@@ -1231,9 +1203,7 @@ export function MemoryWorkspacePanel({
                         activeMemoryTab.relativePath,
                         updated,
                       );
-                      setFeedback(
-                        'Alteração da IA aplicada ao editor (use Salvar para gravar ou Desfazer para reverter).',
-                      );
+                      setFeedback('Aplicado ao editor.');
                     }}
                     onClose={() => setAiEditOpen(false)}
                   />
@@ -1243,6 +1213,18 @@ export function MemoryWorkspacePanel({
                   activePath={activePath}
                   saving={saving}
                   feedback={feedback}
+                  extraActions={
+                    activeMemoryTab ? (
+                      <button
+                        type="button"
+                        className="rail-action-btn"
+                        disabled={saving}
+                        onClick={() => setAiEditOpen((prev) => !prev)}
+                      >
+                        <SparklesIcon size={12} /> Editar com IA
+                      </button>
+                    ) : undefined
+                  }
                   onSelectTab={(path) => {
                     setActivePath(path);
                     setAiEditOpen(false);

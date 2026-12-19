@@ -1,7 +1,6 @@
 import { GRAPH_LAYOUT_SPECS } from '../../core/domain/session-graph';
 import {
   FitViewIcon,
-  GitBranchIcon,
   GridSnapIcon,
   ResetLayoutIcon,
 } from '../../shared/components/Icons';
@@ -22,18 +21,17 @@ const CONNECTOR_MODE_SPECS: readonly ConnectorModeSpec[] = [
   {
     id: 'clean',
     label: 'Limpo',
-    title:
-      'Mostra fluxos principais limpos e revela rótulos ao passar o mouse ou selecionar',
+    title: 'Revela rótulos ao focar ou selecionar',
   },
   {
     id: 'focus',
     label: 'Foco',
-    title: 'Exibe mensagens apenas do card em foco ou selecionado',
+    title: 'Destaca apenas o card em foco',
   },
   {
     id: 'all',
     label: 'Todos',
-    title: 'Exibe todos os conectores e rótulos simultaneamente',
+    title: 'Exibe todos os rótulos',
   },
 ] as const;
 
@@ -94,8 +92,7 @@ export function GraphToolbar({
   return (
     <div className="graph-toolbar">
       <div className="graph-toolbar-left">
-        <GitBranchIcon size={14} />
-        {graph?.session ? (
+        {graph?.session && (
           <>
             <span className="graph-session-name">
               {graph.session.title ?? graph.session.id}
@@ -124,10 +121,6 @@ export function GraphToolbar({
               </button>
             )}
           </>
-        ) : (
-          <span className="graph-session-name graph-session-name--muted">
-            Canvas de monitoramento
-          </span>
         )}
       </div>
 
@@ -183,22 +176,20 @@ export function GraphToolbar({
             }
             aria-pressed={snapEnabled}
             aria-label="Alinhar cards à grade"
-            title="Alinha automaticamente os cards à grade de 16px (segure Alt para mover livremente)"
+            title="Grade 24px (Shift trava eixo · Alt livre)"
             onClick={onToggleSnap}
           >
-            <GridSnapIcon size={12} />
-            <span>Grade</span>
+            <GridSnapIcon size={13} />
           </button>
           <button
             type="button"
             className="rail-action-btn graph-tool-btn graph-fit-btn"
             aria-label="Reorganizar cards"
-            title="Restaura as posições automáticas sem sobreposição"
+            title="Reorganizar posições"
             onClick={onResetLayout}
             disabled={!hasCustomPositions}
           >
-            <ResetLayoutIcon size={12} />
-            <span>Reorganizar</span>
+            <ResetLayoutIcon size={13} />
           </button>
         </div>
 
@@ -231,11 +222,11 @@ export function GraphToolbar({
             type="button"
             className="rail-action-btn graph-tool-btn graph-fit-btn"
             aria-label="Ajustar grafo à tela"
+            title="Ajustar à tela (0)"
             onClick={onFitToView}
             disabled={!canFit}
           >
             <FitViewIcon size={13} />
-            <span>Ajustar</span>
           </button>
         </div>
 

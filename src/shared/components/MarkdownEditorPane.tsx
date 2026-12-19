@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import {
   replaceMarkdownBlockText,
   toggleMarkdownTaskAtLine,
@@ -26,6 +26,9 @@ interface MarkdownEditorPaneProps {
   readonly feedback: string | null;
   readonly emptyMessage?: string;
   readonly editorAriaLabel?: string;
+  readonly showPathInToolbar?: boolean;
+  readonly extraActions?: ReactNode;
+  readonly extraBanner?: ReactNode;
   readonly onSelectTab: (relativePath: string) => void;
   readonly onCloseTab: (relativePath: string) => void;
   readonly onChangeContent: (relativePath: string, nextContent: string) => void;
@@ -55,8 +58,11 @@ export function MarkdownEditorPane({
   activePath,
   saving,
   feedback,
-  emptyMessage = 'Selecione um arquivo na barra lateral para editar.',
+  emptyMessage = 'Selecione um arquivo.',
   editorAriaLabel = 'Editor de memória Markdown',
+  showPathInToolbar = true,
+  extraActions,
+  extraBanner,
   onSelectTab,
   onCloseTab,
   onChangeContent,
@@ -225,8 +231,8 @@ export function MarkdownEditorPane({
       {confirmClosePath && (
         <div className="memory-confirm-bar" role="alert">
           <span>
-            Descartar alterações não salvas em{' '}
-            <code className="tabular">{confirmClosePath}</code>?
+            Descartar alterações em{' '}
+            <code className="tabular">{getTabLabel(confirmClosePath)}</code>?
           </span>
           <div className="memory-confirm-actions">
             <button
@@ -253,18 +259,17 @@ export function MarkdownEditorPane({
 
       <div className="memory-editor-toolbar">
         <div className="memory-editor-meta">
-          <span
-            className="memory-editor-path tabular"
-            title={activeTab.absolutePath}
-          >
-            {activeTab.relativePath}
-          </span>
+          {showPathInToolbar && activeTab.relativePath.includes('/') && (
+            <span
+              className="memory-editor-path tabular"
+              title={activeTab.absolutePath}
+            >
+              {activeTab.relativePath}
+            </span>
+          )}
           <span className="module-badge tabular">
             {activeTab.mode === 'visual' ? 'Visual' : 'Raw'}
           </span>
-          {isDirty && (
-            <span className="memory-dirty-label tabular">Modificado</span>
-          )}
           <span
             className={feedback ? 'memory-feedback' : 'memory-feedback sr-only'}
             role="status"
@@ -274,6 +279,7 @@ export function MarkdownEditorPane({
         </div>
 
         <div className="memory-editor-actions">
+          {extraActions}
           <button
             type="button"
             className="rail-action-btn"
@@ -350,6 +356,8 @@ export function MarkdownEditorPane({
           </div>
         </div>
       </div>
+
+      {extraBanner}
 
       <div className="memory-editor-body">
         {activeTab.mode === 'raw' ? (

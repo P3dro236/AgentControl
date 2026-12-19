@@ -1199,9 +1199,9 @@ describe('App shell da Fase 1', () => {
     expect(screen.getByText('Code Reviewer')).toBeTruthy();
     expect(screen.getByText('run_command')).toBeTruthy();
 
-    // Alterna layout para Raias na barra e verifica persistencia IPC.
-    fireEvent.click(screen.getByRole('button', { name: 'Raias' }));
-    expect(setLayoutMock).toHaveBeenCalledWith({ layout: 'swimlanes' });
+    // Alterna layout para Radial na barra e verifica persistencia IPC.
+    fireEvent.click(screen.getByRole('button', { name: 'Radial' }));
+    expect(setLayoutMock).toHaveBeenCalledWith({ layout: 'radial' });
 
     // Abre inspetor lateral ao clicar no agente principal.
     fireEvent.click(
@@ -2936,5 +2936,238 @@ describe('App shell da Fase 1', () => {
         'Selecione ou registre um projeto na barra lateral para configurar o perfil de detalhamento do Antigravity.',
       ),
     ).toBeTruthy();
+  });
+
+  it('rola apenas .options-content sem scrollIntoView (sem area preta) e acompanha scroll nas categorias', async () => {
+    setBridge(createBridge());
+    render(<App />);
+    await screen.findByText('node:sqlite (WAL)');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Opções' }));
+    const optionsView = document.getElementById('workspace-options-view');
+    const content = optionsView?.querySelector(
+      '.options-content',
+    ) as HTMLElement | null;
+    const captureSection = document.getElementById('options-section-capture');
+    const aiSection = document.getElementById('options-section-ai');
+    const diagSection = document.getElementById('options-section-diagnostics');
+    if (!content || !captureSection || !aiSection || !diagSection) {
+      throw new Error('Estrutura de Opções incompleta');
+    }
+
+    const scrollToSpy = vi.fn();
+    Object.defineProperty(content, 'scrollTo', {
+      configurable: true,
+      value: scrollToSpy,
+    });
+    Object.defineProperty(content, 'scrollHeight', {
+      configurable: true,
+      value: 1400,
+    });
+    Object.defineProperty(content, 'clientHeight', {
+      configurable: true,
+      value: 500,
+    });
+    Object.defineProperty(content, 'scrollTop', {
+      configurable: true,
+      writable: true,
+      value: 0,
+    });
+    Object.defineProperty(content, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => ({
+        top: 100,
+        left: 0,
+        right: 800,
+        bottom: 600,
+        width: 800,
+        height: 500,
+        x: 0,
+        y: 100,
+        toJSON: () => ({}),
+      }),
+    });
+
+    const sectionScrollIntoViewSpy = vi.fn();
+    const sectionTops: Record<string, number> = {
+      'options-section-capture': 100,
+      'options-section-general': 400,
+      'options-section-ai': 700,
+      'options-section-credentials': 1020,
+      'options-section-diagnostics': 1350,
+    };
+    for (const [id, baseTop] of Object.entries(sectionTops)) {
+      const el = document.getElementById(id);
+      if (!el) {
+        throw new Error(`Secao ausente: ${id}`);
+      }
+      el.scrollIntoView = sectionScrollIntoViewSpy;
+      Object.defineProperty(el, 'getBoundingClientRect', {
+        configurable: true,
+        value: () => ({
+          top: baseTop - content.scrollTop,
+          left: 0,
+          right: 800,
+          bottom: baseTop + 260 - content.scrollTop,
+          width: 800,
+          height: 260,
+          x: 0,
+          y: baseTop - content.scrollTop,
+          toJSON: () => ({}),
+        }),
+      });
+    }
+
+    const aiNavBtn = screen.getByRole('button', { name: 'Provedor de IA' });
+    const diagNavBtn = screen.getByRole('button', {
+      name: 'Diagnósticos e Atalhos',
+    });
+
+    // 1. Clicar em categoria usa container.scrollTo (sem scrollIntoView em ancestrais).
+    fireEvent.click(aiNavBtn);
+    expect(sectionScrollIntoViewSpy).not.toHaveBeenCalled();
+    expect(scrollToSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ top: 584 }),
+    );
+    expect(aiNavBtn.getAttribute('aria-current')).toBe('true');
+
+    // 2. Clicar na ultima categoria faz clamp em maxScrollTop = 900 (nunca expoe area preta abaixo).
+    fireEvent.click(diagNavBtn);
+    expect(sectionScrollIntoViewSpy).not.toHaveBeenCalled();
+    expect(scrollToSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({ top: 900 }),
+    );
+
+    // 3. Scroll manual ate o fim atualiza categoria ativa para Diagnosticos e Atalhos.
+    vi.useFakeTimers();
+    try {
+      vi.advanceTimersByTime(500);
+      content.scrollTop = 900;
+      fireEvent.scroll(content);
+      expect(diagNavBtn.getAttribute('aria-current')).toBe('true');
+
+      // 4. Scroll manual de volta ao topo volta para Captura e Detalhamento.
+      content.scrollTop = 0;
+      fireEvent.scroll(content);
+      expect(
+        screen
+          .getByRole('button', { name: 'Captura e Detalhamento' })
+          .getAttribute('aria-current'),
+      ).toBe('true');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('normaliza escala CSS scale(0.08) e aguarda expansao de <details> ao abrir direto em Diagnosticos', async () => {
+    setBridge(createBridge());
+
+    render(<App />);
+    await screen.findByText('node:sqlite (WAL)');
+
+    const content = document.querySelector<HTMLElement>('.options-content');
+    const diagnosticsDetails = document.querySelector<HTMLDetailsElement>(
+      '.drawer-diagnostics',
+    );
+    if (!content || !diagnosticsDetails) {
+      throw new Error('Estrutura de Opções/Diagnósticos ausente.');
+    }
+
+    const scrollToSpy = vi.fn();
+    Object.defineProperty(content, 'scrollTo', {
+      configurable: true,
+      value: scrollToSpy,
+    });
+    Object.defineProperty(content, 'clientHeight', {
+      configurable: true,
+      value: 500,
+    });
+    Object.defineProperty(content, 'scrollHeight', {
+      configurable: true,
+      get: () => (diagnosticsDetails.open ? 1520 : 1200),
+    });
+    Object.defineProperty(content, 'scrollTop', {
+      configurable: true,
+      writable: true,
+      value: 0,
+    });
+
+    const scale = 0.08;
+    const containerBaseTop = 100;
+    Object.defineProperty(content, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => ({
+        top: containerBaseTop,
+        left: 0,
+        right: 800 * scale,
+        bottom: containerBaseTop + 500 * scale,
+        width: 800 * scale,
+        height: 500 * scale,
+        x: 0,
+        y: containerBaseTop,
+        toJSON: () => ({}),
+      }),
+    });
+
+    const sectionScrollIntoViewSpy = vi.fn();
+    const sectionOffsets: Record<string, number> = {
+      'options-section-capture': 0,
+      'options-section-general': 280,
+      'options-section-ai': 580,
+      'options-section-credentials': 880,
+      'options-section-diagnostics': 1180,
+    };
+    for (const [id, offset] of Object.entries(sectionOffsets)) {
+      const el = document.getElementById(id);
+      if (!el) {
+        throw new Error(`Secao ausente: ${id}`);
+      }
+      el.scrollIntoView = sectionScrollIntoViewSpy;
+      Object.defineProperty(el, 'getBoundingClientRect', {
+        configurable: true,
+        value: () => ({
+          top: containerBaseTop + (offset - content.scrollTop) * scale,
+          left: 0,
+          right: 800 * scale,
+          bottom: containerBaseTop + (offset + 260 - content.scrollTop) * scale,
+          width: 800 * scale,
+          height: 260 * scale,
+          x: 0,
+          y: containerBaseTop + (offset - content.scrollTop) * scale,
+          toJSON: () => ({}),
+        }),
+      });
+    }
+
+    const rafCallbacks: FrameRequestCallback[] = [];
+    const origRaf = globalThis.requestAnimationFrame;
+    const origCancelRaf = globalThis.cancelAnimationFrame;
+    globalThis.requestAnimationFrame = (cb) => {
+      rafCallbacks.push(cb);
+      return rafCallbacks.length;
+    };
+    globalThis.cancelAnimationFrame = vi.fn();
+
+    try {
+      const diagTrigger = screen.getByRole('button', { name: 'Diagnósticos' });
+      fireEvent.click(diagTrigger);
+
+      // No frame 0, o <details> ainda pode nao estar expandido; após rAF e commit React:
+      expect(diagnosticsDetails.open).toBe(true);
+      await act(async () => {
+        const pending = rafCallbacks.splice(0, rafCallbacks.length);
+        for (const cb of pending) {
+          cb(performance.now());
+        }
+      });
+
+      expect(sectionScrollIntoViewSpy).not.toHaveBeenCalled();
+      expect(scrollToSpy).toHaveBeenLastCalledWith(
+        expect.objectContaining({ top: 1020 }),
+      );
+    } finally {
+      globalThis.requestAnimationFrame = origRaf;
+      globalThis.cancelAnimationFrame = origCancelRaf;
+    }
   });
 });

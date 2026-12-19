@@ -14,16 +14,6 @@ interface ProjectFilesPanelProps {
   readonly initialSelectedPath?: string | null;
 }
 
-function formatBytes(bytes: number | undefined): string {
-  if (bytes === undefined) {
-    return '';
-  }
-  if (bytes < 1024) {
-    return `${bytes} B`;
-  }
-  return `${Math.round((bytes / 1024) * 10) / 10} KB`;
-}
-
 function changeIndicator(change: GraphFileChangeItem['change']): {
   readonly code: string;
   readonly label: string;
@@ -99,17 +89,16 @@ function TreeNode({
         onClick={() => onSelectFile(entry.relativePath)}
       >
         <span className="tree-file-name tabular">{entry.name}</span>
-        <span className="tree-file-meta tabular">
-          {indicator && (
+        {indicator && (
+          <span className="tree-file-meta tabular">
             <span
               className={`tree-change-badge tree-change-badge--${indicator.tone}`}
               title={indicator.label}
             >
               {indicator.code}
             </span>
-          )}
-          {formatBytes(entry.sizeBytes)}
-        </span>
+          </span>
+        )}
       </button>
     </li>
   );
@@ -261,9 +250,7 @@ export function ProjectFilesPanel({
       <div className="files-sidebar">
         <div className="files-block">
           <div className="diagnostics-header">
-            <h2 className="panel-heading">
-              Alterações registradas ({fileChanges.length})
-            </h2>
+            <h2 className="panel-heading">Alterações ({fileChanges.length})</h2>
             <button
               type="button"
               className="rail-action-btn"
@@ -274,7 +261,7 @@ export function ProjectFilesPanel({
           </div>
 
           {fileChanges.length === 0 ? (
-            <p className="diagnostics-message">Nenhuma alteração registrada.</p>
+            <p className="diagnostics-message">Sem alterações.</p>
           ) : (
             <ul className="inspector-list files-changes-list">
               {fileChanges.map((item) => {
@@ -301,7 +288,7 @@ export function ProjectFilesPanel({
                           className={`tree-change-badge tree-change-badge--${indicator.tone} tabular`}
                           title={indicator.label}
                         >
-                          {indicator.code} · {indicator.label}
+                          {indicator.code}
                         </span>
                         <span
                           className={
@@ -328,12 +315,11 @@ export function ProjectFilesPanel({
 
         <div className="files-block files-block--tree">
           <h2 className="panel-heading">
-            Árvore do projeto
-            {tree ? ` (${tree.totalFiles} arquivos)` : ''}
+            Arquivos{tree ? ` (${tree.totalFiles})` : ''}
           </h2>
           {treeLoading && (
             <p className="diagnostics-message" role="status">
-              Carregando árvore…
+              Carregando…
             </p>
           )}
           {treeError && (
@@ -346,7 +332,7 @@ export function ProjectFilesPanel({
           )}
           {tree?.truncated && (
             <p className="diagnostics-message" role="note">
-              Árvore truncada no limite de 1.500 entradas / profundidade 6.
+              Limite de 1.500 itens.
             </p>
           )}
           {tree && (
@@ -366,26 +352,20 @@ export function ProjectFilesPanel({
       </div>
 
       <div className="diff-pane">
-        <div className="diff-header">
-          <div className="rail-section-header diff-header-title">
-            <FileCodeIcon size={14} />
-            <h2
-              className={
-                selectedPath
-                  ? 'panel-heading diff-header-path'
-                  : 'panel-heading'
-              }
-            >
-              {selectedPath ? selectedPath : 'Visualizador de diff'}
-            </h2>
+        {selectedPath && (
+          <div className="diff-header">
+            <div className="rail-section-header diff-header-title">
+              <FileCodeIcon size={14} />
+              <h2 className="panel-heading diff-header-path">{selectedPath}</h2>
+            </div>
+            {diff && diff.status === 'available' && (
+              <span className="diff-stats tabular">
+                {diff.baseLabel} → {diff.targetLabel} · +{diff.addedLines} −
+                {diff.removedLines}
+              </span>
+            )}
           </div>
-          {diff && diff.status === 'available' && (
-            <span className="diff-stats tabular">
-              {diff.baseLabel} → {diff.targetLabel} · +{diff.addedLines} −
-              {diff.removedLines}
-            </span>
-          )}
-        </div>
+        )}
 
         {!selectedPath && (
           <p className="diagnostics-message">
@@ -419,7 +399,11 @@ export function ProjectFilesPanel({
                     ? 'Arquivo acima do limite'
                     : 'Diff indisponível'}
             </strong>
-            <p className="diagnostics-message">{diff.message}</p>
+            {diff.status !== 'unchanged' &&
+              diff.status !== 'binary' &&
+              diff.message && (
+                <p className="diagnostics-message">{diff.message}</p>
+              )}
           </div>
         )}
 
@@ -427,7 +411,7 @@ export function ProjectFilesPanel({
           <div className="diff-hunks">
             {diff.isDeleted && diff.hunks.length === 0 && (
               <p className="diagnostics-message">
-                Arquivo vazio rastreado no HEAD foi removido do disco.
+                Arquivo vazio removido do disco.
               </p>
             )}
             {diff.hunks.map((hunk) => (

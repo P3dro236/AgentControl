@@ -1080,28 +1080,26 @@ export function compareSessionExecutions(
     candBundle.summary.session.observedLate
   ) {
     caveats.push(
-      'Pelo menos uma das sessões foi observada tardiamente; a duração e as contagens iniciais podem estar parciais.',
+      'Sessão observada tardiamente: duração e contagens podem ser parciais.',
     );
   }
   if (
     baseBundle.summary.session.status === 'running' ||
     candBundle.summary.session.status === 'running'
   ) {
-    caveats.push(
-      'Uma das sessões ainda está em andamento; os deltas refletem o estado até o último evento persistido.',
-    );
+    caveats.push('Sessão em andamento: deltas parciais.');
   }
   if (
     baseBundle.summary.inferredEventCount > 0 ||
     candBundle.summary.inferredEventCount > 0
   ) {
     caveats.push(
-      `Há eventos inferidos (${baseBundle.summary.inferredEventCount} em A, ${candBundle.summary.inferredEventCount} em B).`,
+      `Eventos inferidos: ${baseBundle.summary.inferredEventCount} em A, ${candBundle.summary.inferredEventCount} em B.`,
     );
   }
   if (input.isTruncatedBase || input.isTruncatedCandidate) {
     caveats.push(
-      `Uma das sessões excedeu o limite de ${MAX_ANALYTICS_EVENTS.toLocaleString('pt-BR')} eventos na leitura analítica.`,
+      `Limite de ${MAX_ANALYTICS_EVENTS.toLocaleString('pt-BR')} eventos excedido.`,
     );
   }
 
@@ -1138,10 +1136,9 @@ export function compareSessionExecutions(
     recommendations.push({
       id: 'compare-tool-regression',
       priority: 'alta',
-      title: 'Regressão de falhas de ferramenta na sessão B',
-      evidence: `A sessão B teve ${formatSignedNumber(deltas.toolFailureDelta)} falha(s) de ferramenta em relação à sessão A: ${regressed}.`,
-      action:
-        'Inspecione os eventos tool.failed da sessão B e os arquivos tocados exclusivamente em B para identificar a causa da regressão.',
+      title: 'Mais falhas de ferramenta em B',
+      evidence: `${formatSignedNumber(deltas.toolFailureDelta)} falhas em B vs A: ${regressed}.`,
+      action: 'Revise tool.failed e arquivos exclusivos de B.',
     });
   }
   if (deltas.durationDeltaMs > 0 && baseBundle.summary.durationMs > 0) {
@@ -1150,10 +1147,9 @@ export function compareSessionExecutions(
       recommendations.push({
         id: 'compare-duration-regression',
         priority: 'media',
-        title: 'Aumento expressivo de duração na sessão B',
-        evidence: `Duração passou de ${formatDurationMs(baseBundle.summary.durationMs)} para ${formatDurationMs(candBundle.summary.durationMs)} (${formatSignedDurationMs(deltas.durationDeltaMs)}, +${(ratio * 100).toFixed(0)}%).`,
-        action:
-          'Verifique na tabela de ferramentas se houve mais invocações repetidas ou aumento de latência média em uma ferramenta específica.',
+        title: 'Maior duração em B',
+        evidence: `${formatDurationMs(baseBundle.summary.durationMs)} → ${formatDurationMs(candBundle.summary.durationMs)} (${formatSignedDurationMs(deltas.durationDeltaMs)}, +${(ratio * 100).toFixed(0)}%).`,
+        action: 'Verifique ferramentas com mais chamadas ou maior latência.',
       });
     }
   }
@@ -1161,10 +1157,9 @@ export function compareSessionExecutions(
     recommendations.push({
       id: 'compare-no-regression',
       priority: 'informativa',
-      title: 'Nenhuma regressão relevante detectada em B',
-      evidence: `Falhas de ferramenta: ${formatSignedNumber(deltas.toolFailureDelta)}; duração: ${formatSignedDurationMs(deltas.durationDeltaMs)}.`,
-      action:
-        'Preserve a configuração e as instruções utilizadas na sessão B como referência.',
+      title: 'Sem regressão em B',
+      evidence: `Falhas: ${formatSignedNumber(deltas.toolFailureDelta)} · Duração: ${formatSignedDurationMs(deltas.durationDeltaMs)}.`,
+      action: 'Mantenha a configuração de B.',
     });
   }
 

@@ -168,7 +168,7 @@ export function HistoryCompareSection({
                     </td>
                   </tr>
                   <tr>
-                    <th scope="row">Invocações de ferramentas</th>
+                    <th scope="row">Ferramentas</th>
                     <td className="num tabular">
                       {comparison.base.toolInvocationCount}
                     </td>
@@ -472,20 +472,24 @@ export function HistoryEventsSection({
           </div>
 
           {result.events.length === 0 ? (
-            <p className="diagnostics-message">
-              Nenhum evento encontrado para os critérios informados.
-            </p>
+            <p className="diagnostics-message">Nenhum evento encontrado.</p>
           ) : (
             <ul className="events-list">
               {result.events.map((record) => (
-                <li key={record.event.id} className="event-row">
+                <li
+                  key={record.event.id}
+                  className="event-row event-row--history-search"
+                >
                   <span className="event-time tabular">
                     {formatShortIso(record.event.occurredAt)}
                   </span>
                   <span className="event-type tabular">
                     {record.event.type}
                   </span>
-                  <span className="event-source tabular">
+                  <span
+                    className="event-source tabular"
+                    title={record.event.sessionId ?? undefined}
+                  >
                     {record.event.sessionId ?? 'sem-sessão'}
                   </span>
                   <span className="fidelity-badge tabular">
@@ -524,9 +528,7 @@ export function HistoryReportSection({
   return (
     <div className="history-section-stack">
       <section className="history-card">
-        <h3 className="panel-heading">
-          Plano de melhoria baseado em evidências
-        </h3>
+        <h3 className="panel-heading">Recomendações</h3>
         <ul className="history-rec-list">
           {overview.improvementRecommendations.map((rec) => (
             <li key={rec.id} className="history-rec-item">
@@ -555,7 +557,7 @@ export function HistoryReportSection({
 
       <section className="history-card">
         <div className="ai-scope-header">
-          <h3 className="panel-heading">Relatório Markdown completo</h3>
+          <h3 className="panel-heading">Relatório</h3>
           <div className="history-row-actions">
             <fieldset
               className="memory-segmented"

@@ -106,9 +106,7 @@ export function ProjectsRail({
         )}
 
         {projects.length === 0 ? (
-          <p className="rail-empty">
-            Nenhum projeto adicionado. Selecione uma pasta local para começar.
-          </p>
+          <p className="rail-empty">Nenhum projeto.</p>
         ) : (
           <ul className="rail-list">
             {projects.map((project) => {
@@ -122,13 +120,11 @@ export function ProjectsRail({
                         ? 'rail-item-btn rail-item-btn--active'
                         : 'rail-item-btn'
                     }
+                    title={project.rootPath}
                     aria-current={selected ? 'true' : undefined}
                     onClick={() => onSelectProject(project.id)}
                   >
                     <span className="rail-item-title">{project.name}</span>
-                    <span className="rail-item-sub tabular">
-                      {project.rootPath}
-                    </span>
                   </button>
                 </li>
               );
@@ -138,82 +134,88 @@ export function ProjectsRail({
       </section>
 
       <section className="rail-section rail-section--history">
-        <h2 className="panel-heading">Histórico de sessões</h2>
+        <h2 className="panel-heading">Sessões</h2>
         {!selectedProjectId ? (
-          <p className="rail-empty">
-            Selecione um projeto para consultar sessões gravadas.
-          </p>
+          <p className="rail-empty">Selecione um projeto.</p>
         ) : sessions.length === 0 ? (
-          <p className="rail-empty">Nenhuma sessão registrada neste projeto.</p>
+          <p className="rail-empty">Sem sessões.</p>
         ) : (
-          <>
-            <input
-              type="search"
-              className="rail-input rail-session-filter"
-              aria-label="Filtrar histórico lateral de sessões"
-              placeholder="Filtrar sessões…"
-              value={sessionFilter}
-              onChange={(event) => setSessionFilter(event.target.value)}
-            />
-            <ul className="rail-list">
-              {sessions
-                .filter((session) => {
-                  const q = sessionFilter.trim().toLowerCase();
-                  if (!q) {
-                    return true;
-                  }
-                  return (
+          (() => {
+            const q = sessionFilter.trim().toLowerCase();
+            const filteredSessions = q
+              ? sessions.filter(
+                  (session) =>
                     session.id.toLowerCase().includes(q) ||
                     (session.title?.toLowerCase().includes(q) ?? false) ||
                     session.harness.toLowerCase().includes(q) ||
-                    session.status.toLowerCase().includes(q)
-                  );
-                })
-                .map((session) => {
-                  const selected = session.id === selectedSessionId;
-                  return (
-                    <li key={session.id}>
-                      <button
-                        type="button"
-                        aria-current={selected ? 'true' : undefined}
-                        className={
-                          selected
-                            ? 'session-item-btn session-item-btn--active'
-                            : 'session-item-btn'
-                        }
-                        onClick={() => onSelectSession(session.id)}
-                      >
-                        <div className="session-item-top">
-                          <span className="rail-item-title">
-                            {session.title ?? session.id}
-                          </span>
-                          <span
+                    session.status.toLowerCase().includes(q),
+                )
+              : sessions;
+            const showFilter =
+              sessions.length > 3 || sessionFilter.trim().length > 0;
+            return (
+              <>
+                {showFilter && (
+                  <input
+                    type="search"
+                    className="rail-input rail-session-filter"
+                    aria-label="Filtrar histórico lateral de sessões"
+                    placeholder="Filtrar sessões…"
+                    value={sessionFilter}
+                    onChange={(event) => setSessionFilter(event.target.value)}
+                  />
+                )}
+                {filteredSessions.length === 0 ? (
+                  <p className="rail-empty">Nenhum resultado.</p>
+                ) : (
+                  <ul className="rail-list">
+                    {filteredSessions.map((session) => {
+                      const selected = session.id === selectedSessionId;
+                      return (
+                        <li key={session.id}>
+                          <button
+                            type="button"
+                            aria-current={selected ? 'true' : undefined}
                             className={
-                              session.status === 'running'
-                                ? 'module-badge module-badge--active tabular'
-                                : 'module-badge tabular'
+                              selected
+                                ? 'session-item-btn session-item-btn--active'
+                                : 'session-item-btn'
                             }
+                            onClick={() => onSelectSession(session.id)}
                           >
-                            {session.status}
-                          </span>
-                        </div>
-                        <div className="session-item-meta">
-                          <span className="rail-item-sub tabular">
-                            {session.harness} · {session.eventCount}{' '}
-                            {session.eventCount === 1 ? 'evento' : 'eventos'}
-                          </span>
-                          {session.observedLate && (
-                            <span className="late-badge">
-                              Observada tardiamente
-                            </span>
-                          )}
-                        </div>
-                      </button>
-                    </li>
-                  );
-                })}
-            </ul>
-          </>
+                            <div className="session-item-top">
+                              <span className="rail-item-title">
+                                {session.title ?? session.id}
+                              </span>
+                              <span
+                                className={
+                                  session.status === 'running'
+                                    ? 'module-badge module-badge--active tabular'
+                                    : 'module-badge tabular'
+                                }
+                              >
+                                {session.status}
+                              </span>
+                            </div>
+                            <div className="session-item-meta">
+                              <span className="rail-item-sub tabular">
+                                {session.harness} · {session.eventCount}
+                              </span>
+                              {session.observedLate && (
+                                <span className="late-badge">
+                                  Observada tardiamente
+                                </span>
+                              )}
+                            </div>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </>
+            );
+          })()
         )}
       </section>
     </aside>

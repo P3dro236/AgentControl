@@ -36,6 +36,29 @@ export const LEGACY_GEMINI_MODEL_PREFIXES = [
   'gemini-4-argon',
 ] as const;
 
+const NON_TEXT_GEMINI_MODEL_TOKENS = [
+  'lyria',
+  'music',
+  'imagen',
+  'veo',
+  'genie',
+  'embedding',
+  'embed-',
+  '-embed',
+  'tts',
+  'audio',
+  'chirp',
+  'transcribe',
+  'translate',
+  'nano-banana',
+  '-image',
+  'image-',
+  'robotics',
+  '-live',
+  'live-',
+  'computer-use',
+] as const;
+
 const textEncoder = new TextEncoder();
 
 export function utf8ByteLength(value: string): number {
@@ -67,8 +90,7 @@ export const BUILTIN_AI_PROVIDERS: readonly AiProviderSpec[] = [
       'gemini-4-carbon',
       'gemini-3.5-flash-lite',
     ],
-    privacyNote:
-      'Envia o payload abaixo para a API Google Gemini (Interactions v1) com store: false para solicitar não retenção no servidor.',
+    privacyNote: 'Envio direto à API Google Gemini (store: false).',
   },
   {
     id: 'openai',
@@ -78,8 +100,7 @@ export const BUILTIN_AI_PROVIDERS: readonly AiProviderSpec[] = [
     modelsPath: '/v1/models',
     defaultModel: 'gpt-5.2',
     curatedModels: ['gpt-5.2', 'gpt-5-mini', 'o4-mini'],
-    privacyNote:
-      'Envia o payload abaixo para a API OpenAI (Chat Completions v1) com store: false para solicitar não retenção no servidor.',
+    privacyNote: 'Envio direto à API OpenAI (store: false).',
   },
   {
     id: 'anthropic',
@@ -89,8 +110,7 @@ export const BUILTIN_AI_PROVIDERS: readonly AiProviderSpec[] = [
     modelsPath: '/v1/models',
     defaultModel: 'claude-sonnet-4-5',
     curatedModels: ['claude-sonnet-4-5', 'claude-opus-4-5', 'claude-haiku-4-5'],
-    privacyNote:
-      'Envia o payload abaixo para a API Anthropic (Messages v1). Consulte a política de retenção da sua conta no provedor.',
+    privacyNote: 'Envio direto à API Anthropic.',
   },
 ] as const;
 
@@ -118,6 +138,31 @@ export function isLegacyGeminiModel(modelId: string): boolean {
   return LEGACY_GEMINI_MODEL_PREFIXES.some(
     (prefix) => normalized === prefix || normalized.startsWith(prefix),
   );
+}
+
+export function isNonTextGeminiModel(
+  modelId: string,
+  supportedGenerationMethods?: readonly string[],
+): boolean {
+  const normalized = modelId
+    .trim()
+    .toLowerCase()
+    .replace(/^(?:models\/)+/, '');
+  if (
+    normalized === 'aqa' ||
+    normalized.startsWith('aqa-') ||
+    NON_TEXT_GEMINI_MODEL_TOKENS.some((token) => normalized.includes(token))
+  ) {
+    return true;
+  }
+  if (
+    Array.isArray(supportedGenerationMethods) &&
+    supportedGenerationMethods.length > 0 &&
+    !supportedGenerationMethods.includes('generateContent')
+  ) {
+    return true;
+  }
+  return false;
 }
 
 export type ModelIdValidationResult =
@@ -174,6 +219,13 @@ export function normalizeOrRejectModelId(
         code: 'DEPRECATED_MODEL',
         message: `O modelo legado "${trimmed}" foi descontinuado. Utilize "${DEFAULT_GEMINI_MODEL}" ou outro modelo atual.`,
         suggestedReplacement: DEFAULT_GEMINI_MODEL,
+      };
+    }
+    if (isNonTextGeminiModel(trimmed)) {
+      return {
+        ok: false,
+        code: 'INVALID_MODEL_ID',
+        message: `O modelo "${trimmed}" não suporta geração textual de Markdown/JSON.`,
       };
     }
     return { ok: true, model: trimmed };
@@ -346,7 +398,7 @@ export function buildSkillQuestionnairePrompt(
 
   lines.push('', 'Descrição livre fornecida pelo usuário:', description);
   scopeItems.push({
-    label: 'Descrição livre da skill',
+    label: 'Descrição',
     source: 'formulario-criacao',
     bytes: utf8ByteLength(description),
   });
@@ -354,7 +406,7 @@ export function buildSkillQuestionnairePrompt(
   const userInput = lines.join('\n');
   const systemBytes = utf8ByteLength(systemInstruction);
   scopeItems.unshift({
-    label: 'Instruções de sistema (Agent Control)',
+    label: 'Instruções de sistema',
     source: 'prompt-padrao',
     bytes: systemBytes,
   });
@@ -415,7 +467,7 @@ export function buildSkillGenerationPrompt(
 
   lines.push('', 'Descrição livre:', description);
   scopeItems.push({
-    label: 'Descrição livre da skill',
+    label: 'Descrição',
     source: 'formulario-criacao',
     bytes: utf8ByteLength(description),
   });
@@ -429,7 +481,7 @@ export function buildSkillGenerationPrompt(
       .join('\n');
     lines.push('', 'Respostas do questionário adaptativo:', formattedAnswers);
     scopeItems.push({
-      label: `Respostas do questionário (${input.answers.length})`,
+      label: `Respostas (${input.answers.length})`,
       source: 'questionario-adaptativo',
       bytes: utf8ByteLength(formattedAnswers),
     });
@@ -438,7 +490,7 @@ export function buildSkillGenerationPrompt(
   const userInput = lines.join('\n');
   const systemBytes = utf8ByteLength(systemInstruction);
   scopeItems.unshift({
-    label: 'Instruções de sistema (Agent Control)',
+    label: 'Instruções de sistema',
     source: 'prompt-padrao',
     bytes: systemBytes,
   });
@@ -517,7 +569,7 @@ export function buildMarkdownEditPrompt(
   const userInput = lines.join('\n');
   const systemBytes = utf8ByteLength(systemInstruction);
   scopeItems.unshift({
-    label: 'Instruções de sistema (Agent Control)',
+    label: 'Instruções de sistema',
     source: 'prompt-padrao',
     bytes: systemBytes,
   });

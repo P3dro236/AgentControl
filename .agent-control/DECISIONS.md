@@ -72,7 +72,7 @@ Este documento registra **apenas** decisões de arquitetura, produto e processo 
 
 ## DEC-012 — Motor de Grafo SVG/React Sem Dependências e 3 Layouts
 - **Status:** Aceita (implementada e validada na Fase 3 em 2026-12-18)
-- **Decisão:** Adotar canvas híbrido SVG + React sem dependências externas, com projeção pura `projectSessionGraph` (`src/core/domain/session-graph.ts`) e algoritmos determinísticos de layout (`src/modules/graph/graph-layouts.ts`) oferecendo `hierarchy` (Hierárquico · Delegação), `swimlanes` (Raias Temporais · Ida e Volta) e `radial` (Radial · Hub de Ferramentas) sobre o mesmo `SessionGraphModel`. A escolha é persistida na tabela existente `app_preferences` (`key = 'graph.layout'`, mantendo `schemaVersion = 3`).
+- **Decisão:** Adotar canvas híbrido SVG + React sem dependências externas, com projeção pura `projectSessionGraph` (`src/core/domain/session-graph.ts`) e algoritmos determinísticos de layout (`src/modules/graph/graph-layouts.ts`) oferecendo `hierarchy` (Hierárquico · Delegação) e `radial` (Radial · Hub de Ferramentas) sobre o mesmo `SessionGraphModel`. A escolha é persistida na tabela existente `app_preferences` (`key = 'graph.layout'`, mantendo `schemaVersion = 3`).
 - **Justificativa:** Zero novas dependências em `package.json`, geometria 100% determinística e testável, acessibilidade nativa via SVG (`<title>`, `<g role="button">`, papel implícito `graphics-document`), separação geométrica de pares bidirecionais (`22px`) e aderência total à paleta mineral e `prefers-reduced-motion`.
 - **Referências:** [ADR-0007](../docs/decisoes/ADR-0007-motor-de-grafo-e-layouts.md), [docs/interface/experiencia-e-visualizacao.md](../docs/interface/experiencia-e-visualizacao.md).
 

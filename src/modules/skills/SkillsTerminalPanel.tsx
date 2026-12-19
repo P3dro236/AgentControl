@@ -142,7 +142,6 @@ export function SkillsTerminalPanel({
     }
   }, [lastSeq]);
 
-  const generatedNpxCommand = buildNpxSkillsAddCommand(sourceInput);
   const isRunning = snapshot.status === 'running';
   const effectiveCommand = commandInput.trim();
 
@@ -239,8 +238,8 @@ export function SkillsTerminalPanel({
             {STATUS_LABELS[snapshot.status]}
           </span>
           <span className="memory-field-caption tabular">
-            Escopo:{' '}
-            {scope === 'global' ? 'Global' : (project?.name ?? 'Projeto')}
+            {scope === 'global' ? 'Global' : (project?.name ?? 'Projeto')} · sem
+            sandbox
           </span>
         </div>
         <button type="button" className="rail-action-btn" onClick={onClose}>
@@ -248,26 +247,13 @@ export function SkillsTerminalPanel({
         </button>
       </div>
 
-      <p className="skills-terminal-notice">
-        Execução local sem sandbox, com privilégios do seu usuário. Revise
-        pacotes externos antes de executar.
-      </p>
-
       <div className="skills-terminal-controls">
-        <form
-          className="skills-terminal-row"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (generatedNpxCommand) {
-              setCommandInput(generatedNpxCommand);
-            }
-          }}
-        >
+        <div className="skills-terminal-row">
           <input
             type="text"
             className="memory-new-file-input tabular"
             aria-label="Repositório ou pacote para npx skills add"
-            placeholder="npx skills add · ex.: vercel-labs/agent-skills"
+            placeholder="Pacote npx skills add (ex.: org/repo)"
             value={sourceInput}
             disabled={isRunning || submitting}
             onChange={(e) => {
@@ -279,14 +265,7 @@ export function SkillsTerminalPanel({
               }
             }}
           />
-          <button
-            type="submit"
-            className="rail-action-btn"
-            disabled={!generatedNpxCommand || isRunning || submitting}
-          >
-            Preparar comando
-          </button>
-        </form>
+        </div>
 
         <form
           className="skills-terminal-row"
@@ -299,7 +278,7 @@ export function SkillsTerminalPanel({
             type="text"
             className="memory-new-file-input tabular"
             aria-label="Comando completo do terminal de skills"
-            placeholder="Comando completo a executar localmente…"
+            placeholder="Comando local…"
             value={commandInput}
             disabled={isRunning || submitting}
             onChange={(e) => setCommandInput(e.target.value)}
@@ -335,7 +314,7 @@ export function SkillsTerminalPanel({
               type="text"
               className="memory-new-file-input tabular"
               aria-label="Enviar entrada para o processo ativo"
-              placeholder="Responder prompt interativo (ex.: y)…"
+              placeholder="Entrada interativa (ex.: y)…"
               value={stdinInput}
               onChange={(e) => setStdinInput(e.target.value)}
             />
@@ -355,7 +334,7 @@ export function SkillsTerminalPanel({
       {snapshot.cwd && (
         <div className="skills-terminal-cwd tabular" title={snapshot.cwd}>
           cwd: {snapshot.cwd}
-          {snapshot.truncated ? ' · saída truncada (buffer 256 KB)' : ''}
+          {snapshot.truncated ? ' · truncado (256 KB)' : ''}
         </div>
       )}
 
@@ -366,7 +345,7 @@ export function SkillsTerminalPanel({
         aria-label="Saída do terminal de skills"
       >
         {snapshot.chunks.length === 0
-          ? 'Nenhum comando executado nesta sessão.'
+          ? 'Pronto.'
           : snapshot.chunks.map((chunk) => (
               <span
                 key={chunk.seq}

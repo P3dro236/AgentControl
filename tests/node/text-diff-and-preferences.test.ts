@@ -62,10 +62,10 @@ describe('computeUnifiedTextDiff e SqlitePreferencesRepository', () => {
       expect(first.preferences.get('graph.layout')).toBeNull();
       first.preferences.set(
         'graph.layout',
-        'swimlanes',
+        'hierarchy',
         '2026-12-18T10:00:00.000Z',
       );
-      expect(first.preferences.get('graph.layout')).toBe('swimlanes');
+      expect(first.preferences.get('graph.layout')).toBe('hierarchy');
       first.preferences.set(
         'graph.layout',
         'radial',

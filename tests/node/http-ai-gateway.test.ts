@@ -178,7 +178,7 @@ describe('HttpAiGateway', () => {
     );
   });
 
-  it('lists remote models, caches them, and filters legacy Gemini models', async () => {
+  it('lists remote models, caches them, and filters legacy and non-text Gemini models', async () => {
     const prefs = createMemoryPrefs();
     const fetchFn = vi.fn().mockResolvedValue(
       jsonResponse({
@@ -186,7 +186,36 @@ describe('HttpAiGateway', () => {
           { name: 'models/gemini-1.5-pro' },
           { name: 'models/gemini-2.5-flash' },
           { name: 'models/gemini-4-argon' },
-          { name: 'models/gemini-4-hydrogen' },
+          { name: 'models/lyria-realtime-exp' },
+          {
+            name: 'models/imagen-4.0-generate-001',
+            supportedGenerationMethods: ['predict'],
+          },
+          {
+            name: 'models/veo-3.0-generate-001',
+            supportedGenerationMethods: ['predictLongRunning'],
+          },
+          {
+            name: 'models/gemini-4-tts',
+            supportedGenerationMethods: ['generateContent'],
+          },
+          {
+            name: 'models/gemini-embedding-001',
+            supportedGenerationMethods: ['embedContent'],
+          },
+          {
+            name: 'models/gemini-4-image',
+            supportedGenerationMethods: ['generateContent'],
+          },
+          { name: 'models/genie-4' },
+          {
+            name: 'models/custom-non-text',
+            supportedGenerationMethods: ['bidiGenerateMusic'],
+          },
+          {
+            name: 'models/gemini-4-hydrogen',
+            supportedGenerationMethods: ['generateContent', 'countTokens'],
+          },
           { name: 'models/gemini-4-neon' },
         ],
       }),
@@ -207,6 +236,56 @@ describe('HttpAiGateway', () => {
     expect(
       gateway.getConfigSnapshot().discoveredModels['google-gemini']?.models,
     ).toEqual(['gemini-4-hydrogen', 'gemini-4-neon']);
+  });
+
+  it('sanitizes pre-populated cached non-text Gemini models and rejects saving them', () => {
+    const prefs = createMemoryPrefs();
+    const now = '2026-12-19T00:00:00.000Z';
+    prefs.set(
+      'ai.config',
+      JSON.stringify({
+        providerId: 'google-gemini',
+        model: 'lyria-realtime-exp',
+        credentialKey: null,
+        updatedAt: now,
+      }),
+      now,
+    );
+    prefs.set(
+      'ai.discovered_models',
+      JSON.stringify({
+        'google-gemini': {
+          providerId: 'google-gemini',
+          models: [
+            'lyria-realtime-exp',
+            'imagen-4.0-generate-001',
+            'gemini-embedding-001',
+            'gemini-4-live',
+            'gemini-4-hydrogen',
+          ],
+          fetchedAt: now,
+        },
+      }),
+      now,
+    );
+
+    const gateway = new HttpAiGateway({
+      preferences: prefs,
+      credentialStore: createMemoryCredentials({}),
+    });
+
+    const snapshot = gateway.getConfigSnapshot();
+    expect(snapshot.config.model).toBe('gemini-4-hydrogen');
+    expect(snapshot.discoveredModels['google-gemini']?.models).toEqual([
+      'gemini-4-hydrogen',
+    ]);
+    expect(() =>
+      gateway.setConfig({
+        providerId: 'google-gemini',
+        model: 'lyria-realtime-exp',
+        credentialKey: null,
+      }),
+    ).toThrow(expect.objectContaining({ code: 'INVALID_MODEL_ID' }));
   });
 
   it('fails with AI_CREDENTIAL_MISSING when credential is absent', async () => {

@@ -38,35 +38,14 @@ const OPTIONS_CATEGORIES: readonly CategorySpec[] = [
 interface DrawerItem {
   readonly id: 'files' | 'context' | 'skills' | 'create-skill' | 'history';
   readonly label: string;
-  readonly detail: string;
 }
 
 const QUICK_MODULE_ITEMS: readonly DrawerItem[] = [
-  {
-    id: 'files',
-    label: 'Arquivos e diffs',
-    detail: 'Árvore do projeto, alterações e diff via HEAD.',
-  },
-  {
-    id: 'context',
-    label: 'Memória operacional',
-    detail: 'Contexto global e por projeto em Markdown.',
-  },
-  {
-    id: 'skills',
-    label: 'Skills',
-    detail: 'Biblioteca global e por projeto em Markdown.',
-  },
-  {
-    id: 'create-skill',
-    label: 'Criar skill (IA)',
-    detail: 'Fluxo guiado por descrição e questionário.',
-  },
-  {
-    id: 'history',
-    label: 'Histórico e métricas',
-    detail: 'Duração, falhas, ferramentas, comparação e relatórios.',
-  },
+  { id: 'files', label: 'Arquivos e diffs' },
+  { id: 'context', label: 'Memória operacional' },
+  { id: 'skills', label: 'Skills' },
+  { id: 'create-skill', label: 'Criar skill (IA)' },
+  { id: 'history', label: 'Histórico e métricas' },
 ] as const;
 
 const MEMORY_LOCATION_OPTIONS: readonly {
@@ -77,12 +56,12 @@ const MEMORY_LOCATION_OPTIONS: readonly {
   {
     value: 'project',
     label: 'No projeto (.agent-control/)',
-    detail: 'Armazena a memória operacional junto ao repositório.',
+    detail: 'Junto ao repositório.',
   },
   {
     value: 'central',
     label: 'Pasta central do aplicativo',
-    detail: 'Mantém a memória fora do repositório Git do projeto.',
+    detail: 'Fora do repositório Git.',
   },
 ] as const;
 
@@ -155,27 +134,128 @@ export function OptionsView({
   const navBtnRefs = useRef<
     Partial<Record<OptionsCategory, HTMLButtonElement | null>>
   >({});
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  const programmaticScrollUntilRef = useRef(0);
+  const scrollRafRef = useRef<number | null>(null);
+  const openRef = useRef(open);
+  openRef.current = open;
   const memoryReqIdRef = useRef(0);
   const prevOpenSignalRef = useRef(openSignal);
   const prevOpenRef = useRef(open);
   const prevProjectIdRef = useRef(selectedProject?.id);
   const prevMemoryLocationRef = useRef(selectedProject?.memoryLocation);
 
+  const cancelPendingScrollRaf = useCallback(() => {
+    if (
+      scrollRafRef.current !== null &&
+      typeof cancelAnimationFrame === 'function'
+    ) {
+      cancelAnimationFrame(scrollRafRef.current);
+      scrollRafRef.current = null;
+    }
+  }, []);
+
   const scrollToCategory = useCallback((id: OptionsCategory) => {
+    const container = contentRef.current;
+    const target = sectionRefs.current[id];
+    if (!container || !target) {
+      return;
+    }
     const prefersReduced =
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    sectionRefs.current[id]?.scrollIntoView?.({
-      behavior: prefersReduced ? 'auto' : 'smooth',
-      block: 'start',
-    });
+    programmaticScrollUntilRef.current = prefersReduced
+      ? Date.now() + 80
+      : Date.now() + 450;
+
+    const containerRect = container.getBoundingClientRect();
+    const targetRect = target.getBoundingClientRect();
+    const scaleY =
+      container.clientHeight > 0 && containerRect.height > 0
+        ? containerRect.height / container.clientHeight
+        : 1;
+    const maxScrollTop = Math.max(
+      0,
+      container.scrollHeight - container.clientHeight,
+    );
+    const rawTop =
+      container.scrollTop + (targetRect.top - containerRect.top) / scaleY - 16;
+    const nextTop = Math.min(maxScrollTop, Math.max(0, rawTop));
+
+    if (typeof container.scrollTo === 'function') {
+      container.scrollTo({
+        top: nextTop,
+        behavior: prefersReduced ? 'auto' : 'smooth',
+      });
+    } else {
+      container.scrollTop = nextTop;
+    }
   }, []);
+
+  const scheduleScrollToCategory = useCallback(
+    (id: OptionsCategory, deferFollowUpFrame: boolean) => {
+      cancelPendingScrollRaf();
+      scrollToCategory(id);
+      if (deferFollowUpFrame && typeof requestAnimationFrame === 'function') {
+        scrollRafRef.current = requestAnimationFrame(() => {
+          scrollRafRef.current = null;
+          if (!openRef.current) {
+            return;
+          }
+          scrollToCategory(id);
+        });
+      }
+    },
+    [cancelPendingScrollRaf, scrollToCategory],
+  );
+
+  const handleContentScroll = () => {
+    if (Date.now() < programmaticScrollUntilRef.current) {
+      return;
+    }
+    const container = contentRef.current;
+    if (!container) {
+      return;
+    }
+    let nextCategory: OptionsCategory = 'capture';
+    const atBottom =
+      container.scrollHeight > container.clientHeight &&
+      container.scrollTop + container.clientHeight >=
+        container.scrollHeight - 24;
+
+    if (atBottom) {
+      nextCategory =
+        OPTIONS_CATEGORIES[OPTIONS_CATEGORIES.length - 1]?.id ?? 'diagnostics';
+    } else {
+      const containerRect = container.getBoundingClientRect();
+      const scaleY =
+        container.clientHeight > 0 && containerRect.height > 0
+          ? containerRect.height / container.clientHeight
+          : 1;
+      for (const spec of OPTIONS_CATEGORIES) {
+        const el = sectionRefs.current[spec.id];
+        if (!el) {
+          continue;
+        }
+        const offsetTop =
+          (el.getBoundingClientRect().top - containerRect.top) / scaleY;
+        if (offsetTop <= 96) {
+          nextCategory = spec.id;
+        }
+      }
+    }
+
+    if (nextCategory !== activeCategory) {
+      setActiveCategory(nextCategory);
+    }
+  };
 
   useEffect(() => {
     return () => {
+      cancelPendingScrollRaf();
       memoryReqIdRef.current += 1;
     };
-  }, []);
+  }, [cancelPendingScrollRaf]);
 
   useEffect(() => {
     if (
@@ -200,6 +280,10 @@ export function OptionsView({
     const justOpened = !prevOpenRef.current && open;
     prevOpenRef.current = open;
 
+    if (!open) {
+      cancelPendingScrollRaf();
+    }
+
     if (signalChanged) {
       prevOpenSignalRef.current = openSignal;
       setActiveCategory(initialCategory);
@@ -208,7 +292,7 @@ export function OptionsView({
       }
       if (open) {
         navBtnRefs.current[initialCategory]?.focus();
-        scrollToCategory(initialCategory);
+        scheduleScrollToCategory(initialCategory, true);
       }
       return;
     }
@@ -216,14 +300,22 @@ export function OptionsView({
     if (justOpened) {
       navBtnRefs.current[activeCategory]?.focus();
     }
-  }, [open, openSignal, initialCategory, activeCategory, scrollToCategory]);
+  }, [
+    open,
+    openSignal,
+    initialCategory,
+    activeCategory,
+    cancelPendingScrollRaf,
+    scheduleScrollToCategory,
+  ]);
 
   const handleSelectCategory = (id: OptionsCategory) => {
+    const needsDetailsExpand = id === 'diagnostics' && !diagnosticsOpen;
     setActiveCategory(id);
     if (id === 'diagnostics') {
       setDiagnosticsOpen(true);
     }
-    scrollToCategory(id);
+    scheduleScrollToCategory(id, needsDetailsExpand);
   };
 
   const handleChangeMemoryLocation = async (nextLocation: MemoryLocation) => {
@@ -291,7 +383,6 @@ export function OptionsView({
               <SettingsIcon size={15} />
               <h1 className="options-nav-title">Opções</h1>
             </div>
-            <kbd className="drawer-kbd tabular">Esc</kbd>
           </div>
 
           <ul className="options-nav-list">
@@ -340,7 +431,11 @@ export function OptionsView({
             </button>
           </header>
 
-          <div className="options-content">
+          <div
+            ref={contentRef}
+            className="options-content"
+            onScroll={handleContentScroll}
+          >
             <div className="options-content-inner">
               <section
                 id="options-section-capture"
@@ -382,11 +477,8 @@ export function OptionsView({
                 <div className="drawer-section">
                   <div className="rail-section-header">
                     <LayersIcon size={14} />
-                    <h2 className="panel-heading">Fluxograma</h2>
+                    <h2 className="panel-heading">Layout do fluxograma</h2>
                   </div>
-                  <p className="drawer-item-detail">
-                    Layout padrão do fluxograma
-                  </p>
                   <fieldset
                     className="drawer-layout-fieldset options-layout-grid"
                     aria-label="Escolher layout do fluxograma nas opções"
@@ -476,33 +568,24 @@ export function OptionsView({
                       )}
                     </>
                   ) : (
-                    <p className="drawer-item-detail">
-                      Selecione um projeto para alterar o local de armazenamento
-                      da memória operacional.
-                    </p>
+                    <p className="drawer-item-detail">Selecione um projeto.</p>
                   )}
                 </div>
 
                 <div className="drawer-section options-subsection">
                   <h2 className="panel-heading">Atalhos rápidos</h2>
-                  <ul className="drawer-list options-shortcuts-grid">
+                  <div className="options-shortcuts-strip">
                     {QUICK_MODULE_ITEMS.map((item) => (
-                      <li key={item.id} className="drawer-item">
-                        <button
-                          type="button"
-                          className="drawer-item-btn"
-                          onClick={() => onOpenModule(item.id)}
-                        >
-                          <div className="drawer-item-top">
-                            <span className="drawer-item-label">
-                              {item.label}
-                            </span>
-                          </div>
-                          <p className="drawer-item-detail">{item.detail}</p>
-                        </button>
-                      </li>
+                      <button
+                        key={item.id}
+                        type="button"
+                        className="rail-action-btn"
+                        onClick={() => onOpenModule(item.id)}
+                      >
+                        {item.label}
+                      </button>
                     ))}
-                  </ul>
+                  </div>
                 </div>
               </section>
 

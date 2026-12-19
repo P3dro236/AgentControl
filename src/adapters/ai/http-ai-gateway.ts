@@ -15,6 +15,7 @@ import {
   getAiProviderSpec,
   isAiProviderId,
   isLegacyGeminiModel,
+  isNonTextGeminiModel,
   isValidAiRequestId,
   MAX_AI_RESPONSE_BYTES,
   normalizeOrRejectModelId,
@@ -374,14 +375,26 @@ function extractRemoteModelIds(
     return [];
   }
   const record = payload as Record<string, unknown>;
-  const rawIds: string[] = [];
+  const candidates: {
+    readonly id: string;
+    readonly supportedGenerationMethods?: readonly string[];
+  }[] = [];
 
   if (providerId === 'google-gemini' && Array.isArray(record.models)) {
     for (const item of record.models) {
       if (item && typeof item === 'object') {
-        const name = (item as Record<string, unknown>).name;
+        const entry = item as Record<string, unknown>;
+        const name = entry.name;
+        const methods = Array.isArray(entry.supportedGenerationMethods)
+          ? entry.supportedGenerationMethods.filter(
+              (m): m is string => typeof m === 'string',
+            )
+          : undefined;
         if (typeof name === 'string') {
-          rawIds.push(name.replace(/^models\//, ''));
+          candidates.push({
+            id: name.replace(/^models\//, ''),
+            ...(methods ? { supportedGenerationMethods: methods } : {}),
+          });
         }
       }
     }
@@ -390,17 +403,22 @@ function extractRemoteModelIds(
       if (item && typeof item === 'object') {
         const id = (item as Record<string, unknown>).id;
         if (typeof id === 'string') {
-          rawIds.push(id);
+          candidates.push({ id });
         }
       }
     }
   }
 
   const unique = new Set<string>();
-  for (const rawId of rawIds) {
-    const trimmed = rawId.trim();
-    if (providerId === 'google-gemini' && isLegacyGeminiModel(trimmed)) {
-      continue;
+  for (const candidate of candidates) {
+    const trimmed = candidate.id.trim();
+    if (providerId === 'google-gemini') {
+      if (
+        isLegacyGeminiModel(trimmed) ||
+        isNonTextGeminiModel(trimmed, candidate.supportedGenerationMethods)
+      ) {
+        continue;
+      }
     }
     const validation = normalizeOrRejectModelId(providerId, trimmed);
     if (validation.ok) {

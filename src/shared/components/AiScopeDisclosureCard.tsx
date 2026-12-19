@@ -59,7 +59,7 @@ export function AiScopeDisclosureCard({
           <dd>{provider.label}</dd>
         </div>
         <div>
-          <dt>Destino HTTPS</dt>
+          <dt>Endpoint</dt>
           <dd className="tabular">
             https://{provider.host}
             {path}
@@ -70,7 +70,7 @@ export function AiScopeDisclosureCard({
           <dd className="tabular">{model}</dd>
         </div>
         <div>
-          <dt>Credencial (referência)</dt>
+          <dt>Credencial</dt>
           <dd className="tabular">
             {credentialKey ? (
               `${credentialKey} (chave nunca exibida)`
@@ -83,24 +83,28 @@ export function AiScopeDisclosureCard({
         </div>
       </dl>
 
-      {scopeItems.length > 0 && (
-        <ul className="ai-scope-list">
-          {scopeItems.map((item) => (
-            <li key={`${item.source}:${item.label}`} className="ai-scope-item">
-              <span>{item.label}</span>
-              <span className="tree-file-meta tabular">
-                {formatBytes(item.bytes)}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-
       <p className="memory-field-caption">{provider.privacyNote}</p>
 
-      {(systemInstruction !== undefined || userInput !== undefined) && (
+      {(scopeItems.length > 0 ||
+        systemInstruction !== undefined ||
+        userInput !== undefined) && (
         <details className="preview-details">
-          <summary>Inspecionar payload textual exato</summary>
+          <summary>Ver payload</summary>
+          {scopeItems.length > 0 && (
+            <ul className="ai-scope-list">
+              {scopeItems.map((item) => (
+                <li
+                  key={`${item.source}:${item.label}`}
+                  className="ai-scope-item"
+                >
+                  <span>{item.label}</span>
+                  <span className="tree-file-meta tabular">
+                    {formatBytes(item.bytes)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
           {systemInstruction !== undefined && (
             <div className="ai-payload-block">
               <span className="memory-field-caption">systemInstruction</span>

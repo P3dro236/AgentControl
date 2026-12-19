@@ -30,24 +30,22 @@ export const DETAIL_PROFILE_SPECS: readonly DetailProfileSpec[] = [
     id: 'essential',
     label: 'Essencial',
     summary:
-      'Status de sessão, agentes/subagentes, delegações, ferramentas (sem payloads), fases e arquivos. Mensagens apenas como metadados.',
+      'Sessões, agentes, ferramentas e arquivos. Sem texto de mensagens.',
     mayIncreaseTokens: false,
   },
   {
     id: 'detailed',
     label: 'Detalhado',
-    summary:
-      'Inclui resumos truncados seguros de mensagens e entradas/saídas resumidas de ferramentas. Leitura passiva sem tokens extras.',
+    summary: 'Resumos de mensagens e ferramentas. Sem custo extra de tokens.',
     mayIncreaseTokens: false,
   },
   {
     id: 'diagnostic',
     label: 'Diagnóstico',
-    summary:
-      'Payloads completos disponíveis (com limite de segurança), eventos PreInvocation/PostInvocation e regra opcional de observabilidade.',
+    summary: 'Payloads completos e regra opcional de observabilidade.',
     mayIncreaseTokens: true,
     tokenWarning:
-      'Atenção: o perfil Diagnóstico pode aumentar o volume de dados locais e, ao ativar a regra opcional (.agents/rules/agent-control-observability.md), consome parte do orçamento de regras do Antigravity (20.000 tokens). Os modos Essencial e Detalhado não consomem tokens extras.',
+      'A regra opcional consome parte do limite de 20.000 tokens de regras do Antigravity.',
   },
 ] as const;
 

@@ -16,12 +16,16 @@ import type {
 } from '../../shared/ipc/contracts';
 import { type ConnectorDisplayMode, GraphToolbar } from './GraphToolbar';
 import {
+  type AlignmentGuide,
   actorPositionKey,
   applyPositionOverrides,
+  computeAlignmentSnap,
   computePositionedGraph,
+  GRAPH_GRID_SNAP,
   type GraphPositionOverrides,
   type Point2D,
   type PositionedGraphScene,
+  resolveDragCollisionOverrides,
   snapToGrid,
   toolPositionKey,
 } from './graph-layouts';
@@ -40,7 +44,6 @@ export type GraphSelection =
       readonly id: string;
       readonly fromNodeId: string;
       readonly toNodeId: string;
-      readonly messageId?: string;
     };
 
 interface SessionGraphCanvasProps {
@@ -164,10 +167,16 @@ export function SessionGraphCanvas({
   const [isPanning, setIsPanning] = useState(false);
   const [connectorMode, setConnectorMode] =
     useState<ConnectorDisplayMode>('clean');
-  const [snapEnabled, setSnapEnabled] = useState(true);
+  const [snapEnabled, setSnapEnabled] = useState(false);
   const [hoveredActorId, setHoveredActorId] = useState<string | null>(null);
   const [hoveredEdgeId, setHoveredEdgeId] = useState<string | null>(null);
   const [draggingKey, setDraggingKey] = useState<string | null>(null);
+  const [alignmentGuides, setAlignmentGuides] = useState<
+    readonly AlignmentGuide[]
+  >([]);
+  const [collidedKeys, setCollidedKeys] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   const [overridesByScope, setOverridesByScope] = useState<StoredPositionsMap>(
     () => loadStoredPositions(),
   );
@@ -259,6 +268,8 @@ export function SessionGraphCanvas({
     cardDragRef.current = null;
     panDragRef.current = null;
     setDraggingKey(null);
+    setAlignmentGuides([]);
+    setCollidedKeys((curr) => (curr.size === 0 ? curr : new Set()));
     setIsPanning(false);
     setHoveredActorId(null);
     setHoveredEdgeId(null);
@@ -368,11 +379,7 @@ export function SessionGraphCanvas({
       return;
     }
     const target = event.target as Element | null;
-    if (
-      target?.closest(
-        '.graph-actor, .graph-tool, .graph-edge, .graph-pan-controls, .graph-canvas-hint',
-      )
-    ) {
+    if (target?.closest('.graph-actor, .graph-tool, .graph-edge')) {
       return;
     }
     panDragRef.current = {
@@ -390,8 +397,8 @@ export function SessionGraphCanvas({
   const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
     const cardDrag = cardDragRef.current;
     if (cardDrag && cardDrag.pointerId === event.pointerId) {
-      const dxScreen = event.clientX - cardDrag.startX;
-      const dyScreen = event.clientY - cardDrag.startY;
+      let dxScreen = event.clientX - cardDrag.startX;
+      let dyScreen = event.clientY - cardDrag.startY;
       if (!cardDrag.moved && Math.hypot(dxScreen, dyScreen) < DRAG_THRESHOLD) {
         return;
       }
@@ -403,30 +410,127 @@ export function SessionGraphCanvas({
       if (draggingKey !== cardDrag.key) {
         setDraggingKey(cardDrag.key);
       }
+      const lockedAxis: 'x' | 'y' | null = event.shiftKey
+        ? Math.abs(dxScreen) >= Math.abs(dyScreen)
+          ? 'y'
+          : 'x'
+        : null;
+      if (lockedAxis === 'y') {
+        dyScreen = 0;
+      } else if (lockedAxis === 'x') {
+        dxScreen = 0;
+      }
       const rawX = cardDrag.originX + dxScreen / view.zoom;
       const rawY = cardDrag.originY + dyScreen / view.zoom;
-      const shouldSnap = snapEnabled && !event.altKey;
-      const nextX = shouldSnap ? snapToGrid(rawX) : Math.round(rawX);
-      const nextY =
-        layout === 'swimlanes' && cardDrag.kind === 'actor'
-          ? cardDrag.originY
-          : shouldSnap
-            ? snapToGrid(rawY)
-            : Math.round(rawY);
 
       const prev = overridesRef.current;
-      const prevScope = hasOwnScope(prev, resetKey)
-        ? prev[resetKey]
-        : undefined;
+      const prevScope =
+        (hasOwnScope(prev, resetKey) ? prev[resetKey] : undefined) ??
+        EMPTY_OVERRIDES;
+
+      let nextX = Math.round(rawX * 10) / 10;
+      let nextY = Math.round(rawY * 10) / 10;
+      let nextGuides: readonly AlignmentGuide[] = [];
+
+      if (snapEnabled && !event.altKey) {
+        nextX = lockedAxis === 'x' ? nextX : snapToGrid(rawX);
+        nextY = lockedAxis === 'y' ? nextY : snapToGrid(rawY);
+      } else if (!event.altKey && baseScene) {
+        const currentScene = applyPositionOverrides(baseScene, prevScope);
+        const movingBox =
+          cardDrag.kind === 'actor'
+            ? currentScene.actors.find(
+                (a) => actorPositionKey(a.actor.id) === cardDrag.key,
+              )
+            : currentScene.tools.find(
+                (t) => toolPositionKey(t.tool.id) === cardDrag.key,
+              );
+        if (movingBox) {
+          const otherRects = [
+            ...currentScene.actors
+              .filter((a) => actorPositionKey(a.actor.id) !== cardDrag.key)
+              .map((a) => ({
+                x: a.x,
+                y: a.y,
+                width: a.width,
+                height: a.height,
+              })),
+            ...currentScene.tools
+              .filter((t) => {
+                const tKey = toolPositionKey(t.tool.id);
+                if (tKey === cardDrag.key) {
+                  return false;
+                }
+                if (
+                  cardDrag.kind === 'actor' &&
+                  actorPositionKey(t.tool.agentId) === cardDrag.key
+                ) {
+                  return false;
+                }
+                return true;
+              })
+              .map((t) => ({
+                x: t.x,
+                y: t.y,
+                width: t.width,
+                height: t.height,
+              })),
+          ];
+          const snapThreshold = Math.min(10, Math.max(4, 6 / view.zoom));
+          const snapped = computeAlignmentSnap(
+            {
+              x: rawX,
+              y: rawY,
+              width: movingBox.width,
+              height: movingBox.height,
+            },
+            otherRects,
+            snapThreshold,
+          );
+          nextX = lockedAxis === 'x' ? nextX : snapped.x;
+          nextY = lockedAxis === 'y' ? nextY : snapped.y;
+          nextGuides =
+            lockedAxis === 'y'
+              ? snapped.guides.filter((g) => g.axis === 'x')
+              : lockedAxis === 'x'
+                ? snapped.guides.filter((g) => g.axis === 'y')
+                : snapped.guides;
+        }
+      }
+
+      let nextScope: GraphPositionOverrides = {
+        ...prevScope,
+        [cardDrag.key]: { x: nextX, y: nextY },
+      };
+      let nextCollided: readonly string[] = [];
+
+      if (baseScene) {
+        const collision = resolveDragCollisionOverrides(
+          baseScene,
+          prevScope,
+          cardDrag.key,
+          { x: nextX, y: nextY },
+        );
+        nextScope = collision.overrides;
+        nextCollided = collision.collidedKeys;
+      }
+
       const next: StoredPositionsMap = {
         ...prev,
-        [resetKey]: {
-          ...(prevScope ?? {}),
-          [cardDrag.key]: { x: nextX, y: nextY },
-        },
+        [resetKey]: nextScope,
       };
       overridesRef.current = next;
       setOverridesByScope(next);
+      setAlignmentGuides(nextGuides);
+      setCollidedKeys((curr) => {
+        if (
+          curr.size === nextCollided.length &&
+          nextCollided.every((k) => curr.has(k))
+        ) {
+          return curr;
+        }
+        return new Set(nextCollided);
+      });
       return;
     }
 
@@ -453,6 +557,8 @@ export function SessionGraphCanvas({
       const wasCaptured = cardDrag.captured;
       cardDragRef.current = null;
       setDraggingKey(null);
+      setAlignmentGuides([]);
+      setCollidedKeys((curr) => (curr.size === 0 ? curr : new Set()));
       if (
         wasCaptured &&
         event.currentTarget.hasPointerCapture?.(event.pointerId)
@@ -610,38 +716,41 @@ export function SessionGraphCanvas({
     });
   }, [scene, draggingKey]);
 
-  const gridStep = 24 * view.zoom;
-  const dotRadius = Math.max(1, Math.min(1.6, 1.25 * view.zoom));
+  const gridStep = GRAPH_GRID_SNAP * view.zoom;
+  const dotRadius = Math.max(0.85, Math.min(1.5, 1.2 * view.zoom));
+  const dotOpacity = Math.max(0.28, Math.min(0.6, view.zoom * 0.58));
 
   return (
     <section
       className="graph-stage"
       aria-label="Fluxograma de execução da sessão"
     >
-      <GraphToolbar
-        graph={graph}
-        loading={loading}
-        layout={layout}
-        connectorMode={connectorMode}
-        snapEnabled={snapEnabled}
-        hasCustomPositions={hasCustomPositions}
-        canFit={Boolean(scene)}
-        zoom={view.zoom}
-        onChangeLayout={onChangeLayout}
-        onChangeConnectorMode={setConnectorMode}
-        onToggleSnap={() => setSnapEnabled((s) => !s)}
-        onResetLayout={handleResetLayout}
-        onZoomIn={() =>
-          setView((v) => ({ ...v, zoom: clampZoom(v.zoom + ZOOM_STEP) }))
-        }
-        onZoomOut={() =>
-          setView((v) => ({ ...v, zoom: clampZoom(v.zoom - ZOOM_STEP) }))
-        }
-        onResetZoom={() => setView(DEFAULT_VIEW)}
-        onFitToView={() => fitToView()}
-        onRefresh={onRefresh}
-        onClearSession={onClearSession}
-      />
+      {(!isEmpty || loading) && (
+        <GraphToolbar
+          graph={graph}
+          loading={loading}
+          layout={layout}
+          connectorMode={connectorMode}
+          snapEnabled={snapEnabled}
+          hasCustomPositions={hasCustomPositions}
+          canFit={Boolean(scene)}
+          zoom={view.zoom}
+          onChangeLayout={onChangeLayout}
+          onChangeConnectorMode={setConnectorMode}
+          onToggleSnap={() => setSnapEnabled((s) => !s)}
+          onResetLayout={handleResetLayout}
+          onZoomIn={() =>
+            setView((v) => ({ ...v, zoom: clampZoom(v.zoom + ZOOM_STEP) }))
+          }
+          onZoomOut={() =>
+            setView((v) => ({ ...v, zoom: clampZoom(v.zoom - ZOOM_STEP) }))
+          }
+          onResetZoom={() => setView(DEFAULT_VIEW)}
+          onFitToView={() => fitToView()}
+          onRefresh={onRefresh}
+          onClearSession={onClearSession}
+        />
+      )}
 
       {graph && graph.incompleteDataReasons.length > 0 && (
         <div className="graph-incomplete-banner" role="note">
@@ -652,9 +761,7 @@ export function SessionGraphCanvas({
 
       {loading && (
         <div className="graph-canvas graph-canvas--dimmed" role="status">
-          <p className="diagnostics-message">
-            Projetando fluxograma da sessão…
-          </p>
+          <p className="diagnostics-message">Carregando…</p>
         </div>
       )}
 
@@ -676,7 +783,7 @@ export function SessionGraphCanvas({
               <div className="graph-empty-actions">
                 <button
                   type="button"
-                  className="rail-primary-btn"
+                  className="rail-action-btn rail-action-btn--primary"
                   onClick={onOpenIntegration}
                 >
                   Abrir integração
@@ -699,7 +806,7 @@ export function SessionGraphCanvas({
           data-testid="graph-active-canvas"
           // biome-ignore lint/a11y/noNoninteractiveTabindex: canvas interativo de pan/zoom por teclado
           tabIndex={0}
-          aria-label="Área interativa do fluxograma. Arraste cards para reorganizar, arraste o fundo para mover ou use as setas; pressione 0 para ajustar."
+          aria-label="Canvas do fluxograma"
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={endPointerInteraction}
@@ -727,6 +834,7 @@ export function SessionGraphCanvas({
                   cy={gridStep / 2}
                   r={dotRadius}
                   className="graph-grid-dot"
+                  style={{ opacity: dotOpacity }}
                 />
               </pattern>
               <marker
@@ -778,17 +886,28 @@ export function SessionGraphCanvas({
             <g
               transform={`translate(${view.pan.x}, ${view.pan.y}) scale(${view.zoom})`}
             >
-              {/* Linhas de vida no layout de raias */}
-              {scene.lifelines.map((line) => (
-                <line
-                  key={`life:${line.actorId}`}
-                  x1={line.x}
-                  y1={line.y1}
-                  x2={line.x}
-                  y2={line.y2}
-                  className="graph-lifeline"
-                />
-              ))}
+              {/* Guias magnéticas de alinhamento estilo Obsidian Canvas */}
+              {alignmentGuides.map((guide) =>
+                guide.axis === 'x' ? (
+                  <line
+                    key={`guide:x:${guide.position}`}
+                    x1={guide.position}
+                    y1={guide.start}
+                    x2={guide.position}
+                    y2={guide.end}
+                    className="graph-alignment-guide"
+                  />
+                ) : (
+                  <line
+                    key={`guide:y:${guide.position}`}
+                    x1={guide.start}
+                    y1={guide.position}
+                    x2={guide.end}
+                    y2={guide.position}
+                    className="graph-alignment-guide"
+                  />
+                ),
+              )}
 
               {/* Conexões suaves agente -> ferramenta */}
               {scene.tethers.map((tether) => {
@@ -864,7 +983,6 @@ export function SessionGraphCanvas({
                     id: edge.id,
                     fromNodeId: edge.fromNodeId,
                     toNodeId: edge.toNodeId,
-                    ...(edge.message ? { messageId: edge.message.id } : {}),
                   });
 
                 return (
@@ -983,6 +1101,7 @@ export function SessionGraphCanvas({
                   'graph-tool',
                   selected ? 'graph-tool--selected' : '',
                   isDragging ? 'graph-tool--dragging' : '',
+                  collidedKeys.has(posKey) ? 'graph-tool--collided' : '',
                   isDimmed ? 'graph-tool--dimmed' : '',
                 ]
                   .filter(Boolean)
@@ -1090,6 +1209,7 @@ export function SessionGraphCanvas({
                   'graph-actor',
                   selected ? 'graph-actor--selected' : '',
                   isDragging ? 'graph-actor--dragging' : '',
+                  collidedKeys.has(posKey) ? 'graph-actor--collided' : '',
                   isDimmed ? 'graph-actor--dimmed' : '',
                 ]
                   .filter(Boolean)
@@ -1132,12 +1252,8 @@ export function SessionGraphCanvas({
                               : 'graph-actor-rect'
                       }
                     />
-                    <rect
-                      x={x + 1}
-                      y={y + 1}
-                      width={width - 2}
-                      height={24}
-                      rx={7}
+                    <path
+                      d={`M ${x + 8} ${y + 1} H ${x + width - 8} A 7 7 0 0 1 ${x + width - 1} ${y + 8} V ${y + 25} H ${x + 1} V ${y + 8} A 7 7 0 0 1 ${x + 8} ${y + 1} Z`}
                       className="graph-actor-band"
                     />
                     {accentClass && (
@@ -1150,23 +1266,7 @@ export function SessionGraphCanvas({
                         className={accentClass}
                       />
                     )}
-                    <line
-                      x1={x}
-                      y1={y + 25}
-                      x2={x + width}
-                      y2={y + 25}
-                      className="graph-actor-divider"
-                    />
-                    {/* Alça decorativa de arraste de 6 pontos no cabeçalho do card */}
-                    <g className="graph-actor-grip">
-                      <circle cx={x + 12} cy={y + 10} r={1} />
-                      <circle cx={x + 12} cy={y + 15.5} r={1} />
-                      <circle cx={x + 16} cy={y + 10} r={1} />
-                      <circle cx={x + 16} cy={y + 15.5} r={1} />
-                      <circle cx={x + 20} cy={y + 10} r={1} />
-                      <circle cx={x + 20} cy={y + 15.5} r={1} />
-                    </g>
-                    <text x={x + 26} y={y + 16.5} className="graph-actor-kind">
+                    <text x={x + 12} y={y + 16.5} className="graph-actor-kind">
                       {actorKindLabel(actor.kind)}
                       {actor.fidelity === 'inferred' ? ' · inferido' : ''}
                     </text>
@@ -1186,10 +1286,10 @@ export function SessionGraphCanvas({
                     <text x={x + 12} y={y + 68} className={statusClass}>
                       {symbol}{' '}
                       {actor.kind === 'user'
-                        ? `${actor.messageSentCount} enviadas`
-                        : `${actor.messageSentCount}↑ ${actor.messageReceivedCount}↓ · ${actor.toolInvocationCount} ${actor.toolInvocationCount === 1 ? 'ferramenta' : 'ferramentas'}`}
+                        ? `${actor.messageSentCount}↑`
+                        : `${actor.messageSentCount}↑ ${actor.messageReceivedCount}↓ · ${actor.toolInvocationCount}×`}
                       {actor.failedToolCount > 0
-                        ? ` (${actor.failedToolCount} ${actor.failedToolCount === 1 ? 'falha' : 'falhas'})`
+                        ? ` · ${actor.failedToolCount} erro`
                         : ''}
                     </text>
                   </g>
@@ -1197,66 +1297,6 @@ export function SessionGraphCanvas({
               })}
             </g>
           </svg>
-          <span className="graph-canvas-hint" aria-hidden="true">
-            Arraste cards · Scroll zoom · Arraste fundo pan
-          </span>
-          <fieldset
-            className="graph-pan-controls"
-            aria-label="Controles de navegação do canvas"
-          >
-            <button
-              type="button"
-              className="rail-action-btn graph-tool-btn graph-pan-btn"
-              aria-label="Mover canvas para a esquerda"
-              onClick={() =>
-                setView((v) => ({
-                  ...v,
-                  pan: { x: v.pan.x + PAN_STEP, y: v.pan.y },
-                }))
-              }
-            >
-              ←
-            </button>
-            <button
-              type="button"
-              className="rail-action-btn graph-tool-btn graph-pan-btn"
-              aria-label="Mover canvas para cima"
-              onClick={() =>
-                setView((v) => ({
-                  ...v,
-                  pan: { x: v.pan.x, y: v.pan.y + PAN_STEP },
-                }))
-              }
-            >
-              ↑
-            </button>
-            <button
-              type="button"
-              className="rail-action-btn graph-tool-btn graph-pan-btn"
-              aria-label="Mover canvas para baixo"
-              onClick={() =>
-                setView((v) => ({
-                  ...v,
-                  pan: { x: v.pan.x, y: v.pan.y - PAN_STEP },
-                }))
-              }
-            >
-              ↓
-            </button>
-            <button
-              type="button"
-              className="rail-action-btn graph-tool-btn graph-pan-btn"
-              aria-label="Mover canvas para a direita"
-              onClick={() =>
-                setView((v) => ({
-                  ...v,
-                  pan: { x: v.pan.x - PAN_STEP, y: v.pan.y },
-                }))
-              }
-            >
-              →
-            </button>
-          </fieldset>
         </div>
       )}
     </section>

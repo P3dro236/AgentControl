@@ -4,11 +4,7 @@ import {
   STANDARD_SKILL_CATEGORIES,
 } from '../../core/domain/skills';
 import { AiAssistedEditBar } from '../../shared/components/AiAssistedEditBar';
-import {
-  BookOpenIcon,
-  SparklesIcon,
-  TerminalIcon,
-} from '../../shared/components/Icons';
+import { SparklesIcon, TerminalIcon } from '../../shared/components/Icons';
 import {
   MarkdownEditorPane,
   type OpenMarkdownTab,
@@ -802,9 +798,7 @@ export function SkillsWorkspacePanel({
       return;
     }
     setFeedback(
-      ok
-        ? 'Markdown bruto copiado.'
-        : 'Área de transferência indisponível neste ambiente.',
+      ok ? 'Markdown bruto copiado.' : 'Área de transferência indisponível.',
     );
   };
 
@@ -859,14 +853,10 @@ export function SkillsWorkspacePanel({
     <div className="memory-workspace">
       <aside className="memory-sidebar" aria-label="Biblioteca de skills">
         <div className="files-block">
-          <div className="rail-section-header">
-            <BookOpenIcon size={14} />
-            <h2 className="panel-heading">Skills</h2>
-          </div>
-
           <fieldset
             className="memory-segmented"
             aria-label="Escopo da biblioteca de skills"
+            title={report?.rootPath}
           >
             <button
               type="button"
@@ -894,12 +884,6 @@ export function SkillsWorkspacePanel({
               Global
             </button>
           </fieldset>
-
-          {report && (
-            <p className="memory-root-path tabular" title={report.rootPath}>
-              {report.rootPath}
-            </p>
-          )}
 
           <div className="memory-sidebar-actions">
             <button
@@ -973,7 +957,7 @@ export function SkillsWorkspacePanel({
                     {cat.label}
                   </option>
                 ))}
-                <option value={CUSTOM_CATEGORY_VALUE}>Outra categoria…</option>
+                <option value={CUSTOM_CATEGORY_VALUE}>Outra…</option>
               </select>
               {newCategory === CUSTOM_CATEGORY_VALUE && (
                 <input
@@ -989,7 +973,7 @@ export function SkillsWorkspacePanel({
                 type="text"
                 className="memory-new-file-input"
                 aria-label="Descrição da nova skill"
-                placeholder="Descrição curta (opcional)"
+                placeholder="Descrição (opcional)"
                 value={newDescription}
                 onChange={(e) => setNewDescription(e.target.value)}
               />
@@ -1011,7 +995,7 @@ export function SkillsWorkspacePanel({
 
           {report?.truncated && (
             <p className="memory-field-caption" role="status">
-              Listagem truncada (limite de arquivos ou profundidade atingido).
+              Listagem truncada.
             </p>
           )}
 
@@ -1031,10 +1015,7 @@ export function SkillsWorkspacePanel({
 
         <div className="files-block files-block--tree">
           {groupedSkills.length === 0 ? (
-            <p className="memory-field-caption">
-              Nenhuma skill neste escopo. Crie, importe ou instale pelo
-              Terminal.
-            </p>
+            <p className="memory-field-caption">Sem skills.</p>
           ) : (
             groupedSkills.map(([categoryLabel, skills]) => (
               <div key={categoryLabel}>
@@ -1063,15 +1044,11 @@ export function SkillsWorkspacePanel({
                           <span className="tree-file-name">
                             {skill.displayName}
                           </span>
-                          <span
-                            className={
-                              hasConflict
-                                ? 'memory-slot-status memory-slot-status--empty tabular'
-                                : 'tree-file-meta tabular'
-                            }
-                          >
-                            {hasConflict ? 'conflito' : skill.slug}
-                          </span>
+                          {hasConflict && (
+                            <span className="memory-slot-status memory-slot-status--empty tabular">
+                              conflito
+                            </span>
+                          )}
                         </button>
                       </li>
                     );
@@ -1093,195 +1070,6 @@ export function SkillsWorkspacePanel({
           />
         )}
 
-        {activeSkill && (
-          <div className="skills-action-strip">
-            <span className="memory-field-caption tabular">
-              {activeSkill.categoryLabel} · {activeSkill.slug}
-            </span>
-            <div className="memory-editor-actions">
-              <button
-                type="button"
-                className="rail-action-btn"
-                disabled={saving || !activeTab}
-                onClick={() => {
-                  setAiEditOpen((prev) => !prev);
-                  setAiCreateOpen(false);
-                }}
-              >
-                <SparklesIcon size={12} /> Editar com IA
-              </button>
-              <button
-                type="button"
-                className="rail-action-btn"
-                disabled={saving}
-                onClick={() => {
-                  setDupSlug(`${activeSkill.slug}-copy`);
-                  setActiveAction((curr) =>
-                    curr === 'duplicate' ? null : 'duplicate',
-                  );
-                }}
-              >
-                Duplicar
-              </button>
-              <button
-                type="button"
-                className="rail-action-btn"
-                disabled={saving}
-                onClick={() => void handleExportSkill(activeSkill.relativePath)}
-              >
-                Exportar
-              </button>
-              {project && (
-                <button
-                  type="button"
-                  className="rail-action-btn"
-                  disabled={saving}
-                  onClick={() => {
-                    setTransferMode('copy');
-                    setTransferSlug(activeSkill.slug);
-                    setActiveAction((curr) =>
-                      curr === 'transfer' ? null : 'transfer',
-                    );
-                  }}
-                >
-                  Copiar/Mover escopo
-                </button>
-              )}
-              <button
-                type="button"
-                className="rail-action-btn"
-                disabled={saving}
-                onClick={() =>
-                  setActiveAction((curr) =>
-                    curr === 'delete' ? null : 'delete',
-                  )
-                }
-              >
-                Excluir
-              </button>
-            </div>
-          </div>
-        )}
-
-        {activeSkill && activeAction === 'duplicate' && (
-          <form
-            className="memory-confirm-bar"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void handleDuplicateSkill();
-            }}
-          >
-            <span>Duplicar para novo slug:</span>
-            <div className="memory-confirm-actions">
-              <input
-                type="text"
-                className="memory-new-file-input tabular"
-                aria-label="Slug da skill duplicada"
-                value={dupSlug}
-                onChange={(e) => setDupSlug(e.target.value)}
-              />
-              <button
-                type="submit"
-                className="rail-action-btn rail-action-btn--primary"
-                disabled={saving || dupSlug.trim().length === 0}
-              >
-                Confirmar cópia
-              </button>
-              <button
-                type="button"
-                className="rail-action-btn"
-                onClick={() => setActiveAction(null)}
-              >
-                Cancelar
-              </button>
-            </div>
-          </form>
-        )}
-
-        {activeSkill && activeAction === 'transfer' && project && (
-          <form
-            className="memory-confirm-bar"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void handleTransferSkill();
-            }}
-          >
-            <span>
-              Destino:{' '}
-              <strong>
-                {effectiveScope === 'project' ? 'Global' : project.name}
-              </strong>{' '}
-              (
-              {transferMode === 'copy'
-                ? 'Copiar mantém a skill original.'
-                : 'Mover grava no destino e remove o SKILL.md de origem.'}
-              )
-            </span>
-            <div className="memory-confirm-actions">
-              <select
-                className="memory-location-select"
-                aria-label="Operação de transferência"
-                value={transferMode}
-                onChange={(e) =>
-                  setTransferMode(e.target.value as SkillTransferMode)
-                }
-              >
-                <option value="copy">Copiar</option>
-                <option value="move">Mover</option>
-              </select>
-              <input
-                type="text"
-                className="memory-new-file-input tabular"
-                aria-label="Slug no escopo de destino"
-                value={transferSlug}
-                onChange={(e) => setTransferSlug(e.target.value)}
-              />
-              <button
-                type="submit"
-                className="rail-action-btn rail-action-btn--primary"
-                disabled={saving}
-              >
-                {transferMode === 'copy'
-                  ? 'Confirmar transferência'
-                  : 'Confirmar movimentação'}
-              </button>
-              <button
-                type="button"
-                className="rail-action-btn"
-                onClick={() => setActiveAction(null)}
-              >
-                Cancelar
-              </button>
-            </div>
-          </form>
-        )}
-
-        {activeSkill && activeAction === 'delete' && (
-          <div className="memory-confirm-bar" role="alert">
-            <span>
-              Excluir permanentemente{' '}
-              <code className="tabular">{activeSkill.relativePath}</code>?
-            </span>
-            <div className="memory-confirm-actions">
-              <button
-                type="button"
-                className="rail-action-btn rail-action-btn--primary"
-                disabled={saving}
-                onClick={() => void handleDeleteSkill()}
-              >
-                Confirmar exclusão
-              </button>
-              <button
-                type="button"
-                className="rail-action-btn"
-                onClick={() => setActiveAction(null)}
-              >
-                Cancelar
-              </button>
-            </div>
-          </div>
-        )}
-
         {activeSkill && activeTab && aiEditOpen && (
           <AiAssistedEditBar
             key={`${contextKey}:${activeTab.relativePath}`}
@@ -1291,9 +1079,7 @@ export function SkillsWorkspacePanel({
             projectName={project?.name ?? null}
             onApply={(updated) => {
               handleChangeContent(activeTab.relativePath, updated);
-              setFeedback(
-                'Alteração da IA aplicada ao editor (use Salvar para gravar ou Desfazer para reverter).',
-              );
+              setFeedback('Aplicado ao editor.');
             }}
             onClose={() => setAiEditOpen(false)}
           />
@@ -1306,7 +1092,186 @@ export function SkillsWorkspacePanel({
             saving={saving}
             feedback={feedback}
             editorAriaLabel="Editor de skill Markdown"
-            emptyMessage="Selecione uma skill na barra lateral para editar."
+            emptyMessage="Selecione uma skill."
+            showPathInToolbar={false}
+            extraActions={
+              activeSkill ? (
+                <>
+                  <button
+                    type="button"
+                    className="rail-action-btn"
+                    disabled={saving || !activeTab}
+                    onClick={() => {
+                      setAiEditOpen((prev) => !prev);
+                      setAiCreateOpen(false);
+                    }}
+                  >
+                    <SparklesIcon size={12} /> Editar com IA
+                  </button>
+                  <button
+                    type="button"
+                    className="rail-action-btn"
+                    disabled={saving}
+                    onClick={() => {
+                      setDupSlug(`${activeSkill.slug}-copy`);
+                      setActiveAction((curr) =>
+                        curr === 'duplicate' ? null : 'duplicate',
+                      );
+                    }}
+                  >
+                    Duplicar
+                  </button>
+                  <button
+                    type="button"
+                    className="rail-action-btn"
+                    disabled={saving}
+                    onClick={() =>
+                      void handleExportSkill(activeSkill.relativePath)
+                    }
+                  >
+                    Exportar
+                  </button>
+                  {project && (
+                    <button
+                      type="button"
+                      className="rail-action-btn"
+                      disabled={saving}
+                      onClick={() => {
+                        setTransferMode('copy');
+                        setTransferSlug(activeSkill.slug);
+                        setActiveAction((curr) =>
+                          curr === 'transfer' ? null : 'transfer',
+                        );
+                      }}
+                    >
+                      Copiar/Mover escopo
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="rail-action-btn"
+                    disabled={saving}
+                    onClick={() =>
+                      setActiveAction((curr) =>
+                        curr === 'delete' ? null : 'delete',
+                      )
+                    }
+                  >
+                    Excluir
+                  </button>
+                </>
+              ) : undefined
+            }
+            extraBanner={
+              activeSkill && activeAction === 'duplicate' ? (
+                <form
+                  className="memory-confirm-bar"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void handleDuplicateSkill();
+                  }}
+                >
+                  <span>Novo slug:</span>
+                  <div className="memory-confirm-actions">
+                    <input
+                      type="text"
+                      className="memory-new-file-input tabular"
+                      aria-label="Slug da skill duplicada"
+                      value={dupSlug}
+                      onChange={(e) => setDupSlug(e.target.value)}
+                    />
+                    <button
+                      type="submit"
+                      className="rail-action-btn rail-action-btn--primary"
+                      disabled={saving || dupSlug.trim().length === 0}
+                    >
+                      Confirmar cópia
+                    </button>
+                    <button
+                      type="button"
+                      className="rail-action-btn"
+                      onClick={() => setActiveAction(null)}
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                </form>
+              ) : activeSkill && activeAction === 'transfer' && project ? (
+                <form
+                  className="memory-confirm-bar"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void handleTransferSkill();
+                  }}
+                >
+                  <span>
+                    Destino:{' '}
+                    <strong>
+                      {effectiveScope === 'project' ? 'Global' : project.name}
+                    </strong>
+                  </span>
+                  <div className="memory-confirm-actions">
+                    <select
+                      className="memory-location-select"
+                      aria-label="Operação de transferência"
+                      value={transferMode}
+                      onChange={(e) =>
+                        setTransferMode(e.target.value as SkillTransferMode)
+                      }
+                    >
+                      <option value="copy">Copiar</option>
+                      <option value="move">Mover</option>
+                    </select>
+                    <input
+                      type="text"
+                      className="memory-new-file-input tabular"
+                      aria-label="Slug no escopo de destino"
+                      value={transferSlug}
+                      onChange={(e) => setTransferSlug(e.target.value)}
+                    />
+                    <button
+                      type="submit"
+                      className="rail-action-btn rail-action-btn--primary"
+                      disabled={saving}
+                    >
+                      {transferMode === 'copy'
+                        ? 'Confirmar transferência'
+                        : 'Confirmar movimentação'}
+                    </button>
+                    <button
+                      type="button"
+                      className="rail-action-btn"
+                      onClick={() => setActiveAction(null)}
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                </form>
+              ) : activeSkill && activeAction === 'delete' ? (
+                <div className="memory-confirm-bar" role="alert">
+                  <span>
+                    Excluir <code className="tabular">{activeSkill.slug}</code>?
+                  </span>
+                  <div className="memory-confirm-actions">
+                    <button
+                      type="button"
+                      className="rail-action-btn rail-action-btn--primary"
+                      disabled={saving}
+                      onClick={() => void handleDeleteSkill()}
+                    >
+                      Confirmar exclusão
+                    </button>
+                    <button
+                      type="button"
+                      className="rail-action-btn"
+                      onClick={() => setActiveAction(null)}
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                </div>
+              ) : undefined
+            }
             onSelectTab={(path) => {
               setActivePath(path);
               setActiveAction(null);

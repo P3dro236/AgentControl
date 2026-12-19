@@ -11,7 +11,7 @@ import {
 import type { PersistedEvent } from './event-query';
 import type { SessionRecord } from './session';
 
-export const GRAPH_LAYOUT_IDS = ['hierarchy', 'swimlanes', 'radial'] as const;
+export const GRAPH_LAYOUT_IDS = ['hierarchy', 'radial'] as const;
 
 export type GraphLayoutId = (typeof GRAPH_LAYOUT_IDS)[number];
 
@@ -28,27 +28,17 @@ export interface GraphLayoutSpec {
 export const GRAPH_LAYOUT_SPECS: readonly GraphLayoutSpec[] = [
   {
     id: 'hierarchy',
-    label: 'Hierárquico · Delegação',
+    label: 'Hierárquico',
     shortLabel: 'Hierárquico',
-    summary:
-      'Camadas por profundidade de delegação com curvas paralelas para ida e volta e ferramentas acopladas ao agente.',
-    bestFor: 'Delegação pai → subagente e visão estrutural.',
-  },
-  {
-    id: 'swimlanes',
-    label: 'Raias Temporais · Ida e Volta',
-    shortLabel: 'Raias',
-    summary:
-      'Colunas por ator com linhas de vida verticais e setas horizontais cronológicas para cada mensagem.',
-    bestFor: 'Ordem temporal e inspeção de mensagens de ida e volta.',
+    summary: 'Camadas por delegação com ferramentas acopladas.',
+    bestFor: 'Delegação pai → subagente.',
   },
   {
     id: 'radial',
-    label: 'Radial · Hub de Ferramentas',
+    label: 'Radial',
     shortLabel: 'Radial',
-    summary:
-      'Agente coordenador ao centro, subagentes em órbita interna e ferramentas agrupadas em arcos externos.',
-    bestFor: 'Associação de ferramentas por agente e sessões com alto leque.',
+    summary: 'Agente central com subagentes e ferramentas em órbita.',
+    bestFor: 'Ferramentas agrupadas por agente.',
   },
 ] as const;
 
@@ -1080,28 +1070,20 @@ export function projectSessionGraph(
   const incompleteDataReasons: string[] = [];
   if (session.observedLate) {
     incompleteDataReasons.push(
-      'Sessão observada tardiamente: eventos anteriores ao início da captura estão indisponíveis.',
+      'Sessão observada tardiamente: faltam eventos iniciais.',
     );
   }
   if (isTruncated) {
-    incompleteDataReasons.push(
-      'Limite de 5.000 eventos atingido para esta projeção; eventos excedentes não foram carregados.',
-    );
+    incompleteDataReasons.push('Limitado a 5.000 eventos.');
   }
   if (hasMissingToolStart) {
-    incompleteDataReasons.push(
-      'Algumas chamadas de ferramenta não possuem evento inicial registrado.',
-    );
+    incompleteDataReasons.push('Chamadas sem evento inicial.');
   }
   if (hasInferred || actorList.some((a) => a.fidelity === 'inferred')) {
-    incompleteDataReasons.push(
-      'Contém itens rotulados como inferidos quando faltaram metadados nativos.',
-    );
+    incompleteDataReasons.push('Contém dados inferidos.');
   }
   if (hasHiddenMessages) {
-    incompleteDataReasons.push(
-      'Algumas mensagens exibem apenas metadados (perfil Essencial ou conteúdo redigido).',
-    );
+    incompleteDataReasons.push('Mensagens restritas a metadados.');
   }
 
   const allFileChanges = [...fileChangesByEventId.values()].sort((a, b) =>

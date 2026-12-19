@@ -568,4 +568,201 @@ describe('HistoryWorkspacePanel', () => {
       }),
     );
   });
+
+  it('exibe barra de filtros gerais apenas em Visão geral evitando filtros duplicados nas subvisões e preserva estado ao retornar', async () => {
+    const project = createProjectFixture();
+    const [s1, s2] = createSessionsFixture();
+    const overview = createOverviewFixture(s1, s2);
+
+    setBridge({
+      getHistoryOverview: vi
+        .fn()
+        .mockResolvedValue({ ok: true, data: overview }),
+      getHistoryStorageInfo: vi
+        .fn()
+        .mockResolvedValue({ ok: true, data: createStorageFixture() }),
+      compareHistorySessions: vi.fn().mockResolvedValue({
+        ok: true,
+        data: createComparisonFixture(overview),
+      }),
+      searchHistoryEvents: vi.fn().mockResolvedValue({
+        ok: true,
+        data: {
+          totalMatching: 0,
+          limit: 50,
+          offset: 0,
+          hasMore: false,
+          events: [],
+        },
+      }),
+      exportHistoryReport: vi.fn(),
+      exportHistoryProjectJson: vi.fn(),
+      deleteHistorySession: vi.fn(),
+    });
+
+    render(
+      <HistoryWorkspacePanel
+        project={project}
+        onInspectSessionInGraph={vi.fn()}
+        onSessionDeleted={vi.fn()}
+      />,
+    );
+
+    await screen.findByText(/Armazenamento local:/);
+    const overviewSearch = screen.getByLabelText(
+      'Pesquisar sessões, ferramentas, atores ou arquivos',
+    ) as HTMLInputElement;
+    fireEvent.change(overviewSearch, { target: { value: 'filtro-salvo' } });
+
+    // Em Pesquisa de eventos, apenas 1 barra de filtros existe (a específica de eventos).
+    fireEvent.click(screen.getByRole('tab', { name: 'Pesquisa de eventos' }));
+    expect(
+      screen.queryByLabelText(
+        'Pesquisar sessões, ferramentas, atores ou arquivos',
+      ),
+    ).toBeNull();
+    expect(document.querySelectorAll('.history-filter-bar').length).toBe(1);
+
+    // Em Comparar execuções e Relatório e plano, nenhuma barra de filtros geral polui a tela.
+    fireEvent.click(screen.getByRole('tab', { name: 'Comparar execuções' }));
+    expect(document.querySelectorAll('.history-filter-bar').length).toBe(0);
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Relatório e plano' }));
+    expect(document.querySelectorAll('.history-filter-bar').length).toBe(0);
+
+    // Ao voltar para Visão geral, a barra retorna com o valor digitado preservado.
+    fireEvent.click(screen.getByRole('tab', { name: 'Visão geral' }));
+    expect(
+      (
+        screen.getByLabelText(
+          'Pesquisar sessões, ferramentas, atores ou arquivos',
+        ) as HTMLInputElement
+      ).value,
+    ).toBe('filtro-salvo');
+  });
+
+  it('isola rascunhos não aplicados na exportação/pesquisa e exibe chip Filtro ativo + Limpar filtro nas subvisões quando há recorte aplicado', async () => {
+    const project = createProjectFixture();
+    const [s1, s2] = createSessionsFixture();
+    const unfilteredOverview = createOverviewFixture(s1, s2);
+    const filteredOverview: ProjectAnalyticsOverview = {
+      ...unfilteredOverview,
+      filter: {
+        projectId: 'proj-1',
+        query: 'falha',
+        fromDate: '2026-12-18',
+      },
+      matchingSessionCount: 1,
+      sessions: [
+        unfilteredOverview
+          .sessions[0] as (typeof unfilteredOverview.sessions)[number],
+      ],
+    };
+
+    const getHistoryOverviewMock = vi
+      .fn()
+      .mockImplementation(async (filter: { query?: string }) => ({
+        ok: true,
+        data: filter.query ? filteredOverview : unfilteredOverview,
+      }));
+    const searchEventsMock = vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        totalMatching: 0,
+        limit: 50,
+        offset: 0,
+        hasMore: false,
+        events: [],
+      },
+    });
+    const exportReportMock = vi.fn().mockResolvedValue({
+      ok: true,
+      data: { canceled: true },
+    });
+
+    setBridge({
+      getHistoryOverview: getHistoryOverviewMock,
+      getHistoryStorageInfo: vi
+        .fn()
+        .mockResolvedValue({ ok: true, data: createStorageFixture() }),
+      compareHistorySessions: vi.fn().mockResolvedValue({
+        ok: true,
+        data: createComparisonFixture(unfilteredOverview),
+      }),
+      searchHistoryEvents: searchEventsMock,
+      exportHistoryReport: exportReportMock,
+      exportHistoryProjectJson: vi.fn(),
+      deleteHistorySession: vi.fn(),
+    });
+
+    render(
+      <HistoryWorkspacePanel
+        project={project}
+        onInspectSessionInGraph={vi.fn()}
+        onSessionDeleted={vi.fn()}
+      />,
+    );
+
+    await screen.findByText(/Armazenamento local:/);
+
+    // 1. Digitar rascunho SEM clicar em Aplicar filtros não marca Filtro ativo nem contamina exportação/pesquisa.
+    fireEvent.change(
+      screen.getByLabelText(
+        'Pesquisar sessões, ferramentas, atores ou arquivos',
+      ),
+      { target: { value: 'rascunho-nao-aplicado' } },
+    );
+    fireEvent.change(screen.getByLabelText('Data inicial'), {
+      target: { value: '2026-12-01' },
+    });
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Relatório e plano' }));
+    expect(screen.queryByText('Filtro ativo')).toBeNull();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Exportar relatório (.md)' }),
+    );
+    await waitFor(() => {
+      expect(exportReportMock).toHaveBeenCalledWith({
+        projectId: 'proj-1',
+        mode: 'overview',
+        filter: {},
+      });
+    });
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Pesquisa de eventos' }));
+    await waitFor(() => {
+      expect(searchEventsMock).toHaveBeenCalledTimes(1);
+    });
+    expect(searchEventsMock.mock.calls[0]?.[0]).not.toHaveProperty('fromDate');
+
+    // 2. Ao aplicar filtro em Visão geral e navegar para Relatório e plano, exibe Filtro ativo + Limpar filtro.
+    fireEvent.click(screen.getByRole('tab', { name: 'Visão geral' }));
+    fireEvent.change(
+      screen.getByLabelText(
+        'Pesquisar sessões, ferramentas, atores ou arquivos',
+      ),
+      { target: { value: 'falha' } },
+    );
+    fireEvent.change(screen.getByLabelText('Data inicial'), {
+      target: { value: '2026-12-18' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Aplicar filtros' }));
+    await waitFor(() => {
+      expect(getHistoryOverviewMock).toHaveBeenLastCalledWith({
+        projectId: 'proj-1',
+        query: 'falha',
+        fromDate: '2026-12-18',
+      });
+    });
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Relatório e plano' }));
+    expect(screen.getByText('Filtro ativo')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Limpar filtro' }));
+    await waitFor(() => {
+      expect(getHistoryOverviewMock).toHaveBeenLastCalledWith({
+        projectId: 'proj-1',
+      });
+    });
+    expect(screen.queryByText('Filtro ativo')).toBeNull();
+  });
 });

@@ -242,8 +242,7 @@ export function AiSettingsSection({
         <h2 className="panel-heading">Provedor de IA</h2>
       </div>
       <p className="drawer-item-detail">
-        Opcional. Chamadas HTTPS saem apenas do processo principal após revisão
-        do escopo enviado. Nenhuma chave é salva em SQLite.
+        Opcional. Envio após confirmação; chaves no cofre do SO.
       </p>
 
       <form
@@ -265,14 +264,14 @@ export function AiSettingsSection({
           >
             {providers.map((spec) => (
               <option key={spec.id} value={spec.id}>
-                {spec.label} ({spec.host})
+                {spec.label}
               </option>
             ))}
           </select>
         </label>
 
         <div className="ai-field">
-          <span className="memory-field-caption">Modelo (lista ou manual)</span>
+          <span className="memory-field-caption">Modelo</span>
           <select
             className="memory-location-select tabular"
             aria-label="Selecionar modelo sugerido"
@@ -283,7 +282,7 @@ export function AiSettingsSection({
               }
             }}
           >
-            <option value="">Personalizado / digitar abaixo</option>
+            <option value="">Personalizado</option>
             {availableModels.map((m) => (
               <option key={m} value={m}>
                 {m}

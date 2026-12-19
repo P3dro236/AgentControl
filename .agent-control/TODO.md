@@ -7,7 +7,7 @@ Lista viva de investigações, pendências, implementações planejadas, problem
 - [x] Escolher **runtime desktop** multiplataforma (Windows e Linux), estratégia de IPC seguro UI/processo local e empacotamento *(Electron + `electron-vite` — ADR-0004)*.
 - [x] Escolher **bundler**, linter, formatador e framework de testes para o projeto React + TypeScript *(Vite, Biome, Vitest)*.
 - [x] Escolher **banco de dados local** para eventos, sessões e índices *(SQLite via `node:sqlite` — ADR-0005)*.
-- [x] Avaliar **biblioteca de grafo** e algoritmos de layout para múltiplos modos selecionáveis *(ADR-0007: SVG/React sem dependências + `hierarchy`, `swimlanes`, `radial`)*.
+- [x] Avaliar **biblioteca de grafo** e algoritmos de layout para múltiplos modos selecionáveis *(ADR-0007: SVG/React sem dependências + `hierarchy`, `radial`)*.
 - [x] Investigar o **formato e mecanismo real de log/configuração do Antigravity** *(ADR-0006: Lifecycle Hooks + `transcript.jsonl`)*.
 - [x] Definir estratégia para **detecção de sessões em andamento** e sinalização de observação tardia *(descoberta passiva em `brain/` + `observedLate`)*.
 - [ ] Definir estratégia de **correlação de delegação** quando faltarem IDs nativos.

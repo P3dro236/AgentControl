@@ -191,9 +191,7 @@ export function AiAssistedEditBar({
       <div className="ai-edit-header">
         <div className="rail-section-header">
           <SparklesIcon size={14} />
-          <strong className="panel-heading">
-            Editar com IA · <span className="tabular">{documentPath}</span>
-          </strong>
+          <strong className="panel-heading">Editar com IA</strong>
         </div>
         <button
           type="button"
@@ -213,14 +211,11 @@ export function AiAssistedEditBar({
             void handleOpenScope();
           }}
         >
-          <p className="memory-field-caption">
-            Descreva a alteração desejada. O diff gerado só é aplicado após sua
-            revisão.
-          </p>
+          <p className="memory-field-caption">Descreva a alteração desejada.</p>
           <textarea
             className="memory-new-file-input ai-textarea"
             aria-label="Instrução de edição para a IA"
-            placeholder="Ex.: adicione seção de verificação e corrija títulos"
+            placeholder="Ex.: resumir seções e corrigir títulos"
             rows={2}
             value={instruction}
             onChange={(e) => setInstruction(e.target.value)}
@@ -258,7 +253,7 @@ export function AiAssistedEditBar({
           <div className="ai-scope-header">
             <span className="memory-feedback">{proposal.summary}</span>
             <fieldset
-              className="memory-segmented"
+              className="memory-segmented memory-segmented--3"
               aria-label="Modo de revisão da edição proposta"
             >
               <button
@@ -303,14 +298,10 @@ export function AiAssistedEditBar({
           {previewMode === 'diff' && diffResult && (
             <div className="ai-diff-body">
               {diffResult.status === 'unchanged' ? (
-                <p className="memory-field-caption">
-                  Nenhuma diferença textual detectada em relação ao documento
-                  atual.
-                </p>
+                <p className="memory-field-caption">Sem diferenças.</p>
               ) : diffResult.status === 'too-large' ? (
                 <p className="memory-field-caption">
-                  Diff muito extenso para visualização linha a linha. Inspecione
-                  nos modos Visual ou Raw.
+                  Diff extenso. Use Visual ou Raw.
                 </p>
               ) : (
                 <div className="diff-hunks">
@@ -331,16 +322,14 @@ export function AiAssistedEditBar({
                                   : 'diff-line tabular'
                             }
                           >
-                            <span className="diff-line-sign">
+                            <span className="diff-sign">
                               {line.kind === 'add'
                                 ? '+'
                                 : line.kind === 'remove'
-                                  ? '-'
+                                  ? '−'
                                   : ' '}
                             </span>
-                            <span className="diff-line-content">
-                              {line.content}
-                            </span>
+                            <span className="diff-code">{line.content}</span>
                           </div>
                         ))}
                       </div>

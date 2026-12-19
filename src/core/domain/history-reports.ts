@@ -84,10 +84,9 @@ export function buildOverviewRecommendations(params: {
       {
         id: 'empty-scope',
         priority: 'informativa',
-        title: 'Nenhuma sessão no recorte atual',
-        evidence: '0 sessões correspondem aos filtros aplicados.',
-        action:
-          'Amplie o período ou limpe os filtros para gerar recomendações baseadas em execuções gravadas.',
+        title: 'Sem sessões no recorte',
+        evidence: '0 sessões correspondem aos filtros.',
+        action: 'Amplie o período ou limpe os filtros.',
       },
     ];
   }
@@ -109,9 +108,9 @@ export function buildOverviewRecommendations(params: {
       recs.push({
         id: `tool-failure-${top.toolName}`,
         priority: isHigh ? 'alta' : 'media',
-        title: `Reduzir falhas na ferramenta ${top.toolName}`,
-        evidence: `${top.failed} falha(s) em ${top.invocations} invocação(ões) (${rateText} das execuções encerradas).`,
-        action: `Inspecione os eventos tool.failed de ${top.toolName} na aba Pesquisa de eventos e documente pré-condições/flags corretas nas instruções operacionais do projeto.`,
+        title: `Reduzir falhas em ${top.toolName}`,
+        evidence: `${top.failed}/${top.invocations} falhas (${rateText}).`,
+        action: `Revise eventos tool.failed de ${top.toolName} em Pesquisa de eventos.`,
       });
     }
   }
@@ -123,10 +122,10 @@ export function buildOverviewRecommendations(params: {
         params.failedSessions >= 2 || (params.terminalFailureRate ?? 0) >= 0.2
           ? 'alta'
           : 'media',
-      title: 'Investigar encerramentos com falha',
-      evidence: `${params.failedSessions} sessão(ões) com falha (${formatPercent(params.terminalFailureRate)} das encerradas) e ${params.totalAgentFailures} falha(s) de agente.`,
+      title: 'Investigar sessões com falha',
+      evidence: `${params.failedSessions} sessões com falha (${formatPercent(params.terminalFailureRate)}) e ${params.totalAgentFailures} falhas de agente.`,
       action:
-        'Compare uma sessão com falha contra uma sessão concluída com sucesso em Comparar execuções para isolar divergências de ferramentas e arquivos.',
+        'Compare uma sessão falha com uma concluída em Comparar execuções.',
     });
   }
 
@@ -134,10 +133,10 @@ export function buildOverviewRecommendations(params: {
     recs.push({
       id: 'observed-late',
       priority: 'media',
-      title: 'Configurar captura antes do início das sessões',
-      evidence: `${params.observedLateSessions} de ${params.matchingSessionCount} sessão(ões) foram observadas tardiamente (sem session.started nativo).`,
+      title: 'Ativar captura antes da sessão',
+      evidence: `${params.observedLateSessions}/${params.matchingSessionCount} sessões observadas tardiamente.`,
       action:
-        'Verifique na aba Integração e Eventos se os Lifecycle Hooks do harness estão ativos para registrar o início e o término nativos de cada execução.',
+        'Ative os hooks em Integração e Eventos para capturar início e fim.',
     });
   }
 
@@ -145,10 +144,9 @@ export function buildOverviewRecommendations(params: {
     recs.push({
       id: 'adapter-diagnostics',
       priority: 'media',
-      title: 'Revisar diagnósticos emitidos pelo adaptador',
-      evidence: `${params.totalDiagnostics} evento(s) adapter.diagnostic registrados no recorte.`,
-      action:
-        'Filtre a categoria Diagnóstico em Pesquisa de eventos para verificar linhas truncadas, eventos desconhecidos ou erros de leitura de transcript.',
+      title: 'Revisar diagnósticos do adaptador',
+      evidence: `${params.totalDiagnostics} diagnósticos no recorte.`,
+      action: 'Filtre Diagnóstico em Pesquisa de eventos.',
     });
   }
 
@@ -159,9 +157,9 @@ export function buildOverviewRecommendations(params: {
     recs.push({
       id: `tool-latency-${slowTool.toolName}`,
       priority: 'informativa',
-      title: `Avaliar pico de latência em ${slowTool.toolName}`,
-      evidence: `Duração máxima medida de ${formatDurationMs(slowTool.maxDurationMs)} (média ${formatDurationMs(slowTool.avgDurationMs)} em ${slowTool.measuredCount} execução(ões)).`,
-      action: `Considere dividir chamadas longas de ${slowTool.toolName} ou restringir o escopo de arquivos/comandos.`,
+      title: `Latência alta em ${slowTool.toolName}`,
+      evidence: `Máx ${formatDurationMs(slowTool.maxDurationMs)} (média ${formatDurationMs(slowTool.avgDurationMs)}).`,
+      action: `Divida chamadas longas de ${slowTool.toolName}.`,
     });
   }
 
@@ -169,10 +167,9 @@ export function buildOverviewRecommendations(params: {
     recs.push({
       id: 'truncated-scan',
       priority: 'informativa',
-      title: 'Refinar recorte por período',
-      evidence: `A varredura analítica atingiu o limite de ${MAX_ANALYTICS_EVENTS.toLocaleString('pt-BR')} eventos mais recentes.`,
-      action:
-        'Aplique filtros de data (De/Até) para analisar períodos específicos sem truncamento.',
+      title: 'Filtrar por período',
+      evidence: `Limite de ${MAX_ANALYTICS_EVENTS.toLocaleString('pt-BR')} eventos atingido.`,
+      action: 'Use datas inicial/final para evitar truncamento.',
     });
   }
 
@@ -180,10 +177,9 @@ export function buildOverviewRecommendations(params: {
     recs.push({
       id: 'clean-scope',
       priority: 'informativa',
-      title: 'Nenhuma falha ou anomalia detectada no recorte',
-      evidence: `${params.matchingSessionCount} sessão(ões) analisada(s) sem falhas de sessão, agente, ferramenta ou diagnósticos.`,
-      action:
-        'Mantenha o monitoramento ativo. Use Comparar execuções sempre que introduzir novas regras ou workflows.',
+      title: 'Sem falhas no recorte',
+      evidence: `${params.matchingSessionCount} sessões sem falhas ou alertas.`,
+      action: 'Use Comparar execuções ao alterar regras ou fluxos.',
     });
   }
 

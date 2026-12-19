@@ -76,6 +76,28 @@ describe('ai domain', () => {
       code: 'DEPRECATED_MODEL',
       suggestedReplacement: DEFAULT_GEMINI_MODEL,
     });
+
+    for (const nonText of [
+      'lyria-realtime-exp',
+      'models/imagen-4.0-generate-001',
+      'veo-3.0-generate-001',
+      'gemini-embedding-001',
+      'gemini-4-tts',
+      'genie-4',
+      'gemini-4-live',
+      'aqa',
+      'aqa-v1',
+      'gemini-computer-use',
+    ]) {
+      expect(normalizeOrRejectModelId('google-gemini', nonText)).toMatchObject({
+        ok: false,
+        code: 'INVALID_MODEL_ID',
+      });
+    }
+
+    expect(
+      normalizeOrRejectModelId('google-gemini', 'gemini-4-aquarium'),
+    ).toEqual({ ok: true, model: 'gemini-4-aquarium' });
   });
 
   it('builds deterministic questionnaire, generation, and edit prompt packages', () => {

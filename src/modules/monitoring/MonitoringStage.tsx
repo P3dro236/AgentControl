@@ -196,6 +196,7 @@ export function MonitoringStage({
         <button
           type="button"
           className="stage-bar-icon-btn"
+          title="Alternar barra lateral (Ctrl+B)"
           aria-label={
             railOpen ? 'Recolher barra lateral' : 'Expandir barra lateral'
           }
@@ -237,9 +238,9 @@ export function MonitoringStage({
         </div>
 
         <div className="stage-bar-right">
-          <span className="stage-project-label">
-            {selectedProject ? selectedProject.name : 'Monitoramento'}
-          </span>
+          {selectedProject && (
+            <span className="stage-project-label">{selectedProject.name}</span>
+          )}
           <button
             type="button"
             className={`live-sync-btn live-sync-btn--${liveSyncState}`}
@@ -350,8 +351,7 @@ export function MonitoringStage({
                 >
                   <div className="diagnostics-header">
                     <h2 id="events-heading" className="panel-heading">
-                      Eventos persistidos · {selectedProject.name} (
-                      {events.length})
+                      Eventos ({events.length})
                     </h2>
                     <button
                       type="button"
@@ -364,9 +364,7 @@ export function MonitoringStage({
 
                   {events.length === 0 ? (
                     <p className="diagnostics-message">
-                      Nenhum evento persistido para este projeto ainda. Crie ou
-                      edite um arquivo no diretório monitorado para registrar
-                      eventos reais.
+                      Sem eventos registrados.
                     </p>
                   ) : (
                     <ul className="events-list">
@@ -402,10 +400,7 @@ export function MonitoringStage({
                 </section>
               </>
             ) : (
-              <p className="diagnostics-message">
-                Registre ou selecione um projeto na barra lateral para
-                configurar o Antigravity e consultar eventos persistidos.
-              </p>
+              <p className="diagnostics-message">Selecione um projeto.</p>
             )}
           </div>
         )}

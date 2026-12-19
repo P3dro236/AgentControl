@@ -631,6 +631,7 @@ export function App() {
               ? 'options-corner-btn options-corner-btn--active'
               : 'options-corner-btn'
           }
+          title="Opções (Ctrl+.)"
           aria-expanded={optionsOpen}
           aria-controls="workspace-options-view"
           onClick={toggleOptions}
@@ -681,22 +682,7 @@ export function App() {
           </span>
         )}
 
-        {selectedProject && (
-          <>
-            <span className="status-bar-sep" aria-hidden="true">
-              ·
-            </span>
-            <span className="status-bar-item status-bar-project">
-              {selectedProject.name}
-            </span>
-          </>
-        )}
-
         <span className="status-bar-spacer" />
-
-        <span className="status-bar-hint tabular" aria-hidden="true">
-          Ctrl+B · Ctrl+.
-        </span>
 
         <button
           type="button"

@@ -378,8 +378,7 @@ export function MarkdownRenderer({
   if (parsed.frontmatter.length === 0 && parsed.blocks.length === 0) {
     return (
       <div className="md-empty">
-        Documento vazio. Use o menu <strong>⋯</strong> para alternar para o modo
-        Raw e escrever conteúdo Markdown.
+        Documento vazio. Alterne para Raw em <strong>⋯</strong> para editar.
       </div>
     );
   }

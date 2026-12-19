@@ -6,8 +6,10 @@ import {
 import {
   actorPositionKey,
   applyPositionOverrides,
+  computeAlignmentSnap,
   computePositionedGraph,
   GRAPH_GRID_SNAP,
+  resolveDragCollisionOverrides,
   snapToGrid,
   toolPositionKey,
 } from '../../src/modules/graph/graph-layouts';
@@ -157,7 +159,7 @@ const SAMPLE_GRAPH: SessionGraphModel = {
   timeline: [],
 };
 
-describe('computePositionedGraph (3 layouts)', () => {
+describe('computePositionedGraph (2 layouts)', () => {
   it('produz coordenadas finitas e caminhos distintos para ida e volta em todos os layouts', () => {
     for (const layout of GRAPH_LAYOUT_IDS) {
       const scene = computePositionedGraph(SAMPLE_GRAPH, layout);
@@ -176,16 +178,10 @@ describe('computePositionedGraph (3 layouts)', () => {
 
       // Pares bidirecionais devem ter rotulos/curvas geometricamente separados.
       const [e0, e1] = scene.edges;
-      if (e0 && e1 && (layout === 'hierarchy' || layout === 'radial')) {
+      if (e0 && e1) {
         expect(
           Math.hypot(e0.labelX - e1.labelX, e0.labelY - e1.labelY),
         ).toBeGreaterThan(10);
-      }
-
-      if (layout === 'swimlanes') {
-        expect(scene.lifelines).toHaveLength(3);
-      } else {
-        expect(scene.lifelines).toHaveLength(0);
       }
     }
   });
@@ -205,7 +201,7 @@ describe('computePositionedGraph (3 layouts)', () => {
     expect(scene.height).toBeGreaterThan(0);
   });
 
-  it('evita sobreposicao entre atores e ferramentas em grafo denso nos 3 layouts', () => {
+  it('evita sobreposicao entre atores e ferramentas em grafo denso nos 2 layouts', () => {
     const subagents = Array.from({ length: 6 }, (_, i) => ({
       id: `sub-${i + 1}`,
       kind: 'subagent' as const,
@@ -318,7 +314,7 @@ describe('computePositionedGraph (3 layouts)', () => {
     }
   });
 
-  it('aplica overrides de posicao movendo ferramentas filhas e recalculando arestas e raias', () => {
+  it('aplica overrides de posicao movendo ferramentas filhas e recalculando arestas', () => {
     const baseHierarchy = computePositionedGraph(SAMPLE_GRAPH, 'hierarchy');
     const mainActor = baseHierarchy.actors.find(
       (a) => a.actor.id === 'main-agent',
@@ -352,38 +348,144 @@ describe('computePositionedGraph (3 layouts)', () => {
     expect(movedTool.y).toBe(mainTool.y + 80);
     expect(movedEdge.d).not.toBe(baseEdge.d);
     expect(movedEdge.sourceAnchor).not.toEqual(baseEdge.sourceAnchor);
-
-    const baseSwim = computePositionedGraph(SAMPLE_GRAPH, 'swimlanes');
-    const swimActor = baseSwim.actors.find((a) => a.actor.id === 'main-agent');
-    if (!swimActor) {
-      throw new Error('Ator base ausente no layout de raias');
-    }
-    const movedSwim = applyPositionOverrides(baseSwim, {
-      [actorPositionKey('main-agent')]: {
-        x: swimActor.x + 120,
-        y: swimActor.y + 999,
-      },
-    });
-    const movedSwimActor = movedSwim.actors.find(
-      (a) => a.actor.id === 'main-agent',
-    );
-    const movedLifeline = movedSwim.lifelines.find(
-      (l) => l.actorId === 'main-agent',
-    );
-    if (!movedSwimActor || !movedLifeline) {
-      throw new Error('Ator ou linha de vida ausente apos override em raias');
-    }
-    expect(movedSwimActor.x).toBe(swimActor.x + 120);
-    expect(movedSwimActor.y).toBe(swimActor.y);
-    expect(movedLifeline.x).toBe(movedSwimActor.x + movedSwimActor.width / 2);
   });
 
   it('alinha coordenadas com snapToGrid', () => {
+    expect(GRAPH_GRID_SNAP).toBe(24);
     expect(snapToGrid(0)).toBe(0);
-    expect(snapToGrid(7)).toBe(0);
-    expect(snapToGrid(9)).toBe(GRAPH_GRID_SNAP);
-    expect(snapToGrid(31)).toBe(32);
+    expect(snapToGrid(11)).toBe(0);
+    expect(snapToGrid(13)).toBe(GRAPH_GRID_SNAP);
+    expect(snapToGrid(35)).toBe(24);
     expect(snapToGrid(22, 10)).toBe(20);
+  });
+
+  it('calcula snap magnetico e guias de alinhamento estilo Obsidian', () => {
+    const others = [{ x: 300, y: 200, width: 228, height: 84 }];
+
+    // Borda esquerda a 4px de distancia -> encaixa em x=300 e emite guia vertical.
+    const leftSnap = computeAlignmentSnap(
+      { x: 304, y: 60, width: 228, height: 84 },
+      others,
+      6,
+    );
+    expect(leftSnap.x).toBe(300);
+    expect(leftSnap.y).toBe(60);
+    expect(leftSnap.guides).toHaveLength(1);
+    expect(leftSnap.guides[0]).toMatchObject({ axis: 'x', position: 300 });
+
+    // Fora do limiar -> nao altera nem cria guias.
+    const miss = computeAlignmentSnap(
+      { x: 320, y: 60, width: 228, height: 84 },
+      others,
+      6,
+    );
+    expect(miss.x).toBe(320);
+    expect(miss.y).toBe(60);
+    expect(miss.guides).toEqual([]);
+  });
+
+  it('resolve colisoes em tempo real empurrando vizinhos sem deslocar o card arrastado', () => {
+    const base = computePositionedGraph(SAMPLE_GRAPH, 'hierarchy');
+    const main = base.actors.find((a) => a.actor.id === 'main-agent');
+    const sub = base.actors.find((a) => a.actor.id === 'sub-1');
+    if (!main || !sub) {
+      throw new Error('Fixture SAMPLE_GRAPH sem main-agent ou sub-1');
+    }
+
+    // Arrasta main-agent diretamente sobre a coordenada de sub-1.
+    const desired = { x: sub.x, y: sub.y };
+    const result = resolveDragCollisionOverrides(
+      base,
+      {},
+      actorPositionKey('main-agent'),
+      desired,
+    );
+    expect(result.collidedKeys).toContain(actorPositionKey('sub-1'));
+
+    const resolved = applyPositionOverrides(base, result.overrides);
+    const movedMain = resolved.actors.find((a) => a.actor.id === 'main-agent');
+    const pushedSub = resolved.actors.find((a) => a.actor.id === 'sub-1');
+    if (!movedMain || !pushedSub) {
+      throw new Error('Atores ausentes apos colisao');
+    }
+
+    // O card arrastado permanece exatamente na posicao do ponteiro.
+    expect(movedMain.x).toBe(desired.x);
+    expect(movedMain.y).toBe(desired.y);
+
+    // O vizinho foi empurrado mantendo afastamento minimo (sem sobreposicao).
+    const overlapX =
+      Math.min(movedMain.x + movedMain.width, pushedSub.x + pushedSub.width) -
+      Math.max(movedMain.x, pushedSub.x);
+    const overlapY =
+      Math.min(movedMain.y + movedMain.height, pushedSub.y + pushedSub.height) -
+      Math.max(movedMain.y, pushedSub.y);
+    expect(overlapX < 0 || overlapY < 0).toBe(true);
+
+    // Perto da borda (x: 10, y: 10), nao teleporta para PADDING.
+    const nearEdge = resolveDragCollisionOverrides(
+      base,
+      {},
+      actorPositionKey('main-agent'),
+      { x: 10, y: 10 },
+    );
+    expect(nearEdge.overrides[actorPositionKey('main-agent')]).toEqual({
+      x: 10,
+      y: 10,
+    });
+
+    // Arrastar ferramenta contra ator que possui pilula filha a direita:
+    // a pilula filha acompanha o pai com delta exato, sem duplo deslocamento nem override proprio.
+    const baseTool = SAMPLE_GRAPH.tools[0];
+    if (!baseTool) {
+      throw new Error('Fixture SAMPLE_GRAPH sem tool base');
+    }
+    const toolGraph: SessionGraphModel = {
+      ...SAMPLE_GRAPH,
+      tools: [
+        baseTool,
+        {
+          ...baseTool,
+          id: 'tool:sub-1:search_files',
+          agentId: 'sub-1',
+          toolName: 'search_files',
+        },
+      ],
+    };
+    const toolBase = computePositionedGraph(toolGraph, 'hierarchy');
+    const subActor = toolBase.actors.find((a) => a.actor.id === 'sub-1');
+    const childTool = toolBase.tools.find(
+      (t) => t.tool.id === 'tool:sub-1:search_files',
+    );
+    const intruderTool = toolBase.tools.find((t) => t.tool.id === baseTool.id);
+    if (!subActor || !childTool || !intruderTool) {
+      throw new Error('Fixture de colisao ferramenta->ator incompleta');
+    }
+    const pushResult = resolveDragCollisionOverrides(
+      toolBase,
+      {},
+      toolPositionKey(baseTool.id),
+      { x: subActor.x + 12, y: subActor.y + 20 },
+    );
+    expect(
+      pushResult.overrides[toolPositionKey('tool:sub-1:search_files')],
+    ).toBeUndefined();
+    const afterPush = applyPositionOverrides(toolBase, pushResult.overrides);
+    const pushedSubActor = afterPush.actors.find((a) => a.actor.id === 'sub-1');
+    const movedChildTool = afterPush.tools.find(
+      (t) => t.tool.id === 'tool:sub-1:search_files',
+    );
+    if (!pushedSubActor || !movedChildTool) {
+      throw new Error('Atores/ferramentas ausentes apos empurrao por tool');
+    }
+    expect(movedChildTool.x - childTool.x).toBeCloseTo(
+      pushedSubActor.x - subActor.x,
+      1,
+    );
+    expect(movedChildTool.y - childTool.y).toBeCloseTo(
+      pushedSubActor.y - subActor.y,
+      1,
+    );
   });
 
   it('posiciona ferramentas orfas sem empilhar, tolera ciclos de delegacao e preserva tool com override proprio', () => {

@@ -29,7 +29,7 @@ Este documento registra **somente** decisões de experiência, navegação e flu
 - **Pan, zoom e enquadramento (`SessionGraphCanvas`):** controles de zoom (`40%` a `180%`, passo `15%`), reset para `100%`, `Ajustar` (`fitToView`) e navegação/pan no canvas via setas do teclado (`ArrowLeft`, `ArrowRight`, `ArrowUp`, `ArrowDown`, `+`, `-`, `0`).
 - **Sincronização ao vivo (`useLiveCaptureSync`):** controle persistente na barra superior para ativar/disparar sincronização incremental de eventos em tempo real.
 - Seleção de agente abre **painel lateral** com detalhes, mensagens, ferramentas, arquivos e histórico disponíveis.
-- **Configurabilidade:** 3 layouts implementados sobre o mesmo `SessionGraphModel` (`hierarchy`, `swimlanes`, `radial` — [ADR-0007](../../docs/decisoes/ADR-0007-motor-de-grafo-e-layouts.md)); selecionáveis na barra do canvas ou em **Configurações** (`RightDrawer`) e persistidos em `app_preferences`.
+- **Configurabilidade:** 2 layouts implementados sobre o mesmo `SessionGraphModel` (`hierarchy`, `radial` — [ADR-0007](../../docs/decisoes/ADR-0007-motor-de-grafo-e-layouts.md)); selecionáveis na barra do canvas ou em **Opções** e persistidos em `app_preferences`.
 - **Palco em abas (Fase 7):** `Fluxograma` (padrão), `Arquivos e Diffs`, `Memória`, `Skills` (ambas mantidas montadas via `.memory-tab-host[hidden]` após a primeira visita para preservar rascunhos), `Histórico` e `Integração e Eventos`, acompanhados de barra de status no rodapé.
 
 ### Estados da Tela Principal

@@ -350,6 +350,19 @@ export function HistoryWorkspacePanel({
     }
   }, [project, subView, baseSessionId, candidateSessionId, loadComparison]);
 
+  const appliedFromDate = overview?.filter.fromDate;
+  const appliedToDate = overview?.filter.toDate;
+  const hasAppliedOverviewFilter = Boolean(
+    overview &&
+      (overview.filter.query ||
+        overview.filter.status ||
+        overview.filter.harness ||
+        overview.filter.toolName ||
+        overview.filter.onlyFailures ||
+        overview.filter.fromDate ||
+        overview.filter.toDate),
+  );
+
   const loadEvents = useCallback(
     async (projectId: string, offset: number) => {
       const bridge = window.agentControl;
@@ -369,8 +382,8 @@ export function HistoryWorkspacePanel({
           ...(evFidelity ? { fidelity: evFidelity } : {}),
           ...(evOnlyFailures ? { onlyFailures: true } : {}),
           ...(evQuery.trim() ? { query: evQuery.trim() } : {}),
-          ...(fromDate ? { fromDate } : {}),
-          ...(toDate ? { toDate } : {}),
+          ...(appliedFromDate ? { fromDate: appliedFromDate } : {}),
+          ...(appliedToDate ? { toDate: appliedToDate } : {}),
           limit: EVENT_PAGE_SIZE,
           offset,
         });
@@ -411,8 +424,8 @@ export function HistoryWorkspacePanel({
       evFidelity,
       evOnlyFailures,
       evQuery,
-      fromDate,
-      toDate,
+      appliedFromDate,
+      appliedToDate,
     ],
   );
 
@@ -430,6 +443,10 @@ export function HistoryWorkspacePanel({
     setFromDate('');
     setToDate('');
     setOnlyFailures(false);
+    if (appliedFromDate || appliedToDate) {
+      setEventsResult(null);
+      setEvOffset(0);
+    }
     if (project) {
       void loadOverviewAndStorage(project.id, { projectId: project.id });
     }
@@ -508,15 +525,39 @@ export function HistoryWorkspacePanel({
           : {
               projectId: project.id,
               mode: 'overview' as const,
-              filter: {
-                ...(queryInput.trim() ? { query: queryInput.trim() } : {}),
-                ...(statusFilter ? { status: statusFilter } : {}),
-                ...(harnessFilter ? { harness: harnessFilter } : {}),
-                ...(toolFilter ? { toolName: toolFilter } : {}),
-                ...(onlyFailures ? { onlyFailures: true } : {}),
-                ...(fromDate ? { fromDate } : {}),
-                ...(toDate ? { toDate } : {}),
-              },
+              filter: overview
+                ? {
+                    ...(overview.filter.query
+                      ? { query: overview.filter.query }
+                      : {}),
+                    ...(overview.filter.status
+                      ? { status: overview.filter.status }
+                      : {}),
+                    ...(overview.filter.harness
+                      ? { harness: overview.filter.harness }
+                      : {}),
+                    ...(overview.filter.toolName
+                      ? { toolName: overview.filter.toolName }
+                      : {}),
+                    ...(overview.filter.onlyFailures
+                      ? { onlyFailures: true }
+                      : {}),
+                    ...(overview.filter.fromDate
+                      ? { fromDate: overview.filter.fromDate }
+                      : {}),
+                    ...(overview.filter.toDate
+                      ? { toDate: overview.filter.toDate }
+                      : {}),
+                  }
+                : {
+                    ...(queryInput.trim() ? { query: queryInput.trim() } : {}),
+                    ...(statusFilter ? { status: statusFilter } : {}),
+                    ...(harnessFilter ? { harness: harnessFilter } : {}),
+                    ...(toolFilter ? { toolName: toolFilter } : {}),
+                    ...(onlyFailures ? { onlyFailures: true } : {}),
+                    ...(fromDate ? { fromDate } : {}),
+                    ...(toDate ? { toDate } : {}),
+                  },
             };
       const res = await bridge.exportHistoryReport(payload);
       if (!mountedRef.current || projectVersionRef.current !== version) {
@@ -579,14 +620,7 @@ export function HistoryWorkspacePanel({
   if (!project) {
     return (
       <div className="stage-surface stage-surface--scroll">
-        <div className="empty-stage-card">
-          <HistoryIcon size={18} />
-          <h2 className="panel-heading">Histórico e métricas</h2>
-          <p className="diagnostics-message">
-            Selecione ou registre um projeto na barra lateral para consultar
-            duração, falhas, ferramentas, comparações e relatórios.
-          </p>
-        </div>
+        <p className="diagnostics-message">Selecione um projeto.</p>
       </div>
     );
   }
@@ -624,101 +658,103 @@ export function HistoryWorkspacePanel({
           </div>
         </div>
 
-        <form
-          className="history-filter-bar"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void loadOverviewAndStorage(project.id);
-          }}
-        >
-          <input
-            type="search"
-            className="memory-new-file-input history-search-input"
-            aria-label="Pesquisar sessões, ferramentas, atores ou arquivos"
-            placeholder="Pesquisar sessões, ferramentas, atores…"
-            value={queryInput}
-            onChange={(e) => setQueryInput(e.target.value)}
-          />
-          <select
-            className="memory-location-select"
-            aria-label="Filtrar por status da sessão"
-            value={statusFilter}
-            onChange={(e) =>
-              setStatusFilter(e.target.value as '' | SessionStatus)
-            }
+        {subView === 'overview' && (
+          <form
+            className="history-filter-bar"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void loadOverviewAndStorage(project.id);
+            }}
           >
-            <option value="">Status: todos</option>
-            {SESSION_STATUSES.map((st) => (
-              <option key={st} value={st}>
-                {st}
-              </option>
-            ))}
-          </select>
-          <select
-            className="memory-location-select"
-            aria-label="Filtrar por harness"
-            value={harnessFilter}
-            onChange={(e) =>
-              setHarnessFilter(e.target.value as '' | HarnessSourceId)
-            }
-          >
-            <option value="">Harness: todos</option>
-            {HARNESS_SOURCES.map((h) => (
-              <option key={h} value={h}>
-                {h}
-              </option>
-            ))}
-          </select>
-          <select
-            className="memory-location-select"
-            aria-label="Filtrar por ferramenta"
-            value={toolFilter}
-            onChange={(e) => setToolFilter(e.target.value)}
-          >
-            <option value="">Ferramenta: todas</option>
-            {(overview?.knownToolNames ?? []).map((name) => (
-              <option key={name} value={name}>
-                {name}
-              </option>
-            ))}
-          </select>
-          <input
-            type="date"
-            className="memory-new-file-input tabular"
-            aria-label="Data inicial"
-            value={fromDate}
-            onChange={(e) => setFromDate(e.target.value)}
-          />
-          <input
-            type="date"
-            className="memory-new-file-input tabular"
-            aria-label="Data final"
-            value={toDate}
-            onChange={(e) => setToDate(e.target.value)}
-          />
-          <label className="history-checkbox-label">
             <input
-              type="checkbox"
-              checked={onlyFailures}
-              onChange={(e) => setOnlyFailures(e.target.checked)}
+              type="search"
+              className="memory-new-file-input history-search-input"
+              aria-label="Pesquisar sessões, ferramentas, atores ou arquivos"
+              placeholder="Pesquisar sessões, ferramentas, atores…"
+              value={queryInput}
+              onChange={(e) => setQueryInput(e.target.value)}
             />
-            <span>Somente falhas</span>
-          </label>
-          <button
-            type="submit"
-            className="rail-action-btn rail-action-btn--primary"
-            disabled={loadingOverview}
-          >
-            {loadingOverview ? 'Carregando…' : 'Aplicar filtros'}
-          </button>
-          <button
-            type="button"
-            className="rail-action-btn"
-            onClick={handleClearFilters}
-          >
-            Limpar
-          </button>
-        </form>
+            <select
+              className="memory-location-select"
+              aria-label="Filtrar por status da sessão"
+              value={statusFilter}
+              onChange={(e) =>
+                setStatusFilter(e.target.value as '' | SessionStatus)
+              }
+            >
+              <option value="">Status: todos</option>
+              {SESSION_STATUSES.map((st) => (
+                <option key={st} value={st}>
+                  {st}
+                </option>
+              ))}
+            </select>
+            <select
+              className="memory-location-select"
+              aria-label="Filtrar por harness"
+              value={harnessFilter}
+              onChange={(e) =>
+                setHarnessFilter(e.target.value as '' | HarnessSourceId)
+              }
+            >
+              <option value="">Harness: todos</option>
+              {HARNESS_SOURCES.map((h) => (
+                <option key={h} value={h}>
+                  {h}
+                </option>
+              ))}
+            </select>
+            <select
+              className="memory-location-select"
+              aria-label="Filtrar por ferramenta"
+              value={toolFilter}
+              onChange={(e) => setToolFilter(e.target.value)}
+            >
+              <option value="">Ferramenta: todas</option>
+              {(overview?.knownToolNames ?? []).map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+            <input
+              type="date"
+              className="memory-new-file-input tabular"
+              aria-label="Data inicial"
+              value={fromDate}
+              onChange={(e) => setFromDate(e.target.value)}
+            />
+            <input
+              type="date"
+              className="memory-new-file-input tabular"
+              aria-label="Data final"
+              value={toDate}
+              onChange={(e) => setToDate(e.target.value)}
+            />
+            <label className="history-checkbox-label">
+              <input
+                type="checkbox"
+                checked={onlyFailures}
+                onChange={(e) => setOnlyFailures(e.target.checked)}
+              />
+              <span>Somente falhas</span>
+            </label>
+            <button
+              type="submit"
+              className="rail-action-btn rail-action-btn--primary"
+              disabled={loadingOverview}
+            >
+              {loadingOverview ? 'Carregando…' : 'Aplicar filtros'}
+            </button>
+            <button
+              type="button"
+              className="rail-action-btn"
+              onClick={handleClearFilters}
+            >
+              Limpar
+            </button>
+          </form>
+        )}
 
         <div className="history-subnav-row">
           <div
@@ -753,6 +789,21 @@ export function HistoryWorkspacePanel({
               );
             })}
           </div>
+
+          {subView !== 'overview' && hasAppliedOverviewFilter && (
+            <div className="history-active-filter">
+              <span className="module-badge module-badge--active tabular">
+                Filtro ativo
+              </span>
+              <button
+                type="button"
+                className="rail-link-btn history-clear-filter-link"
+                onClick={handleClearFilters}
+              >
+                Limpar filtro
+              </button>
+            </div>
+          )}
 
           <span
             className="memory-feedback history-status-region"

@@ -622,4 +622,162 @@ describe('Fase C — Memória, Skills & Integração', () => {
     });
     expect(onSynced).toHaveBeenCalledTimes(1);
   });
+
+  it('remove poluicao visual em Memoria, Skills e Antigravity (barra unica no editor, badges apenas anormais e capacidades recolhidas)', async () => {
+    const bridge = createBridge({
+      getContextStatus: vi.fn().mockResolvedValue({
+        ok: true,
+        data: {
+          scope: 'project',
+          projectId: 'proj-1',
+          memoryLocation: 'project',
+          memoryRootPath: '/repos/agent-control/.agent-control',
+          directoriesExist: true,
+          onboardingCompleted: true,
+          requiredPresent: 1,
+          requiredTotal: 2,
+          slots: [
+            {
+              relativePath: 'README.md',
+              absolutePath: '/repos/agent-control/.agent-control/README.md',
+              kind: 'required',
+              status: 'present',
+              purpose: 'Resumo.',
+              sizeBytes: 42,
+            },
+            {
+              relativePath: 'logs/activity.md',
+              absolutePath:
+                '/repos/agent-control/.agent-control/logs/activity.md',
+              kind: 'required',
+              status: 'empty',
+              purpose: 'Log.',
+              sizeBytes: 0,
+            },
+          ],
+          files: [],
+          onboardingPrompt: '# Onboarding',
+        },
+      }),
+      readContextFile: vi.fn().mockImplementation(async ({ relativePath }) => ({
+        ok: true,
+        data: {
+          scope: 'project',
+          projectId: 'proj-1',
+          relativePath,
+          absolutePath: `/repos/agent-control/.agent-control/${relativePath}`,
+          content: '# Doc\n',
+          sizeBytes: 6,
+          updatedAt: '2026-12-18T01:00:00.000Z',
+        },
+      })),
+    });
+    setBridge(bridge);
+
+    const { unmount } = render(<StageHarness initialTab="memory" />);
+    await screen.findByText('/repos/agent-control/.agent-control');
+
+    // Não repete "presente", mas destaca estado anormal "vazio".
+    expect(screen.queryByText('presente')).toBeNull();
+    expect(screen.getByText('vazio')).toBeTruthy();
+
+    // Em arquivo na raiz, Editar com IA fica na toolbar única do editor sem .skills-action-strip extra.
+    fireEvent.click(screen.getByRole('button', { name: /README\.md/ }));
+    expect(
+      await screen.findByRole('button', { name: /Editar com IA/ }),
+    ).toBeTruthy();
+    expect(document.querySelector('.skills-action-strip')).toBeNull();
+    expect(document.querySelector('.memory-editor-path')).toBeNull();
+
+    // Em arquivo aninhado (com '/'), exibe caminho relativo compacto na toolbar.
+    fireEvent.click(screen.getByRole('button', { name: /logs\/activity\.md/ }));
+    await waitFor(() => {
+      expect(document.querySelector('.memory-editor-path')?.textContent).toBe(
+        'logs/activity.md',
+      );
+    });
+    unmount();
+
+    // Em Global sem conflito, Skills não repete o slug ao lado do nome, unifica ações na toolbar sem .skills-action-strip e Terminal dobra aviso na barra superior.
+    const skillsBridge = createBridge({
+      readSkill: vi.fn().mockResolvedValue({
+        ok: true,
+        data: {
+          scope: 'global',
+          relativePath: 'workflow/deploy/SKILL.md',
+          absolutePath: '/home/user/.agents/skills/workflow/deploy/SKILL.md',
+          slug: 'deploy',
+          displayName: 'Deploy Global',
+          description: 'Fluxo de deploy',
+          categoryLabel: 'Workflow',
+          categoryFolder: 'workflow',
+          sizeBytes: 30,
+          updatedAt: '2026-12-18T01:00:00.000Z',
+          hasExtraFiles: false,
+          content: '# Deploy\n\nPasso 1.\n',
+        },
+      }),
+      editMarkdownWithAi: vi.fn().mockResolvedValue({
+        ok: true,
+        data: {
+          requestId: 'req-diff-1',
+          providerId: 'google-gemini',
+          model: 'gemini-4-hydrogen',
+          summary: 'Atualizou passo.',
+          updatedMarkdown: '# Deploy\n\nPasso 1 revisado.\n',
+        },
+      }),
+    });
+    setBridge(skillsBridge);
+
+    const skillsView = render(<SkillsWorkspacePanel project={null} />);
+    expect(await screen.findByText('Deploy Global')).toBeTruthy();
+    expect(screen.queryByText('deploy')).toBeNull();
+    expect(screen.queryByText('/home/user/.agents/skills')).toBeNull();
+
+    // Ao abrir uma skill, não existe .skills-action-strip extra nem repetição de caminho na toolbar.
+    fireEvent.click(screen.getByRole('button', { name: 'Deploy Global' }));
+    expect(
+      await screen.findByRole('button', { name: 'Duplicar' }),
+    ).toBeTruthy();
+    expect(document.querySelector('.skills-action-strip')).toBeNull();
+    expect(document.querySelector('.memory-editor-path')).toBeNull();
+
+    // Edição assistida: scopeItems recolhidos dentro de <details> e linhas do diff usam .diff-sign/.diff-code (2 colunas).
+    fireEvent.click(screen.getByRole('button', { name: /Editar com IA/ }));
+    fireEvent.change(screen.getByLabelText('Instrução de edição para a IA'), {
+      target: { value: 'Revise o passo 1.' },
+    });
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Revisar escopo e enviar' }),
+    );
+    const payloadDetails = (await screen.findByText('Ver payload')).closest(
+      'details',
+    );
+    expect(payloadDetails?.open).toBe(false);
+    expect(payloadDetails?.querySelector('.ai-scope-list')).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar e enviar' }));
+    expect(await screen.findByText('Atualizou passo.')).toBeTruthy();
+    expect(document.querySelector('.ai-diff-body .diff-sign')).not.toBeNull();
+    expect(document.querySelector('.ai-diff-body .diff-code')).not.toBeNull();
+    expect(document.querySelector('.diff-line-sign')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: /Terminal/ }));
+    expect(
+      await screen.findByRole('heading', { name: 'Terminal de Skills' }),
+    ).toBeTruthy();
+    expect(document.querySelector('.skills-terminal-notice')).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: 'Preparar comando' }),
+    ).toBeNull();
+    skillsView.unmount();
+
+    // AntigravityPanel mantém as 10 capacidades recolhidas por padrão em <details>.
+    render(
+      <AntigravityPanel project={PROJECT} mode="status" onSynced={vi.fn()} />,
+    );
+    const capSummary = await screen.findByText('Capacidades (10/10)');
+    const details = capSummary.closest('details');
+    expect(details?.open).toBe(false);
+  });
 });

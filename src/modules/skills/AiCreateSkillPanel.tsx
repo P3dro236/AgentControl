@@ -473,7 +473,7 @@ export function AiCreateSkillPanel({
           <textarea
             className="memory-new-file-input ai-textarea"
             aria-label="Descrição livre da skill"
-            placeholder="Descreva o que a skill deve ensinar ao agente (ex.: revisar migrações SQLite sem quebra de compatibilidade)."
+            placeholder="Ex.: checklist para revisar migrações SQLite."
             rows={4}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
@@ -535,9 +535,6 @@ export function AiCreateSkillPanel({
             });
           }}
         >
-          <p className="memory-field-caption">
-            Responda às {questions.length} perguntas para gerar a skill.
-          </p>
           <div className="ai-questions-list">
             {questions.map((q, index) => {
               const fieldId = `ai-q-${q.id}`;
@@ -670,9 +667,7 @@ export function AiCreateSkillPanel({
                     {cat.label}
                   </option>
                 ))}
-                <option value={CUSTOM_CATEGORY_VALUE}>
-                  Outra (categoria própria)
-                </option>
+                <option value={CUSTOM_CATEGORY_VALUE}>Outra…</option>
               </select>
             </label>
 

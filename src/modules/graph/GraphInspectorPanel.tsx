@@ -133,11 +133,10 @@ export function GraphInspectorPanel({
     graph.actors.find((a) => a.id === id)?.label ?? id;
 
   if (selection.kind === 'edge') {
-    const edgeMessages = graph.messages.filter((msg) =>
-      selection.messageId
-        ? msg.id === selection.messageId
-        : msg.fromNodeId === selection.fromNodeId &&
-          msg.toNodeId === selection.toNodeId,
+    const edgeMessages = graph.messages.filter(
+      (msg) =>
+        msg.fromNodeId === selection.fromNodeId &&
+        msg.toNodeId === selection.toNodeId,
     );
     return (
       <aside
@@ -146,7 +145,7 @@ export function GraphInspectorPanel({
       >
         <div className="inspector-header">
           <div className="inspector-header-text">
-            <h2 className="panel-heading">Conexão direcional</h2>
+            <h2 className="panel-heading">Conexão</h2>
             <p className="inspector-title">
               {actorLabel(selection.fromNodeId)} →{' '}
               {actorLabel(selection.toNodeId)}
@@ -180,7 +179,7 @@ export function GraphInspectorPanel({
                   </pre>
                 ) : (
                   <p className="diagnostics-message">
-                    Conteúdo indisponível ({msg.visibility}).
+                    Indisponível ({msg.visibility}).
                   </p>
                 )}
               </li>
@@ -320,9 +319,7 @@ export function GraphInspectorPanel({
       >
         {tab === 'messages' &&
           (actorMessages.length === 0 ? (
-            <p className="diagnostics-message">
-              Nenhuma mensagem registrada para este ator.
-            </p>
+            <p className="diagnostics-message">Sem mensagens.</p>
           ) : (
             <ul className="inspector-list">
               {actorMessages.map((msg) => {
@@ -344,9 +341,7 @@ export function GraphInspectorPanel({
                         {msg.content ?? msg.summary}
                       </pre>
                     ) : (
-                      <p className="diagnostics-message">
-                        Conteúdo indisponível (somente metadados).
-                      </p>
+                      <p className="diagnostics-message">Somente metadados.</p>
                     )}
                   </li>
                 );
@@ -356,9 +351,7 @@ export function GraphInspectorPanel({
 
         {tab === 'tools' &&
           (actorTools.length === 0 ? (
-            <p className="diagnostics-message">
-              Nenhuma ferramenta invocada por este ator.
-            </p>
+            <p className="diagnostics-message">Sem ferramentas.</p>
           ) : (
             <ul className="inspector-list">
               {actorTools.flatMap((group) =>
@@ -429,9 +422,7 @@ export function GraphInspectorPanel({
         {tab === 'files' && (
           <div className="inspector-files">
             {actorFiles.length === 0 ? (
-              <p className="diagnostics-message">
-                Nenhum arquivo atribuído a este ator.
-              </p>
+              <p className="diagnostics-message">Sem arquivos.</p>
             ) : (
               <ul className="inspector-list">
                 {actorFiles.map((file) => (
@@ -467,8 +458,7 @@ export function GraphInspectorPanel({
 
             {unattributedFsFiles.length > 0 && (
               <p className="diagnostics-message" role="note">
-                {unattributedFsFiles.length} evento(s) do filesystem disponíveis
-                na aba Arquivos e Diffs.
+                {unattributedFsFiles.length} evento(s) em Arquivos e Diffs.
               </p>
             )}
           </div>
@@ -476,9 +466,7 @@ export function GraphInspectorPanel({
 
         {tab === 'history' &&
           (actorTimeline.length === 0 ? (
-            <p className="diagnostics-message">
-              Sem eventos no histórico deste ator.
-            </p>
+            <p className="diagnostics-message">Sem eventos.</p>
           ) : (
             <ul className="inspector-list">
               {actorTimeline.map((item) => (

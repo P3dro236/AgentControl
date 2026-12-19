@@ -12,11 +12,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ProjectFilesPanel } from '../../src/modules/files/ProjectFilesPanel';
 import { GraphInspectorPanel } from '../../src/modules/graph/GraphInspectorPanel';
 import { SessionGraphCanvas } from '../../src/modules/graph/SessionGraphCanvas';
+import { ProjectsRail } from '../../src/modules/projects/ProjectsRail';
 import type {
   ProjectFileDiff,
   ProjectFileTree,
   ProjectRecord,
   SessionGraphModel,
+  SessionRecord,
 } from '../../src/shared/ipc/contracts';
 
 function createGraphFixture(): SessionGraphModel {
@@ -318,9 +320,6 @@ describe('SessionGraphCanvas', () => {
     fireEvent.click(fitBtn);
     expect(resetZoomBtn.textContent).not.toBe('');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Raias' }));
-    expect(onChangeLayout).toHaveBeenCalledWith('swimlanes');
-
     fireEvent.click(screen.getByRole('button', { name: 'Radial' }));
     expect(onChangeLayout).toHaveBeenCalledWith('radial');
 
@@ -367,14 +366,25 @@ describe('SessionGraphCanvas', () => {
     const agentNode = screen.getByRole('button', {
       name: 'Agente Coordinator',
     });
+    const subNode = screen.getByRole('button', {
+      name: 'Subagente Reviewer',
+    });
+    const snapBtn = screen.getByRole('button', {
+      name: 'Alinhar cards à grade',
+    });
     const resetBtn = screen.getByRole('button', { name: 'Reorganizar cards' });
-    const getRectX = () =>
-      Number(
-        agentNode.querySelector('rect.graph-actor-rect')?.getAttribute('x'),
-      );
+    const getRectX = (node: Element = agentNode) =>
+      Number(node.querySelector('rect.graph-actor-rect')?.getAttribute('x'));
+    const getRectY = (node: Element = agentNode) =>
+      Number(node.querySelector('rect.graph-actor-rect')?.getAttribute('y'));
 
     const initialX = getRectX();
+    const initialY = getRectY();
+    const initialSubX = getRectX(subNode);
+    const initialSubY = getRectY(subNode);
     expect((resetBtn as HTMLButtonElement).disabled).toBe(true);
+    // Padrão estilo Obsidian: movimento livre (grade desligada).
+    expect(snapBtn.getAttribute('aria-pressed')).toBe('false');
 
     // Clique simples: NAO deve chamar setPointerCapture nem mover o card.
     fireEvent.pointerDown(agentNode, {
@@ -394,7 +404,7 @@ describe('SessionGraphCanvas', () => {
     expect(getRectX()).toBe(initialX);
     onSelect.mockClear();
 
-    // Arraste real com snap de 16px: captura apenas ao ultrapassar o limiar.
+    // Arraste livre (sem snap fixo de 16px/24px): captura apenas ao ultrapassar o limiar.
     fireEvent.pointerDown(agentNode, {
       button: 0,
       pointerId: 1,
@@ -405,19 +415,20 @@ describe('SessionGraphCanvas', () => {
     fireEvent.pointerMove(agentNode, {
       pointerId: 1,
       clientX: 123,
-      clientY: 147,
+      clientY: 117,
     });
     expect(setCaptureSpy).toHaveBeenCalledWith(1);
     fireEvent.pointerUp(agentNode, {
       pointerId: 1,
       clientX: 123,
-      clientY: 147,
+      clientY: 117,
     });
     fireEvent.click(agentNode);
 
-    const snappedX = getRectX();
-    expect(snappedX % 16).toBe(0);
-    expect(snappedX).not.toBe(initialX);
+    const freeX = getRectX();
+    const freeY = getRectY();
+    expect(freeX).toBe(initialX + 23);
+    expect(freeY).toBe(initialY + 17);
     expect(onSelect).not.toHaveBeenCalled();
     expect(releaseCaptureSpy).toHaveBeenCalledWith(1);
     expect((resetBtn as HTMLButtonElement).disabled).toBe(false);
@@ -425,7 +436,7 @@ describe('SessionGraphCanvas', () => {
       window.localStorage.getItem('agent-control:graph-positions:v1'),
     ).toBeTruthy();
 
-    // Arraste com Alt ignora o snap.
+    // Arraste com Shift trava no eixo dominante (horizontal neste caso).
     fireEvent.pointerDown(agentNode, {
       button: 0,
       pointerId: 2,
@@ -434,21 +445,95 @@ describe('SessionGraphCanvas', () => {
     });
     fireEvent.pointerMove(agentNode, {
       pointerId: 2,
+      clientX: 130,
+      clientY: 108,
+      shiftKey: true,
+    });
+    fireEvent.pointerUp(agentNode, {
+      pointerId: 2,
+      clientX: 130,
+      clientY: 108,
+      shiftKey: true,
+    });
+    expect(getRectX()).toBe(freeX + 30);
+    expect(getRectY()).toBe(freeY);
+
+    // Ativa Grade (24px) e verifica que Shift trava o eixo Y sem arredondar o eixo bloqueado.
+    fireEvent.click(snapBtn);
+    expect(snapBtn.getAttribute('aria-pressed')).toBe('true');
+    const yBeforeShiftGrid = getRectY();
+    fireEvent.pointerDown(agentNode, {
+      button: 0,
+      pointerId: 3,
+      clientX: 100,
+      clientY: 100,
+    });
+    fireEvent.pointerMove(agentNode, {
+      pointerId: 3,
+      clientX: 130,
+      clientY: 111,
+      shiftKey: true,
+    });
+    fireEvent.pointerUp(agentNode, {
+      pointerId: 3,
+      clientX: 130,
+      clientY: 111,
+      shiftKey: true,
+    });
+    expect(getRectY()).toBe(yBeforeShiftGrid);
+    const snappedX = getRectX();
+    expect(snappedX % 24).toBe(0);
+
+    fireEvent.pointerDown(agentNode, {
+      button: 0,
+      pointerId: 4,
+      clientX: 100,
+      clientY: 100,
+    });
+    fireEvent.pointerMove(agentNode, {
+      pointerId: 4,
       clientX: 107,
       clientY: 103,
       altKey: true,
     });
     fireEvent.pointerUp(agentNode, {
-      pointerId: 2,
+      pointerId: 4,
       clientX: 107,
       clientY: 103,
       altKey: true,
     });
     expect(getRectX()).toBe(snappedX + 7);
 
-    // Reorganizar restaura coordenada original.
+    // Colisao em tempo real: arrastar Coordinator sobre Reviewer empurra Reviewer para longe.
+    fireEvent.click(snapBtn);
+    const currX = getRectX();
+    const currY = getRectY();
+    fireEvent.pointerDown(agentNode, {
+      button: 0,
+      pointerId: 5,
+      clientX: currX,
+      clientY: currY,
+    });
+    fireEvent.pointerMove(agentNode, {
+      pointerId: 5,
+      clientX: initialSubX,
+      clientY: initialSubY,
+    });
+    expect(subNode.classList.contains('graph-actor--collided')).toBe(true);
+    expect(
+      getRectX(subNode) !== initialSubX || getRectY(subNode) !== initialSubY,
+    ).toBe(true);
+    fireEvent.pointerUp(agentNode, {
+      pointerId: 5,
+      clientX: initialSubX,
+      clientY: initialSubY,
+    });
+    expect(subNode.classList.contains('graph-actor--collided')).toBe(false);
+
+    // Reorganizar restaura coordenadas originais de ambos os cards.
     fireEvent.click(resetBtn);
     expect(getRectX()).toBe(initialX);
+    expect(getRectX(subNode)).toBe(initialSubX);
     expect((resetBtn as HTMLButtonElement).disabled).toBe(true);
   });
 
@@ -556,10 +641,10 @@ describe('SessionGraphCanvas', () => {
       'arrow-forward',
     );
 
-    // Toggle da grade de snap.
-    expect(snapBtn.getAttribute('aria-pressed')).toBe('true');
-    fireEvent.click(snapBtn);
+    // Toggle da grade de snap (padrao desligado: movimento livre estilo Obsidian).
     expect(snapBtn.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(snapBtn);
+    expect(snapBtn.getAttribute('aria-pressed')).toBe('true');
   });
 
   it('executa zoom ancorado ao cursor sem duplicacao em StrictMode e faz auto-fit apos loading', () => {
@@ -807,5 +892,192 @@ describe('ProjectFilesPanel', () => {
     expect(screen.getByText('export const version = 1;')).toBeTruthy();
     expect(screen.getByText('export const version = 2;')).toBeTruthy();
     expect(screen.getByText('HEAD → Working Tree · +1 −1')).toBeTruthy();
+  });
+
+  it('oculta chrome morto no estado vazio do grafo e remove ruido visual de bytes/cabecalhos redundantes em Arquivos', async () => {
+    const { rerender, unmount } = render(
+      <SessionGraphCanvas
+        graph={null}
+        loading={false}
+        layout="hierarchy"
+        selection={null}
+        onSelect={vi.fn()}
+        onChangeLayout={vi.fn()}
+        onRefresh={vi.fn()}
+        onOpenIntegration={vi.fn()}
+      />,
+    );
+
+    // Estado vazio sem loading não renderiza barra de 13 controles inativos nem overlays flutuantes e estiliza CTA primário.
+    expect(document.querySelector('.graph-toolbar')).toBeNull();
+    expect(document.querySelector('.graph-canvas-hint')).toBeNull();
+    expect(document.querySelector('.graph-pan-controls')).toBeNull();
+    const openIntBtn = screen.getByRole('button', { name: 'Abrir integração' });
+    expect(openIntBtn.classList.contains('rail-action-btn--primary')).toBe(
+      true,
+    );
+    expect(openIntBtn.classList.contains('rail-primary-btn')).toBe(false);
+
+    // Em loading, toolbar aparece com Atualizar desabilitado.
+    rerender(
+      <SessionGraphCanvas
+        graph={null}
+        loading={true}
+        layout="hierarchy"
+        selection={null}
+        onSelect={vi.fn()}
+        onChangeLayout={vi.fn()}
+        onRefresh={vi.fn()}
+      />,
+    );
+    expect(document.querySelector('.graph-toolbar')).not.toBeNull();
+    expect(
+      (screen.getByRole('button', { name: 'Atualizar' }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+
+    // Em grafo ativo, controles de grade/reorganizar/ajustar são icon-only e cards não têm grip/divider decorativos.
+    rerender(
+      <SessionGraphCanvas
+        graph={createGraphFixture()}
+        loading={false}
+        layout="hierarchy"
+        selection={null}
+        onSelect={vi.fn()}
+        onChangeLayout={vi.fn()}
+        onRefresh={vi.fn()}
+      />,
+    );
+    expect(document.querySelector('.graph-canvas-hint')).toBeNull();
+    expect(document.querySelector('.graph-pan-controls')).toBeNull();
+    expect(document.querySelector('.graph-actor-grip')).toBeNull();
+    expect(document.querySelector('.graph-actor-divider')).toBeNull();
+    expect(
+      document.querySelector('path.graph-actor-band')?.getAttribute('d'),
+    ).toContain('V 89 H');
+    expect(
+      screen.getByRole('button', { name: 'Alinhar cards à grade' }).textContent,
+    ).toBe('');
+    expect(
+      screen.getByRole('button', { name: 'Reorganizar cards' }).textContent,
+    ).toBe('');
+    expect(
+      screen.getByRole('button', { name: 'Ajustar grafo à tela' }).textContent,
+    ).toBe('');
+    unmount();
+
+    // ProjectFilesPanel: sem cabeçalho genérico antes de selecionar arquivo, sem bytes na árvore e badge curto.
+    const project = createProjectFixture();
+    const tree: ProjectFileTree = {
+      projectId: 'proj-1',
+      rootPath: '/repo',
+      totalFiles: 1,
+      totalDirectories: 0,
+      truncated: false,
+      entries: [
+        {
+          name: 'index.ts',
+          relativePath: 'src/index.ts',
+          kind: 'file',
+          sizeBytes: 128,
+        },
+      ],
+    };
+    (window as { agentControl?: unknown }).agentControl = {
+      listProjectFiles: vi.fn().mockResolvedValue({ ok: true, data: tree }),
+      getProjectFileDiff: vi.fn().mockResolvedValue({
+        ok: true,
+        data: {
+          relativePath: 'src/index.ts',
+          status: 'unchanged',
+          message: 'Sem alterações.',
+          addedLines: 0,
+          removedLines: 0,
+          hunks: [],
+        },
+      }),
+    };
+
+    const filesRender = render(
+      <ProjectFilesPanel
+        project={project}
+        fileChanges={[
+          {
+            id: 'fc-1',
+            eventId: 'ev-1',
+            path: '/repo/src/index.ts',
+            relativePath: 'src/index.ts',
+            isExternalPath: false,
+            change: 'modified',
+            source: 'harness',
+            occurredAt: '2026-12-18T10:00:00.000Z',
+            fidelity: 'native',
+          },
+        ]}
+      />,
+    );
+
+    expect(document.querySelector('.diff-header')).toBeNull();
+    const treeFileBtn = await screen.findByRole('button', {
+      name: 'index.ts (Modificado)',
+    });
+    expect(screen.queryByText('128 B')).toBeNull();
+    expect(screen.queryByText('M · Modificado')).toBeNull();
+    fireEvent.click(treeFileBtn);
+    expect(await screen.findByText('Sem alterações pendentes')).toBeTruthy();
+    expect(screen.queryByText('Sem alterações.')).toBeNull();
+    filesRender.unmount();
+
+    // ProjectsRail: oculta campo de busca para <= 3 sessões e exibe a partir de 4 sessões.
+    const makeSess = (idx: number): SessionRecord => ({
+      id: `s-${idx}`,
+      projectId: 'proj-1',
+      harness: 'antigravity',
+      title: `Sessão ${idx}`,
+      status: 'completed',
+      observedLate: false,
+      firstEventAt: '2026-12-18T10:00:00.000Z',
+      lastEventAt: '2026-12-18T10:01:00.000Z',
+      eventCount: idx,
+      createdAt: '2026-12-18T10:00:00.000Z',
+      updatedAt: '2026-12-18T10:01:00.000Z',
+    });
+    const railRender = render(
+      <ProjectsRail
+        open={true}
+        projects={[project]}
+        selectedProjectId="proj-1"
+        sessions={[makeSess(1), makeSess(2)]}
+        selectedSessionId="s-1"
+        errorMessage={null}
+        onSelectProject={vi.fn()}
+        onSelectSession={vi.fn()}
+        onPickProject={vi.fn()}
+        onRegisterProjectPath={vi.fn().mockResolvedValue(true)}
+      />,
+    );
+    expect(
+      screen.queryByLabelText('Filtrar histórico lateral de sessões'),
+    ).toBeNull();
+
+    railRender.rerender(
+      <ProjectsRail
+        open={true}
+        projects={[project]}
+        selectedProjectId="proj-1"
+        sessions={[makeSess(1), makeSess(2), makeSess(3), makeSess(4)]}
+        selectedSessionId="s-1"
+        errorMessage={null}
+        onSelectProject={vi.fn()}
+        onSelectSession={vi.fn()}
+        onPickProject={vi.fn()}
+        onRegisterProjectPath={vi.fn().mockResolvedValue(true)}
+      />,
+    );
+    const filterInput = screen.getByLabelText(
+      'Filtrar histórico lateral de sessões',
+    );
+    fireEvent.change(filterInput, { target: { value: 'inexistente' } });
+    expect(screen.getByText('Nenhum resultado.')).toBeTruthy();
   });
 });
