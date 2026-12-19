@@ -2520,7 +2520,7 @@ describe('App shell da Fase 1', () => {
     expect(rail?.classList.contains('projects-rail--collapsed')).toBe(true);
   });
 
-  it('remove barra superior, move controle lateral/ao vivo para a stage-bar e expande Opcoes em tela cheia a partir do canto inferior esquerdo', async () => {
+  it('remove barra superior, move controle lateral/ao vivo para a stage-bar e expande Opcoes (60x80) a partir do canto inferior esquerdo', async () => {
     const setContextLocationMock = vi.fn().mockResolvedValue({
       ok: true,
       data: {
@@ -2635,8 +2635,14 @@ describe('App shell da Fase 1', () => {
     expect(optionsView?.hasAttribute('inert')).toBe(true);
     expect(document.activeElement).toBe(optionsToggle);
 
-    // Reabre e fecha pelo botão Fechar opções.
+    // Reabre, confirma dialog modal e que clicar dentro não fecha, depois fecha pelo botão Fechar opções.
     fireEvent.click(optionsToggle);
+    expect(optionsView?.classList.contains('options-overlay--open')).toBe(true);
+    const panel = optionsView?.querySelector('.options-panel');
+    expect(panel).not.toBeNull();
+    const dialog = screen.getByRole('dialog', { name: 'Opções do aplicativo' });
+    expect(dialog.getAttribute('aria-modal')).toBe('true');
+    fireEvent.click(panel as HTMLElement);
     expect(optionsView?.classList.contains('options-overlay--open')).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Fechar opções' }));
     await act(async () => {
@@ -2645,6 +2651,21 @@ describe('App shell da Fase 1', () => {
     expect(optionsView?.classList.contains('options-overlay--open')).toBe(
       false,
     );
+    expect(document.activeElement).toBe(optionsToggle);
+
+    // Reabre e fecha clicando no backdrop fora do painel 60x80.
+    fireEvent.click(optionsToggle);
+    expect(optionsView?.classList.contains('options-overlay--open')).toBe(true);
+    const backdrop = optionsView?.querySelector('.options-backdrop');
+    expect(backdrop).not.toBeNull();
+    fireEvent.click(backdrop as HTMLElement);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(optionsView?.classList.contains('options-overlay--open')).toBe(
+      false,
+    );
+    expect(document.activeElement).toBe(optionsToggle);
   });
 
   it('troca entre as 6 abas via Ctrl+1..6 e ignora Ctrl+1 quando foco esta em input', async () => {

@@ -270,364 +270,371 @@ export function OptionsView({
   };
 
   return (
-    <section
+    <div
       id="workspace-options-view"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Opções do aplicativo"
       className={
         open ? 'options-overlay options-overlay--open' : 'options-overlay'
       }
       aria-hidden={!open}
       inert={!open}
     >
-      <nav className="options-nav" aria-label="Categorias de opções">
-        <div className="options-nav-header">
-          <div className="options-nav-title-row">
-            <SettingsIcon size={15} />
-            <h1 className="options-nav-title">Opções</h1>
+      <div className="options-backdrop" aria-hidden="true" onClick={onClose} />
+      <section
+        role="dialog"
+        aria-modal="true"
+        aria-label="Opções do aplicativo"
+        className="options-panel"
+      >
+        <nav className="options-nav" aria-label="Categorias de opções">
+          <div className="options-nav-header">
+            <div className="options-nav-title-row">
+              <SettingsIcon size={15} />
+              <h1 className="options-nav-title">Opções</h1>
+            </div>
+            <kbd className="drawer-kbd tabular">Esc</kbd>
           </div>
-          <kbd className="drawer-kbd tabular">Esc</kbd>
-        </div>
 
-        <ul className="options-nav-list">
-          {OPTIONS_CATEGORIES.map((category) => {
-            const active = activeCategory === category.id;
-            return (
-              <li key={category.id}>
-                <button
-                  ref={(el) => {
-                    navBtnRefs.current[category.id] = el;
-                  }}
-                  type="button"
-                  className={
-                    active
-                      ? 'options-nav-btn options-nav-btn--active'
-                      : 'options-nav-btn'
-                  }
-                  aria-current={active ? 'true' : undefined}
-                  onClick={() => handleSelectCategory(category.id)}
-                >
-                  <CategoryIcon id={category.id} />
-                  <span>{category.label}</span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      </nav>
+          <ul className="options-nav-list">
+            {OPTIONS_CATEGORIES.map((category) => {
+              const active = activeCategory === category.id;
+              return (
+                <li key={category.id}>
+                  <button
+                    ref={(el) => {
+                      navBtnRefs.current[category.id] = el;
+                    }}
+                    type="button"
+                    className={
+                      active
+                        ? 'options-nav-btn options-nav-btn--active'
+                        : 'options-nav-btn'
+                    }
+                    aria-current={active ? 'true' : undefined}
+                    onClick={() => handleSelectCategory(category.id)}
+                  >
+                    <CategoryIcon id={category.id} />
+                    <span>{category.label}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </nav>
 
-      <div className="options-main">
-        <header className="options-main-header">
-          <div className="options-main-context">
-            <span className="panel-heading">Preferências</span>
-            <span className="options-project-badge">
-              {selectedProject ? selectedProject.name : 'Global'}
-            </span>
-          </div>
-          <button
-            type="button"
-            className="rail-action-btn options-header-close-btn"
-            aria-label="Fechar opções"
-            onClick={onClose}
-          >
-            <CloseIcon size={13} />
-            <span>Fechar</span>
-          </button>
-        </header>
-
-        <div className="options-content">
-          <div className="options-content-inner">
-            <section
-              id="options-section-capture"
-              ref={(el) => {
-                sectionRefs.current.capture = el;
-              }}
-              className="options-section-card"
-              aria-label="Captura e Detalhamento"
+        <div className="options-main">
+          <header className="options-main-header">
+            <div className="options-main-context">
+              <span className="panel-heading">Preferências</span>
+              <span className="options-project-badge">
+                {selectedProject ? selectedProject.name : 'Global'}
+              </span>
+            </div>
+            <button
+              type="button"
+              className="rail-action-btn options-header-close-btn"
+              aria-label="Fechar opções"
+              onClick={onClose}
             >
-              {selectedProject ? (
-                open ? (
-                  <AntigravityPanel
-                    project={selectedProject}
-                    mode="settings"
-                    refreshVersion={integrationVersion}
-                    onSynced={onRefreshEvents}
-                    onConfigChanged={onIntegrationChanged}
-                  />
-                ) : null
-              ) : (
-                <div className="options-empty-block">
-                  <h2 className="panel-heading">Captura e Detalhamento</h2>
-                  <p className="drawer-item-detail">
-                    Selecione ou registre um projeto na barra lateral para
-                    configurar o perfil de detalhamento do Antigravity.
-                  </p>
-                </div>
-              )}
-            </section>
+              <CloseIcon size={13} />
+              <span>Fechar</span>
+            </button>
+          </header>
 
-            <section
-              id="options-section-general"
-              ref={(el) => {
-                sectionRefs.current.general = el;
-              }}
-              className="options-section-card"
-              aria-label="Fluxograma e Memória"
-            >
-              <div className="drawer-section">
-                <div className="rail-section-header">
-                  <LayersIcon size={14} />
-                  <h2 className="panel-heading">Fluxograma</h2>
-                </div>
-                <p className="drawer-item-detail">
-                  Layout padrão do fluxograma
-                </p>
-                <fieldset
-                  className="drawer-layout-fieldset options-layout-grid"
-                  aria-label="Escolher layout do fluxograma nas opções"
-                >
-                  {GRAPH_LAYOUT_SPECS.map((spec) => {
-                    const checked = graphLayout === spec.id;
-                    return (
-                      <label
-                        key={spec.id}
-                        className={
-                          checked
-                            ? 'drawer-layout-card drawer-layout-card--selected'
-                            : 'drawer-layout-card'
-                        }
-                      >
-                        <input
-                          type="radio"
-                          name="settings-graph-layout"
-                          value={spec.id}
-                          checked={checked}
-                          onChange={() => onChangeGraphLayout(spec.id)}
-                        />
-                        <span className="drawer-item-label">{spec.label}</span>
-                        <span className="drawer-item-detail">
-                          {spec.bestFor}
-                        </span>
-                      </label>
-                    );
-                  })}
-                </fieldset>
-              </div>
-
-              <div className="drawer-section options-subsection">
-                <h2 className="panel-heading">Localização da memória</h2>
-                {selectedProject ? (
-                  <>
-                    <fieldset
-                      className="drawer-layout-fieldset options-memory-grid"
-                      aria-label="Localização da memória operacional do projeto"
-                    >
-                      {MEMORY_LOCATION_OPTIONS.map((option) => {
-                        const checked =
-                          selectedProject.memoryLocation === option.value;
-                        return (
-                          <label
-                            key={option.value}
-                            className={
-                              checked
-                                ? 'drawer-layout-card drawer-layout-card--selected'
-                                : 'drawer-layout-card'
-                            }
-                          >
-                            <input
-                              type="radio"
-                              name={`settings-memory-location-${selectedProject.id}`}
-                              value={option.value}
-                              checked={checked}
-                              disabled={memorySaving}
-                              onChange={() =>
-                                void handleChangeMemoryLocation(option.value)
-                              }
-                            />
-                            <span className="drawer-item-label">
-                              {option.label}
-                            </span>
-                            <span className="drawer-item-detail">
-                              {option.detail}
-                            </span>
-                          </label>
-                        );
-                      })}
-                    </fieldset>
-                    {memoryFeedback && (
-                      <p className="diagnostics-message" role="status">
-                        {memoryFeedback}
-                      </p>
-                    )}
-                    {memoryError && (
-                      <p
-                        className="diagnostics-message diagnostics-message--error"
-                        role="alert"
-                      >
-                        {memoryError}
-                      </p>
-                    )}
-                  </>
-                ) : (
-                  <p className="drawer-item-detail">
-                    Selecione um projeto para alterar o local de armazenamento
-                    da memória operacional.
-                  </p>
-                )}
-              </div>
-
-              <div className="drawer-section options-subsection">
-                <h2 className="panel-heading">Atalhos rápidos</h2>
-                <ul className="drawer-list options-shortcuts-grid">
-                  {QUICK_MODULE_ITEMS.map((item) => (
-                    <li key={item.id} className="drawer-item">
-                      <button
-                        type="button"
-                        className="drawer-item-btn"
-                        onClick={() => onOpenModule(item.id)}
-                      >
-                        <div className="drawer-item-top">
-                          <span className="drawer-item-label">
-                            {item.label}
-                          </span>
-                        </div>
-                        <p className="drawer-item-detail">{item.detail}</p>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </section>
-
-            <section
-              id="options-section-ai"
-              ref={(el) => {
-                sectionRefs.current.ai = el;
-              }}
-              className="options-section-card"
-              aria-label="Provedor de IA"
-            >
-              <AiSettingsSection
-                open={open}
-                credentialsVersion={credentialsVersion}
-              />
-            </section>
-
-            <section
-              id="options-section-credentials"
-              ref={(el) => {
-                sectionRefs.current.credentials = el;
-              }}
-              className="options-section-card"
-              aria-label="Credenciais (SO)"
-            >
-              <CredentialsSection
-                open={open}
-                onChanged={() => setCredentialsVersion((v) => v + 1)}
-              />
-            </section>
-
-            <section
-              id="options-section-diagnostics"
-              ref={(el) => {
-                sectionRefs.current.diagnostics = el;
-              }}
-              className="options-section-card"
-              aria-label="Diagnósticos e Atalhos"
-            >
-              <details
-                className="drawer-diagnostics"
-                open={diagnosticsOpen}
-                onToggle={(event) =>
-                  setDiagnosticsOpen(event.currentTarget.open)
-                }
+          <div className="options-content">
+            <div className="options-content-inner">
+              <section
+                id="options-section-capture"
+                ref={(el) => {
+                  sectionRefs.current.capture = el;
+                }}
+                className="options-section-card"
+                aria-label="Captura e Detalhamento"
               >
-                <summary className="drawer-diagnostics-summary">
-                  <span className="panel-heading">Diagnósticos</span>
-                  <ChevronDownIcon size={14} />
-                </summary>
-
-                <div className="drawer-diagnostics-body">
-                  {statusState.kind === 'loading' && (
+                {selectedProject ? (
+                  open ? (
+                    <AntigravityPanel
+                      project={selectedProject}
+                      mode="settings"
+                      refreshVersion={integrationVersion}
+                      onSynced={onRefreshEvents}
+                      onConfigChanged={onIntegrationChanged}
+                    />
+                  ) : null
+                ) : (
+                  <div className="options-empty-block">
+                    <h2 className="panel-heading">Captura e Detalhamento</h2>
                     <p className="drawer-item-detail">
-                      Consultando runtime local...
+                      Selecione ou registre um projeto na barra lateral para
+                      configurar o perfil de detalhamento do Antigravity.
                     </p>
-                  )}
-                  {statusState.kind === 'error' && (
-                    <p className="drawer-item-detail drawer-diagnostics-error">
-                      {statusState.message}
-                    </p>
-                  )}
-                  {statusState.kind === 'ready' && (
-                    <dl className="drawer-diagnostics-list tabular">
-                      <div className="drawer-diagnostics-row">
-                        <dt>Persistência</dt>
-                        <dd>
-                          {statusState.status.persistence.engine} (
-                          {statusState.status.persistence.journalMode})
-                        </dd>
-                      </div>
-                      <div className="drawer-diagnostics-row">
-                        <dt>Schema</dt>
-                        <dd>
-                          v{statusState.status.persistence.schemaVersion} ·{' '}
-                          {statusState.status.persistence.appliedMigrations}{' '}
-                          {statusState.status.persistence.appliedMigrations ===
-                          1
-                            ? 'migração'
-                            : 'migrações'}
-                        </dd>
-                      </div>
-                      <div className="drawer-diagnostics-row">
-                        <dt>IPC</dt>
-                        <dd>
-                          {statusState.status.ipc.contextIsolated &&
-                          statusState.status.ipc.sandboxed
-                            ? 'Isolado + Sandbox'
-                            : 'Não isolado'}
-                        </dd>
-                      </div>
-                      <div className="drawer-diagnostics-row">
-                        <dt>Runtime</dt>
-                        <dd>
-                          Electron {statusState.status.runtime.electron} · Node{' '}
-                          {statusState.status.runtime.node}
-                        </dd>
-                      </div>
-                      <div className="drawer-diagnostics-row">
-                        <dt>Saúde</dt>
-                        <dd>
-                          {statusState.status.persistence.healthy
-                            ? 'Saudável'
-                            : 'Degradado'}
-                        </dd>
-                      </div>
-                    </dl>
-                  )}
-
-                  <div className="drawer-shortcuts">
-                    <span className="drawer-shortcuts-title">Atalhos</span>
-                    <ul className="drawer-shortcuts-list">
-                      {KEYBOARD_SHORTCUTS.map((shortcut) => (
-                        <li
-                          key={shortcut.keys}
-                          className="drawer-shortcut-item"
-                        >
-                          <kbd className="drawer-kbd tabular">
-                            {shortcut.keys}
-                          </kbd>
-                          <span>{shortcut.label}</span>
-                        </li>
-                      ))}
-                    </ul>
                   </div>
+                )}
+              </section>
+
+              <section
+                id="options-section-general"
+                ref={(el) => {
+                  sectionRefs.current.general = el;
+                }}
+                className="options-section-card"
+                aria-label="Fluxograma e Memória"
+              >
+                <div className="drawer-section">
+                  <div className="rail-section-header">
+                    <LayersIcon size={14} />
+                    <h2 className="panel-heading">Fluxograma</h2>
+                  </div>
+                  <p className="drawer-item-detail">
+                    Layout padrão do fluxograma
+                  </p>
+                  <fieldset
+                    className="drawer-layout-fieldset options-layout-grid"
+                    aria-label="Escolher layout do fluxograma nas opções"
+                  >
+                    {GRAPH_LAYOUT_SPECS.map((spec) => {
+                      const checked = graphLayout === spec.id;
+                      return (
+                        <label
+                          key={spec.id}
+                          className={
+                            checked
+                              ? 'drawer-layout-card drawer-layout-card--selected'
+                              : 'drawer-layout-card'
+                          }
+                        >
+                          <input
+                            type="radio"
+                            name="settings-graph-layout"
+                            value={spec.id}
+                            checked={checked}
+                            onChange={() => onChangeGraphLayout(spec.id)}
+                          />
+                          <span className="drawer-item-label">
+                            {spec.label}
+                          </span>
+                          <span className="drawer-item-detail">
+                            {spec.bestFor}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </fieldset>
                 </div>
-              </details>
-            </section>
+
+                <div className="drawer-section options-subsection">
+                  <h2 className="panel-heading">Localização da memória</h2>
+                  {selectedProject ? (
+                    <>
+                      <fieldset
+                        className="drawer-layout-fieldset options-memory-grid"
+                        aria-label="Localização da memória operacional do projeto"
+                      >
+                        {MEMORY_LOCATION_OPTIONS.map((option) => {
+                          const checked =
+                            selectedProject.memoryLocation === option.value;
+                          return (
+                            <label
+                              key={option.value}
+                              className={
+                                checked
+                                  ? 'drawer-layout-card drawer-layout-card--selected'
+                                  : 'drawer-layout-card'
+                              }
+                            >
+                              <input
+                                type="radio"
+                                name={`settings-memory-location-${selectedProject.id}`}
+                                value={option.value}
+                                checked={checked}
+                                disabled={memorySaving}
+                                onChange={() =>
+                                  void handleChangeMemoryLocation(option.value)
+                                }
+                              />
+                              <span className="drawer-item-label">
+                                {option.label}
+                              </span>
+                              <span className="drawer-item-detail">
+                                {option.detail}
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </fieldset>
+                      {memoryFeedback && (
+                        <p className="diagnostics-message" role="status">
+                          {memoryFeedback}
+                        </p>
+                      )}
+                      {memoryError && (
+                        <p
+                          className="diagnostics-message diagnostics-message--error"
+                          role="alert"
+                        >
+                          {memoryError}
+                        </p>
+                      )}
+                    </>
+                  ) : (
+                    <p className="drawer-item-detail">
+                      Selecione um projeto para alterar o local de armazenamento
+                      da memória operacional.
+                    </p>
+                  )}
+                </div>
+
+                <div className="drawer-section options-subsection">
+                  <h2 className="panel-heading">Atalhos rápidos</h2>
+                  <ul className="drawer-list options-shortcuts-grid">
+                    {QUICK_MODULE_ITEMS.map((item) => (
+                      <li key={item.id} className="drawer-item">
+                        <button
+                          type="button"
+                          className="drawer-item-btn"
+                          onClick={() => onOpenModule(item.id)}
+                        >
+                          <div className="drawer-item-top">
+                            <span className="drawer-item-label">
+                              {item.label}
+                            </span>
+                          </div>
+                          <p className="drawer-item-detail">{item.detail}</p>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </section>
+
+              <section
+                id="options-section-ai"
+                ref={(el) => {
+                  sectionRefs.current.ai = el;
+                }}
+                className="options-section-card"
+                aria-label="Provedor de IA"
+              >
+                <AiSettingsSection
+                  open={open}
+                  credentialsVersion={credentialsVersion}
+                />
+              </section>
+
+              <section
+                id="options-section-credentials"
+                ref={(el) => {
+                  sectionRefs.current.credentials = el;
+                }}
+                className="options-section-card"
+                aria-label="Credenciais (SO)"
+              >
+                <CredentialsSection
+                  open={open}
+                  onChanged={() => setCredentialsVersion((v) => v + 1)}
+                />
+              </section>
+
+              <section
+                id="options-section-diagnostics"
+                ref={(el) => {
+                  sectionRefs.current.diagnostics = el;
+                }}
+                className="options-section-card"
+                aria-label="Diagnósticos e Atalhos"
+              >
+                <details
+                  className="drawer-diagnostics"
+                  open={diagnosticsOpen}
+                  onToggle={(event) =>
+                    setDiagnosticsOpen(event.currentTarget.open)
+                  }
+                >
+                  <summary className="drawer-diagnostics-summary">
+                    <span className="panel-heading">Diagnósticos</span>
+                    <ChevronDownIcon size={14} />
+                  </summary>
+
+                  <div className="drawer-diagnostics-body">
+                    {statusState.kind === 'loading' && (
+                      <p className="drawer-item-detail">
+                        Consultando runtime local...
+                      </p>
+                    )}
+                    {statusState.kind === 'error' && (
+                      <p className="drawer-item-detail drawer-diagnostics-error">
+                        {statusState.message}
+                      </p>
+                    )}
+                    {statusState.kind === 'ready' && (
+                      <dl className="drawer-diagnostics-list tabular">
+                        <div className="drawer-diagnostics-row">
+                          <dt>Persistência</dt>
+                          <dd>
+                            {statusState.status.persistence.engine} (
+                            {statusState.status.persistence.journalMode})
+                          </dd>
+                        </div>
+                        <div className="drawer-diagnostics-row">
+                          <dt>Schema</dt>
+                          <dd>
+                            v{statusState.status.persistence.schemaVersion} ·{' '}
+                            {statusState.status.persistence.appliedMigrations}{' '}
+                            {statusState.status.persistence
+                              .appliedMigrations === 1
+                              ? 'migração'
+                              : 'migrações'}
+                          </dd>
+                        </div>
+                        <div className="drawer-diagnostics-row">
+                          <dt>IPC</dt>
+                          <dd>
+                            {statusState.status.ipc.contextIsolated &&
+                            statusState.status.ipc.sandboxed
+                              ? 'Isolado + Sandbox'
+                              : 'Não isolado'}
+                          </dd>
+                        </div>
+                        <div className="drawer-diagnostics-row">
+                          <dt>Runtime</dt>
+                          <dd>
+                            Electron {statusState.status.runtime.electron} ·
+                            Node {statusState.status.runtime.node}
+                          </dd>
+                        </div>
+                        <div className="drawer-diagnostics-row">
+                          <dt>Saúde</dt>
+                          <dd>
+                            {statusState.status.persistence.healthy
+                              ? 'Saudável'
+                              : 'Degradado'}
+                          </dd>
+                        </div>
+                      </dl>
+                    )}
+
+                    <div className="drawer-shortcuts">
+                      <span className="drawer-shortcuts-title">Atalhos</span>
+                      <ul className="drawer-shortcuts-list">
+                        {KEYBOARD_SHORTCUTS.map((shortcut) => (
+                          <li
+                            key={shortcut.keys}
+                            className="drawer-shortcut-item"
+                          >
+                            <kbd className="drawer-kbd tabular">
+                              {shortcut.keys}
+                            </kbd>
+                            <span>{shortcut.label}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+                </details>
+              </section>
+            </div>
           </div>
         </div>
-      </div>
-    </section>
+      </section>
+    </div>
   );
 }

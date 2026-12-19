@@ -539,27 +539,62 @@ body,
   inset: 0;
   z-index: var(--z-modal);
   display: flex;
-  background-color: var(--color-bg-app);
+  align-items: flex-end;
+  justify-content: flex-start;
+  padding: var(--space-4) var(--space-4) 40px var(--space-3);
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transform-origin: left bottom;
-  transform: translate3d(-18px, 18px, 0) scale(0.92);
   transition:
-    opacity 220ms var(--ease-out),
-    transform 240ms var(--ease-out),
-    visibility 240ms var(--ease-out);
+    opacity var(--motion-dialog) var(--ease-out),
+    visibility var(--motion-dialog) var(--ease-out);
 }
 
 .options-overlay--open {
   opacity: 1;
   visibility: visible;
   pointer-events: auto;
-  transform: translate3d(0, 0, 0) scale(1);
+}
+
+.options-backdrop {
+  position: absolute;
+  inset: 0;
+  border: none;
+  padding: 0;
+  margin: 0;
+  background-color: var(--color-bg-scrim);
+  cursor: default;
+}
+
+.options-panel {
+  position: relative;
+  z-index: var(--z-base);
+  display: flex;
+  overflow: hidden;
+  width: 60vw;
+  min-width: min(620px, calc(100vw - 28px));
+  max-width: calc(100vw - 28px);
+  height: 80vh;
+  min-height: min(460px, calc(100vh - 56px));
+  max-height: calc(100vh - 56px);
+  background-color: var(--color-bg-app);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  transform-origin: 0% 100%;
+  transform: scale(0.08);
+  opacity: 0;
+  transition:
+    transform var(--motion-dialog) var(--ease-out),
+    opacity var(--motion-dialog) var(--ease-out);
+}
+
+.options-overlay--open .options-panel {
+  transform: scale(1);
+  opacity: 1;
 }
 
 .options-nav {
-  width: 248px;
+  width: 216px;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
@@ -655,7 +690,7 @@ body,
   justify-content: space-between;
   gap: var(--space-3);
   min-height: 46px;
-  padding: 0 var(--space-6);
+  padding: 0 var(--space-4);
   background-color: var(--color-bg-surface);
   border-bottom: 1px solid var(--color-border-hairline);
   flex-shrink: 0;
@@ -693,7 +728,7 @@ body,
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: var(--space-6);
+  padding: var(--space-4);
 }
 
 .options-content-inner {
@@ -1051,7 +1086,17 @@ body,
   }
 
   .options-overlay {
+    padding: var(--space-2) var(--space-2) 38px;
+  }
+
+  .options-panel {
     flex-direction: column;
+    width: calc(100vw - 16px);
+    min-width: 0;
+    max-width: calc(100vw - 16px);
+    height: calc(100vh - 52px);
+    min-height: 0;
+    max-height: calc(100vh - 52px);
   }
 
   .options-nav {
@@ -4018,7 +4063,9 @@ body,
     transition: none;
   }
 
-  .options-overlay {
+  .options-overlay,
+  .options-panel,
+  .options-overlay--open .options-panel {
     transition: none;
     transform: none;
   }

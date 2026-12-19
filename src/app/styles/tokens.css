@@ -20,6 +20,7 @@
   --color-bg-recessed: var(--mineral-recessed);
   --color-bg-surface: var(--mineral-surface);
   --color-bg-elevated: var(--mineral-elevated);
+  --color-bg-scrim: rgba(14, 15, 14, 0.62);
   --color-border-hairline: var(--mineral-hairline);
   --color-border-strong: var(--mineral-border-strong);
   --color-border-control: var(--mineral-border-control);
@@ -77,5 +78,6 @@
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --motion-press: 120ms;
   --motion-panel: 180ms;
+  --motion-dialog: 240ms;
   --transition-fast: 140ms var(--ease-out);
 }
