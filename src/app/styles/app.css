@@ -539,9 +539,9 @@ body,
   inset: 0;
   z-index: var(--z-modal);
   display: flex;
-  align-items: flex-end;
-  justify-content: flex-start;
-  padding: var(--space-4) var(--space-4) 40px var(--space-3);
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-4);
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
@@ -572,16 +572,16 @@ body,
   display: flex;
   overflow: hidden;
   width: 60vw;
-  min-width: min(620px, calc(100vw - 28px));
-  max-width: calc(100vw - 28px);
+  min-width: min(620px, calc(100vw - 32px));
+  max-width: calc(100vw - 32px);
   height: 80vh;
-  min-height: min(460px, calc(100vh - 56px));
-  max-height: calc(100vh - 56px);
+  min-height: min(460px, calc(100vh - 32px));
+  max-height: calc(100vh - 32px);
   background-color: var(--color-bg-app);
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-md);
   transform-origin: 0% 100%;
-  transform: scale(0.08);
+  transform: translate3d(-20vw, 10vh, 0) scale(0.08);
   opacity: 0;
   transition:
     transform var(--motion-dialog) var(--ease-out),
@@ -589,7 +589,7 @@ body,
 }
 
 .options-overlay--open .options-panel {
-  transform: scale(1);
+  transform: translate3d(0, 0, 0) scale(1);
   opacity: 1;
 }
 
@@ -1086,7 +1086,7 @@ body,
   }
 
   .options-overlay {
-    padding: var(--space-2) var(--space-2) 38px;
+    padding: var(--space-2);
   }
 
   .options-panel {
@@ -1094,9 +1094,9 @@ body,
     width: calc(100vw - 16px);
     min-width: 0;
     max-width: calc(100vw - 16px);
-    height: calc(100vh - 52px);
+    height: calc(100vh - 16px);
     min-height: 0;
-    max-height: calc(100vh - 52px);
+    max-height: calc(100vh - 16px);
   }
 
   .options-nav {
