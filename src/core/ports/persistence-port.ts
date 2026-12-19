@@ -1,6 +1,7 @@
 import type {
   EventQueryFilter,
   PersistedEvent,
+  SessionDelegationLink,
   SessionEventMeta,
   SessionVisibilityStats,
 } from '../domain/event-query';
@@ -17,6 +18,7 @@ export type {
   DatabaseHealth,
   EventQueryFilter,
   PersistedEvent,
+  SessionDelegationLink,
   SessionEventMeta,
   SessionVisibilityStats,
 };
@@ -71,6 +73,7 @@ export interface EventRepositoryPort {
     sessionId: string,
   ): readonly SessionEventMeta[];
   listDelegatedSubagentIds?(projectId: string): ReadonlySet<string>;
+  listSessionDelegations?(projectId: string): readonly SessionDelegationLink[];
   listUserPromptEvents?(
     projectId: string,
     sessionId?: string,

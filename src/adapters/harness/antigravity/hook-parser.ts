@@ -171,9 +171,42 @@ export function parseAntigravityHookRecord(
     const isError = reason === 'ERROR';
     const executionNum =
       typeof envelope.executionNum === 'number' ? envelope.executionNum : 0;
+    const isWaitingForAsyncWork =
+      !isError &&
+      (envelope.fullyIdle === false || envelope.continuationActive === true);
+
+    if (isWaitingForAsyncWork) {
+      // Quando `fullyIdle: false` ou `continuationActive: true`, o agente pai apenas
+      // cedeu o turno para aguardar um subagente ou tarefa em segundo plano.
+      return {
+        discoveredTranscriptPath,
+        conversationId,
+        events: [
+          {
+            nativeId: `ag-hook:${conversationId}:waiting:${executionNum}:${ctx.lineNumber}`,
+            source: baseSource,
+            projectId: ctx.projectId,
+            sessionId: conversationId,
+            occurredAt,
+            receivedAt: ctx.receivedAt,
+            sequence: ctx.lineNumber,
+            actor: { id: conversationId, kind: 'agent' },
+            type: CANONICAL_EVENT_TYPES.PHASE_CHANGED,
+            data: {
+              phase: 'waiting',
+              terminationReason: reason,
+              fullyIdle: Boolean(envelope.fullyIdle),
+              continuationActive: Boolean(envelope.continuationActive),
+            },
+            fidelity: 'native',
+          },
+        ],
+      };
+    }
 
     return {
       discoveredTranscriptPath,
+      conversationId,
       events: [
         {
           nativeId: `ag-hook:${conversationId}:stop:${executionNum}:${ctx.lineNumber}`,

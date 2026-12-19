@@ -23,6 +23,13 @@ export interface SessionVisibilityStats {
   readonly firstEventActorKind?: string;
 }
 
+export interface SessionDelegationLink {
+  readonly parentSessionId: string;
+  readonly childAgentId: string;
+  readonly occurredAt?: string;
+  readonly rowSeq?: number;
+}
+
 export interface EventQueryFilter {
   readonly projectId: string;
   readonly sessionId?: string;

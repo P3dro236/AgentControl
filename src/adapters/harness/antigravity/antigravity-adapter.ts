@@ -18,6 +18,10 @@ import type {
 } from '../../../core/domain/integration';
 import type { ProjectRecord } from '../../../core/domain/project';
 import {
+  buildDelegationGraph,
+  hasActiveRunningDescendant,
+} from '../../../core/domain/session-delegations';
+import {
   extractPromptTitleFromEvent,
   isUserPromptEvent,
 } from '../../../core/domain/session-turns';
@@ -35,6 +39,7 @@ import type {
   PersistencePort,
 } from '../../../core/ports/persistence-port';
 import type { IngestEventsUseCase } from '../../../core/use-cases/ingest-events';
+import { loadSessionDelegations } from '../../../core/use-cases/query-events';
 import { sha256Hex } from '../../../infrastructure/filesystem';
 import { parseAntigravityHookRecord } from './hook-parser';
 import {
@@ -734,19 +739,35 @@ export class AntigravityAdapter implements HarnessAdapterPort {
     readonly duplicateCount: number;
     readonly diagnosticsEmitted: number;
   } {
-    const runningSessions = this.#persistence.sessions
-      .listByProject(projectId)
-      .filter(
-        (session) =>
-          session.harness === 'antigravity' && session.status === 'running',
-      );
+    const allProjectSessions =
+      this.#persistence.sessions.listByProject(projectId);
+    const runningSessions = allProjectSessions.filter(
+      (session) =>
+        session.harness === 'antigravity' && session.status === 'running',
+    );
     if (runningSessions.length === 0) {
       return { acceptedCount: 0, duplicateCount: 0, diagnosticsEmitted: 0 };
     }
 
-    const completionEvents: IngestEventInput[] = [];
+    const activeRunningIds = new Set<string>(
+      allProjectSessions
+        .filter((session) => session.status === 'running')
+        .map((session) => session.id),
+    );
+    const delegationGraph = buildDelegationGraph(
+      loadSessionDelegations(this.#persistence.events, projectId),
+    );
 
-    for (const session of runningSessions) {
+    interface EvaluatedCandidate {
+      readonly session: (typeof runningSessions)[number];
+      readonly candidatePath?: string;
+      readonly tail: TranscriptTailInfo | null;
+      readonly reason: string | null;
+    }
+
+    const evaluateSession = (
+      session: (typeof runningSessions)[number],
+    ): EvaluatedCandidate => {
       const sourceKey = `antigravity:transcript:${projectId}:${session.id}`;
       const cursor = this.#persistence.cursors.findByKey(sourceKey);
       const candidatePath =
@@ -771,8 +792,22 @@ export class AntigravityAdapter implements HarnessAdapterPort {
           ? tail.mtimeMs
           : Math.max(tail.mtimeMs, lastEventMs);
         const idleMs = nowMs - lastActivityMs;
-        const transcriptCoversLastEvent =
+        let transcriptCoversLastEvent =
           Number.isNaN(lastEventMs) || tail.mtimeMs >= lastEventMs;
+
+        // Se o único evento após `tail.mtimeMs` for `PHASE_CHANGED(waiting)` ou `ADAPTER_DIAGNOSTIC`
+        // (ex.: hook `Stop(fullyIdle: false)` gravado logo após `PLANNER_RESPONSE`), o turno segue coberto.
+        if (
+          !transcriptCoversLastEvent &&
+          tail.isFinishedTurn &&
+          idleMs >= FINISHED_TURN_IDLE_MS
+        ) {
+          transcriptCoversLastEvent = this.#onlyWaitingOrDiagnosticAfter(
+            projectId,
+            session.id,
+            tail.mtimeMs,
+          );
+        }
 
         if (
           tail.isFinishedTurn &&
@@ -808,10 +843,20 @@ export class AntigravityAdapter implements HarnessAdapterPort {
         reason = 'session-inactive';
       }
 
-      if (!reason) {
-        continue;
-      }
+      return {
+        session,
+        ...(candidatePath ? { candidatePath } : {}),
+        tail,
+        reason,
+      };
+    };
 
+    const completionEvents: IngestEventInput[] = [];
+    const emitCompletion = (candidate: EvaluatedCandidate): void => {
+      if (!candidate.reason) {
+        return;
+      }
+      const { session, candidatePath, tail, reason } = candidate;
       const occurredAt = resolveCompletionTimestamp(
         session.lastEventAt,
         tail?.lastCreatedAt,
@@ -821,6 +866,7 @@ export class AntigravityAdapter implements HarnessAdapterPort {
         ? `size:${tail.fileSize}:ev:${session.eventCount}`
         : `ev:${session.eventCount}`;
 
+      activeRunningIds.delete(session.id);
       completionEvents.push({
         nativeId: `ag:${session.id}:inferred-completed:${watermark}`,
         source: {
@@ -841,6 +887,68 @@ export class AntigravityAdapter implements HarnessAdapterPort {
         },
         fidelity: 'inferred',
       });
+    };
+
+    const evaluated = new Map<string, EvaluatedCandidate>();
+    for (const session of runningSessions) {
+      evaluated.set(session.id, evaluateSession(session));
+    }
+
+    const remaining = new Set<string>(evaluated.keys());
+
+    // Passos folha-primeiro: reconcilia sessões sem descendentes ativos (em qualquer profundidade).
+    for (
+      let pass = 0;
+      pass < runningSessions.length && remaining.size > 0;
+      pass += 1
+    ) {
+      let progressed = false;
+      for (const sessionId of [...remaining]) {
+        if (
+          hasActiveRunningDescendant(
+            sessionId,
+            delegationGraph,
+            activeRunningIds,
+          )
+        ) {
+          continue;
+        }
+        remaining.delete(sessionId);
+        const candidate = evaluated.get(sessionId);
+        if (candidate?.reason) {
+          emitCompletion(candidate);
+          progressed = true;
+        }
+      }
+      if (!progressed) {
+        break;
+      }
+    }
+
+    // Quebra ciclos puros de delegação ociosa (`A <-> B`): se todas as sessões restantes elegíveis
+    // não possuírem nenhum descendente realmente ativo fora do conjunto elegível, reconcilia-as.
+    if (remaining.size > 0) {
+      const eligibleCycleIds = new Set<string>();
+      for (const sessionId of remaining) {
+        if (evaluated.get(sessionId)?.reason) {
+          eligibleCycleIds.add(sessionId);
+        }
+      }
+      for (const sessionId of eligibleCycleIds) {
+        if (
+          !hasActiveRunningDescendant(
+            sessionId,
+            delegationGraph,
+            activeRunningIds,
+            eligibleCycleIds,
+          )
+        ) {
+          const candidate = evaluated.get(sessionId);
+          if (candidate) {
+            emitCompletion(candidate);
+          }
+        }
+      }
     }
 
     if (completionEvents.length === 0) {
@@ -860,6 +968,32 @@ export class AntigravityAdapter implements HarnessAdapterPort {
       duplicateCount: res.duplicateCount,
       diagnosticsEmitted,
     };
+  }
+
+  #onlyWaitingOrDiagnosticAfter(
+    projectId: string,
+    sessionId: string,
+    tailMtimeMs: number,
+  ): boolean {
+    const afterEvents = this.#persistence.events.query({
+      projectId,
+      sessionId,
+      fromOccurredAt: new Date(tailMtimeMs + 1).toISOString(),
+      order: 'desc',
+      limit: 50,
+    });
+    if (afterEvents.length === 0) {
+      return true;
+    }
+    if (afterEvents.length >= 50) {
+      return false;
+    }
+    return afterEvents.every(
+      ({ event }) =>
+        event.type === CANONICAL_EVENT_TYPES.ADAPTER_DIAGNOSTIC ||
+        (event.type === CANONICAL_EVENT_TYPES.PHASE_CHANGED &&
+          event.data.phase === 'waiting'),
+    );
   }
 
   #backfillMissingSessionTitles(

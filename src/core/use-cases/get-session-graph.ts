@@ -1,4 +1,9 @@
 import type { PersistedEvent } from '../domain/event-query';
+import type { SessionRecord, SessionStatus } from '../domain/session';
+import {
+  buildDelegationGraph,
+  computeDescendantEffectiveStatuses,
+} from '../domain/session-delegations';
 import {
   type KnownSubagentMetadata,
   projectSessionGraph,
@@ -16,7 +21,11 @@ import {
 } from '../domain/session-turns';
 import { CANONICAL_EVENT_TYPES } from '../events/canonical-event';
 import type { PersistencePort } from '../ports/persistence-port';
-import { loadUserPromptEvents, queryAllEventsByType } from './query-events';
+import {
+  loadSessionDelegations,
+  loadUserPromptEvents,
+  queryAllEventsByType,
+} from './query-events';
 
 const PAGE_SIZE = 500;
 const MAX_SESSION_GRAPH_EVENTS = 5_000;
@@ -81,16 +90,26 @@ export class GetSessionGraphUseCase {
       const derivedTitle = firstUserPrompt
         ? extractPromptTitleFromEvent(firstUserPrompt.event)
         : undefined;
-      const resolvedSession =
+      const childSessionStatuses = this.#loadChildSessionStatuses(
+        project.id,
+        baseSession.id,
+        events,
+      );
+      const titledSession: SessionRecord =
         !baseSession.title && derivedTitle
           ? { ...baseSession, title: derivedTitle }
           : baseSession;
+      const resolvedSession = this.#promoteSessionIfRunningChild(
+        titledSession,
+        childSessionStatuses,
+      );
 
       return projectSessionGraph({
         projectId: project.id,
         projectRootPath: project.rootPath,
         session: resolvedSession,
         rootActorId: baseSession.id,
+        childSessionStatuses,
         sessionEvents: events,
         projectFileEvents,
         isTruncated,
@@ -125,13 +144,23 @@ export class GetSessionGraphUseCase {
       project.id,
       baseSession.id,
     );
+    const childSessionStatuses = this.#loadChildSessionStatuses(
+      project.id,
+      baseSession.id,
+      scopedEvents,
+    );
+    const scopedSession = this.#promoteSessionIfRunningChild(
+      targetWindow.session,
+      childSessionStatuses,
+    );
 
     return projectSessionGraph({
       projectId: project.id,
       projectRootPath: project.rootPath,
-      session: targetWindow.session,
+      session: scopedSession,
       rootActorId: baseSession.id,
       knownSubagentLabels,
+      childSessionStatuses,
       sessionEvents: scopedEvents,
       projectFileEvents,
       isTruncated,
@@ -240,6 +269,81 @@ export class GetSessionGraphUseCase {
     }
 
     return { events: collected, isTruncated };
+  }
+
+  #promoteSessionIfRunningChild(
+    session: SessionRecord,
+    childSessionStatuses: ReadonlyMap<string, SessionStatus>,
+  ): SessionRecord {
+    const hasRunningChild = [...childSessionStatuses.values()].some(
+      (status) => status === 'running',
+    );
+    if (!hasRunningChild || session.status === 'running') {
+      return session;
+    }
+    const { endedAt: _endedAt, ...rest } = session;
+    return { ...rest, status: 'running' };
+  }
+
+  #loadChildSessionStatuses(
+    projectId: string,
+    baseSessionId: string,
+    events: readonly PersistedEvent[],
+  ): ReadonlyMap<string, SessionStatus> {
+    // Usa exclusivamente relações direcionadas de delegação do projeto (e seus descendentes transitivos)
+    // para nunca confundir pai ou peer em mensagens como se fossem subagentes filhos.
+    const delegationGraph = buildDelegationGraph(
+      loadSessionDelegations(this.#persistence.events, projectId),
+    );
+    const projectSessions = this.#persistence.sessions.listByProject(projectId);
+    const sessionStatusById = new Map<string, SessionStatus>();
+    for (const record of projectSessions) {
+      sessionStatusById.set(record.id, record.status);
+    }
+
+    const descendantStatuses = computeDescendantEffectiveStatuses(
+      baseSessionId,
+      delegationGraph,
+      sessionStatusById,
+    );
+    if (descendantStatuses.size === 0) {
+      return descendantStatuses;
+    }
+
+    // Restringe aos descendentes efetivamente referenciados nos eventos deste turno/sessão.
+    const referencedIds = new Set<string>();
+    const addRef = (value: unknown) => {
+      if (typeof value === 'string') {
+        const trimmed = value.trim();
+        if (trimmed.length > 0) {
+          referencedIds.add(trimmed);
+        }
+      }
+    };
+    for (const { event } of events) {
+      if (event.type === CANONICAL_EVENT_TYPES.AGENT_DELEGATED) {
+        addRef(event.data.toAgentId);
+      } else if (
+        event.type === CANONICAL_EVENT_TYPES.AGENT_STARTED &&
+        event.actor?.kind === 'subagent'
+      ) {
+        addRef(event.actor.id);
+      } else if (
+        event.type === CANONICAL_EVENT_TYPES.AGENT_MESSAGE_SENT ||
+        event.type === CANONICAL_EVENT_TYPES.AGENT_MESSAGE_RECEIVED
+      ) {
+        addRef(event.data.toAgentId);
+        addRef(event.data.fromAgentId);
+      }
+    }
+
+    const scopedStatuses = new Map<string, SessionStatus>();
+    for (const [descendantId, status] of descendantStatuses.entries()) {
+      if (referencedIds.has(descendantId)) {
+        scopedStatuses.set(descendantId, status);
+      }
+    }
+    return scopedStatuses;
   }
 
   #loadKnownSubagentLabels(

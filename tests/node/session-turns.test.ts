@@ -1,8 +1,20 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { AntigravityAdapter } from '../../src/adapters/harness/antigravity/antigravity-adapter';
+import {
+  ABANDONED_SESSION_IDLE_MS,
+  AntigravityAdapter,
+  FINISHED_TURN_IDLE_MS,
+} from '../../src/adapters/harness/antigravity/antigravity-adapter';
+import { parseAntigravityHookRecord } from '../../src/adapters/harness/antigravity/hook-parser';
+import { projectSessionGraph } from '../../src/core/domain/session-graph';
 import {
   deriveSessionTitleFromPrompt,
   formatTurnSessionId,
@@ -14,6 +26,7 @@ import { IngestEventsUseCase } from '../../src/core/use-cases/ingest-events';
 import { RegisterProjectUseCase } from '../../src/core/use-cases/manage-projects';
 import {
   ListSessionsUseCase,
+  loadSessionDelegations,
   QueryEventsUseCase,
 } from '../../src/core/use-cases/query-events';
 import { sha256Hex } from '../../src/infrastructure/filesystem';
@@ -285,6 +298,18 @@ describe('session-turns (escopo de agentes por prompt, titulos e ocultacao de su
           actor: { id: phase0Sub, kind: 'agent' },
           type: CANONICAL_EVENT_TYPES.SESSION_STARTED,
           data: {},
+          fidelity: 'native',
+        },
+        {
+          nativeId: 'sub:phase0-stop',
+          source: { ...baseSource, originalEventType: 'hook:Stop' },
+          projectId: project.id,
+          sessionId: phase0Sub,
+          occurredAt: '2026-12-19T02:19:00.000Z',
+          receivedAt: '2026-12-19T02:19:00.000Z',
+          actor: { id: phase0Sub, kind: 'agent' },
+          type: CANONICAL_EVENT_TYPES.SESSION_COMPLETED,
+          data: { terminationReason: 'NO_TOOL_CALL', fullyIdle: true },
           fidelity: 'native',
         },
         {
@@ -896,6 +921,982 @@ describe('session-turns (escopo de agentes por prompt, titulos e ocultacao de su
         limit: 10,
       });
       expect(t2Empty).toEqual([]);
+    } finally {
+      persistence.close();
+    }
+  });
+
+  it('trata hook Stop com fullyIdle=false como waiting, propaga subagente running ao pai e impede reconciliacao prematura do pai', () => {
+    // 1. Contrato de parseAntigravityHookRecord para Stop waiting vs completed vs error.
+    const hookCtx = {
+      projectId: 'proj-1',
+      sourcePath: '/tmp/hooks.jsonl',
+      detailProfile: 'diagnostic' as const,
+      receivedAt: '2026-12-19T05:32:17.687Z',
+      lineNumber: 42,
+    };
+
+    const waitingStop = parseAntigravityHookRecord(
+      {
+        capturedAt: '2026-12-19T05:32:17.687Z',
+        payload: {
+          hookEventName: 'Stop',
+          conversationId: 'parent-1',
+          executionNum: 1,
+          terminationReason: 'NO_TOOL_CALL',
+          fullyIdle: false,
+          continuationActive: false,
+        },
+      },
+      hookCtx,
+    );
+    expect(waitingStop.events).toHaveLength(1);
+    expect(waitingStop.events[0]?.type).toBe(
+      CANONICAL_EVENT_TYPES.PHASE_CHANGED,
+    );
+    expect(waitingStop.events[0]?.data.phase).toBe('waiting');
+
+    const continuationStop = parseAntigravityHookRecord(
+      {
+        capturedAt: '2026-12-19T05:32:18.000Z',
+        payload: {
+          hookEventName: 'Stop',
+          conversationId: 'parent-1',
+          executionNum: 2,
+          terminationReason: 'NO_TOOL_CALL',
+          fullyIdle: true,
+          continuationActive: true,
+        },
+      },
+      hookCtx,
+    );
+    expect(continuationStop.events[0]?.type).toBe(
+      CANONICAL_EVENT_TYPES.PHASE_CHANGED,
+    );
+    expect(continuationStop.events[0]?.data.phase).toBe('waiting');
+
+    const errorStop = parseAntigravityHookRecord(
+      {
+        capturedAt: '2026-12-19T05:32:19.000Z',
+        payload: {
+          hookEventName: 'Stop',
+          conversationId: 'parent-1',
+          executionNum: 3,
+          terminationReason: 'ERROR',
+          fullyIdle: false,
+        },
+      },
+      hookCtx,
+    );
+    expect(errorStop.events[0]?.type).toBe(
+      CANONICAL_EVENT_TYPES.SESSION_FAILED,
+    );
+
+    const idleStop = parseAntigravityHookRecord(
+      {
+        capturedAt: '2026-12-19T05:35:00.000Z',
+        payload: {
+          hookEventName: 'Stop',
+          conversationId: 'parent-1',
+          executionNum: 4,
+          terminationReason: 'NO_TOOL_CALL',
+          fullyIdle: true,
+          continuationActive: false,
+        },
+      },
+      hookCtx,
+    );
+    expect(idleStop.events[0]?.type).toBe(
+      CANONICAL_EVENT_TYPES.SESSION_COMPLETED,
+    );
+
+    // 2. Propagacao de status vivo de subagente para sessao pai (lista + grafo + reconciliacao).
+    const root = makeTempDir('ac-parent-wait-');
+    const dataDir = join(root, 'data');
+    const geminiHome = join(root, '.gemini');
+    const projectDir = join(root, 'repo');
+    mkdirSync(projectDir, { recursive: true });
+
+    const parentId = '300415e5-bff1-4b53-9bbe-10d3df15d7a7';
+    const childId = '9903afb4-5557-4bd5-8449-d39d58d78b77';
+    const parentLogs = join(
+      geminiHome,
+      'antigravity',
+      'brain',
+      parentId,
+      '.system_generated',
+      'logs',
+    );
+    const childLogs = join(
+      geminiHome,
+      'antigravity',
+      'brain',
+      childId,
+      '.system_generated',
+      'logs',
+    );
+    mkdirSync(parentLogs, { recursive: true });
+    mkdirSync(childLogs, { recursive: true });
+
+    const parentTranscript = join(parentLogs, 'transcript.jsonl');
+    const childTranscript = join(childLogs, 'transcript.jsonl');
+
+    // Pai terminou seu turno ha 4 minutos (acima de FINISHED_TURN_IDLE_MS = 2 min)
+    // aguardando o subagente childId que ainda esta executando agora.
+    const tStart = new Date('2026-12-19T05:30:00.000Z');
+    const tNow = new Date(tStart.getTime() + FINISHED_TURN_IDLE_MS + 120_000);
+    const projPosix = projectDir.replace(/\\/g, '/');
+
+    writeFileSync(
+      parentTranscript,
+      `${[
+        JSON.stringify({
+          step_index: 0,
+          source: 'USER_EXPLICIT',
+          type: 'USER_INPUT',
+          status: 'DONE',
+          created_at: tStart.toISOString(),
+          content: `Revisar codigo em ${projPosix}`,
+        }),
+        JSON.stringify({
+          step_index: 1,
+          source: 'MODEL',
+          type: 'PLANNER_RESPONSE',
+          status: 'DONE',
+          created_at: '2026-12-19T05:30:02.000Z',
+          tool_calls: [
+            {
+              name: 'invoke_subagent',
+              args: {
+                TypeName: '"code-reviewer"',
+                Role: '"Session Turns Code Reviewer"',
+                Prompt: '"Auditar codigo"',
+              },
+            },
+          ],
+        }),
+        JSON.stringify({
+          step_index: 2,
+          source: 'MODEL',
+          type: 'GENERIC',
+          status: 'DONE',
+          created_at: '2026-12-19T05:30:03.000Z',
+          content: `Created At: 2026-12-19T05:30:02Z\nCompleted At: 2026-12-19T05:30:03Z\n{"conversationId":"${childId}"}`,
+        }),
+        JSON.stringify({
+          step_index: 3,
+          source: 'MODEL',
+          type: 'PLANNER_RESPONSE',
+          status: 'DONE',
+          created_at: '2026-12-19T05:30:05.000Z',
+          tool_calls: [],
+        }),
+      ].join('\n')}\n`,
+      'utf8',
+    );
+    utimesSync(parentTranscript, tStart, tStart);
+
+    // Subagente ainda ativo (mtime = tNow, executando ferramenta).
+    writeFileSync(
+      childTranscript,
+      `${[
+        JSON.stringify({
+          step_index: 0,
+          source: 'SYSTEM',
+          type: 'SYSTEM_MESSAGE',
+          status: 'DONE',
+          created_at: '2026-12-19T05:30:03.000Z',
+          content: `[Message] timestamp=2026-12-19T05:30:03Z sender=${parentId} priority=HIGH content=Auditar ${projPosix}`,
+        }),
+        JSON.stringify({
+          step_index: 1,
+          source: 'MODEL',
+          type: 'PLANNER_RESPONSE',
+          status: 'DONE',
+          created_at: new Date(tNow.getTime() - 5_000).toISOString(),
+          tool_calls: [
+            {
+              name: 'read_file',
+              args: { Path: `"${projPosix}/README.md"` },
+            },
+          ],
+        }),
+      ].join('\n')}\n`,
+      'utf8',
+    );
+    utimesSync(childTranscript, tNow, tNow);
+
+    const persistence = new SqlitePersistence(join(dataDir, 'db.sqlite'));
+    persistence.migrate(ALL_MIGRATIONS);
+
+    try {
+      const { project } = new RegisterProjectUseCase(
+        persistence.projects,
+        sha256Hex,
+      ).execute({ name: 'repo', rootPath: projectDir });
+      const ingest = new IngestEventsUseCase(persistence, sha256Hex);
+      const adapter = new AntigravityAdapter({
+        persistence,
+        ingestEvents: ingest,
+        dataDir,
+        geminiHomeDir: geminiHome,
+        now: () => tNow,
+      });
+
+      adapter.applyConfiguration({
+        project,
+        detailProfile: 'diagnostic',
+        enableDiagnosticRule: false,
+        authorized: true,
+      });
+
+      adapter.syncProject(project);
+
+      // Mesmo com o pai ocioso por >2min, NAO pode ser reconciliado como completed enquanto childId esta running!
+      expect(persistence.sessions.findById(childId)?.status).toBe('running');
+      expect(persistence.sessions.findById(parentId)?.status).toBe('running');
+
+      // Mesmo se o pai tiver um SESSION_COMPLETED legado (ex.: Stop fullyIdle=false antigo),
+      // ListSessionsUseCase e GetSessionGraphUseCase mantem pai ativo e em waiting enquanto childId roda!
+      ingest.execute([
+        {
+          nativeId: 'legacy-stop-false',
+          source: {
+            harness: 'antigravity',
+            adapterVersion: '0.2.0',
+            originalEventType: 'hook:Stop',
+          },
+          projectId: project.id,
+          sessionId: parentId,
+          occurredAt: '2026-12-19T05:30:06.000Z',
+          receivedAt: '2026-12-19T05:30:06.000Z',
+          actor: { id: parentId, kind: 'agent' },
+          type: CANONICAL_EVENT_TYPES.SESSION_COMPLETED,
+          data: { terminationReason: 'NO_TOOL_CALL', fullyIdle: false },
+          fidelity: 'native',
+        },
+      ]);
+
+      const listedWhileChildRuns = new ListSessionsUseCase(
+        persistence.sessions,
+        persistence.events,
+      ).execute(project.id);
+      expect(listedWhileChildRuns).toHaveLength(1);
+      expect(listedWhileChildRuns[0]?.id).toBe(parentId);
+      expect(listedWhileChildRuns[0]?.status).toBe('running');
+      expect(listedWhileChildRuns[0]?.endedAt).toBeUndefined();
+
+      const graphWhileChildRuns = new GetSessionGraphUseCase(
+        persistence,
+      ).execute({
+        projectId: project.id,
+        sessionId: parentId,
+      });
+      expect(graphWhileChildRuns?.state).toBe('active');
+      expect(graphWhileChildRuns?.session?.status).toBe('running');
+      const parentActor = graphWhileChildRuns?.actors.find(
+        (a) => a.id === parentId,
+      );
+      const childActor = graphWhileChildRuns?.actors.find(
+        (a) => a.id === childId,
+      );
+      expect(parentActor?.status).toBe('running');
+      expect(parentActor?.phase).toBe('waiting');
+      expect(childActor?.status).toBe('running');
+      expect(childActor?.isActive).toBe(true);
+
+      // Quando o subagente conclui, o grafo passa a refletir ambos como concluidos e sem phase waiting.
+      ingest.execute([
+        {
+          nativeId: 'child-stop-true',
+          source: {
+            harness: 'antigravity',
+            adapterVersion: '0.2.0',
+            originalEventType: 'hook:Stop',
+          },
+          projectId: project.id,
+          sessionId: childId,
+          occurredAt: tNow.toISOString(),
+          receivedAt: tNow.toISOString(),
+          actor: { id: childId, kind: 'agent' },
+          type: CANONICAL_EVENT_TYPES.SESSION_COMPLETED,
+          data: { terminationReason: 'NO_TOOL_CALL', fullyIdle: true },
+          fidelity: 'native',
+        },
+      ]);
+
+      const graphAfterChildDone = new GetSessionGraphUseCase(
+        persistence,
+      ).execute({
+        projectId: project.id,
+        sessionId: parentId,
+      });
+      expect(graphAfterChildDone?.state).toBe('completed');
+      expect(
+        graphAfterChildDone?.actors.find((a) => a.id === childId)?.status,
+      ).toBe('completed');
+      expect(
+        graphAfterChildDone?.actors.find((a) => a.id === parentId)?.phase,
+      ).toBeUndefined();
+    } finally {
+      persistence.close();
+    }
+  });
+
+  it('cobre casos de borda: grafo de subagente/peer concluido, multi-turno consistente, cadeia pai->filho->neto, ciclos/self-loop, waiting pos-mtime e fallback >500 delegacoes', () => {
+    // 1. Stop sem fullyIdle/continuationActive (undefined) emite SESSION_COMPLETED.
+    const defaultStop = parseAntigravityHookRecord(
+      {
+        capturedAt: '2026-12-19T06:00:00.000Z',
+        payload: {
+          hookEventName: 'Stop',
+          conversationId: 'parent-default',
+          terminationReason: 'NO_TOOL_CALL',
+        },
+      },
+      {
+        projectId: 'proj-1',
+        sourcePath: '/tmp/hooks.jsonl',
+        detailProfile: 'diagnostic',
+        receivedAt: '2026-12-19T06:00:00.000Z',
+        lineNumber: 1,
+      },
+    );
+    expect(defaultStop.events[0]?.type).toBe(
+      CANONICAL_EVENT_TYPES.SESSION_COMPLETED,
+    );
+
+    // 2. projectSessionGraph direto com session.status='completed' + filho 'running' mantem consistencia
+    // em session.status, state, tools, edges e limpa phase='waiting' em TOOL_STARTED / AGENT_MESSAGE_SENT.
+    const directGraph = projectSessionGraph({
+      projectId: 'proj-1',
+      session: {
+        id: 'p-direct',
+        projectId: 'proj-1',
+        harness: 'antigravity',
+        status: 'completed',
+        endedAt: '2026-12-19T06:00:05.000Z',
+        observedLate: false,
+        firstEventAt: '2026-12-19T06:00:00.000Z',
+        lastEventAt: '2026-12-19T06:00:05.000Z',
+        eventCount: 4,
+        createdAt: '2026-12-19T06:00:00.000Z',
+        updatedAt: '2026-12-19T06:00:05.000Z',
+      },
+      childSessionStatuses: new Map([['sub-direct', 'running']]),
+      sessionEvents: [
+        {
+          rowSeq: 1,
+          dedupKey: 'd1',
+          event: {
+            id: 'e1',
+            schemaVersion: 1,
+            source: { harness: 'antigravity', adapterVersion: '0.2.0' },
+            projectId: 'proj-1',
+            sessionId: 'p-direct',
+            occurredAt: '2026-12-19T06:00:01.000Z',
+            receivedAt: '2026-12-19T06:00:01.000Z',
+            actor: { id: 'p-direct', kind: 'agent' },
+            type: CANONICAL_EVENT_TYPES.PHASE_CHANGED,
+            data: { phase: 'waiting' },
+            fidelity: 'native',
+          },
+        },
+        {
+          rowSeq: 2,
+          dedupKey: 'd2',
+          event: {
+            id: 'e2',
+            schemaVersion: 1,
+            source: { harness: 'antigravity', adapterVersion: '0.2.0' },
+            projectId: 'proj-1',
+            sessionId: 'p-direct',
+            occurredAt: '2026-12-19T06:00:02.000Z',
+            receivedAt: '2026-12-19T06:00:02.000Z',
+            actor: { id: 'p-direct', kind: 'agent' },
+            type: CANONICAL_EVENT_TYPES.AGENT_DELEGATED,
+            data: {
+              fromAgentId: 'p-direct',
+              toAgentId: 'sub-direct',
+              role: 'Worker',
+            },
+            fidelity: 'native',
+          },
+        },
+        {
+          rowSeq: 3,
+          dedupKey: 'd3',
+          event: {
+            id: 'e3',
+            schemaVersion: 1,
+            source: { harness: 'antigravity', adapterVersion: '0.2.0' },
+            projectId: 'proj-1',
+            sessionId: 'p-direct',
+            occurredAt: '2026-12-19T06:00:03.000Z',
+            receivedAt: '2026-12-19T06:00:03.000Z',
+            actor: { id: 'p-direct', kind: 'agent' },
+            type: CANONICAL_EVENT_TYPES.TOOL_STARTED,
+            data: {
+              invocationId: 'inv-live',
+              toolName: 'run_command',
+              status: 'running',
+            },
+            fidelity: 'native',
+          },
+        },
+      ],
+    });
+    expect(directGraph.state).toBe('active');
+    expect(directGraph.session?.status).toBe('running');
+    expect(directGraph.session?.endedAt).toBeUndefined();
+    expect(directGraph.tools[0]?.latestStatus).toBe('running');
+    expect(directGraph.edges[0]?.isActive).toBe(true);
+    // TOOL_STARTED limpou `phase: 'waiting'` no agente pai.
+    expect(
+      directGraph.actors.find((a) => a.id === 'p-direct')?.phase,
+    ).toBeUndefined();
+
+    // Limpeza de phase='waiting' tambem via AGENT_MESSAGE_SENT.
+    const msgClearsWaiting = projectSessionGraph({
+      projectId: 'proj-1',
+      session: {
+        id: 'p-msg',
+        projectId: 'proj-1',
+        harness: 'antigravity',
+        status: 'running',
+        observedLate: false,
+        firstEventAt: '2026-12-19T06:00:00.000Z',
+        lastEventAt: '2026-12-19T06:00:02.000Z',
+        eventCount: 2,
+        createdAt: '2026-12-19T06:00:00.000Z',
+        updatedAt: '2026-12-19T06:00:02.000Z',
+      },
+      sessionEvents: [
+        {
+          rowSeq: 1,
+          dedupKey: 'm1',
+          event: {
+            id: 'em1',
+            schemaVersion: 1,
+            source: { harness: 'antigravity', adapterVersion: '0.2.0' },
+            projectId: 'proj-1',
+            sessionId: 'p-msg',
+            occurredAt: '2026-12-19T06:00:01.000Z',
+            receivedAt: '2026-12-19T06:00:01.000Z',
+            actor: { id: 'p-msg', kind: 'agent' },
+            type: CANONICAL_EVENT_TYPES.PHASE_CHANGED,
+            data: { phase: 'waiting' },
+            fidelity: 'native',
+          },
+        },
+        {
+          rowSeq: 2,
+          dedupKey: 'm2',
+          event: {
+            id: 'em2',
+            schemaVersion: 1,
+            source: { harness: 'antigravity', adapterVersion: '0.2.0' },
+            projectId: 'proj-1',
+            sessionId: 'p-msg',
+            occurredAt: '2026-12-19T06:00:02.000Z',
+            receivedAt: '2026-12-19T06:00:02.000Z',
+            actor: { id: 'p-msg', kind: 'agent' },
+            type: CANONICAL_EVENT_TYPES.AGENT_MESSAGE_SENT,
+            data: {
+              direction: 'outbound',
+              fromAgentId: 'p-msg',
+              toAgentId: 'user',
+              visibility: 'summary',
+              summary: 'Concluido.',
+            },
+            fidelity: 'native',
+          },
+        },
+      ],
+    });
+    expect(
+      msgClearsWaiting.actors.find((a) => a.id === 'p-msg')?.phase,
+    ).toBeUndefined();
+
+    // 3. Cenarios em SQLite real: subagente/peer concluido, multi-turno, 3 niveis, ciclo/self-loop e waiting pos-mtime.
+    const root = makeTempDir('ac-edge-parent-sub-');
+    const dataDir = join(root, 'data');
+    const geminiHome = join(root, '.gemini');
+    const projectDir = join(root, 'repo');
+    mkdirSync(projectDir, { recursive: true });
+    const projPosix = projectDir.replace(/\\/g, '/');
+
+    const persistence = new SqlitePersistence(join(dataDir, 'db.sqlite'));
+    persistence.migrate(ALL_MIGRATIONS);
+
+    try {
+      const { project } = new RegisterProjectUseCase(
+        persistence.projects,
+        sha256Hex,
+      ).execute({ name: 'repo', rootPath: projectDir });
+      const ingest = new IngestEventsUseCase(persistence, sha256Hex);
+      const src = { harness: 'antigravity' as const, adapterVersion: '0.2.0' };
+
+      // 3a. Multi-turno onde Turno 1 delegou sub1 (ainda running) e Turno 2 ja terminou.
+      const multiId = '11111111-1111-4111-8111-111111111111';
+      const sub1Id = '22222222-2222-4222-8222-222222222222';
+      const peerDoneId = '33333333-3333-4333-8333-333333333333';
+      const grandParentId = '44444444-4444-4444-8444-444444444444';
+      const midChildId = '55555555-5555-4555-8555-555555555555';
+      const grandChildId = '66666666-6666-4666-8666-666666666666';
+      const selfLoopId = '77777777-7777-4777-8777-777777777777';
+      const cycleA = '88888888-8888-4888-8888-888888888888';
+      const cycleB = '99999999-9999-4999-8999-999999999999';
+
+      ingest.execute([
+        // Multi-turno: Turno 1 delega sub1 (running), Turno 2 conclui.
+        {
+          nativeId: 'mt:p1',
+          source: src,
+          projectId: project.id,
+          sessionId: multiId,
+          occurredAt: '2026-12-19T05:00:00.000Z',
+          receivedAt: '2026-12-19T05:00:00.000Z',
+          sequence: 0,
+          actor: { kind: 'user' },
+          type: CANONICAL_EVENT_TYPES.AGENT_MESSAGE_RECEIVED,
+          data: {
+            direction: 'inbound',
+            fromAgentId: 'user',
+            toAgentId: multiId,
+            visibility: 'full',
+            content: 'Turno 1 com subagente ativo',
+          },
+          fidelity: 'native',
+        },
+        {
+          nativeId: 'mt:del-sub1',
+          source: src,
+          projectId: project.id,
+          sessionId: multiId,
+          occurredAt: '2026-12-19T05:00:05.000Z',
+          receivedAt: '2026-12-19T05:00:05.000Z',
+          sequence: 1,
+          actor: { id: multiId, kind: 'agent' },
+          type: CANONICAL_EVENT_TYPES.AGENT_DELEGATED,
+          data: { fromAgentId: multiId, toAgentId: sub1Id, role: 'Sub 1' },
+          fidelity: 'native',
+        },
+        {
+          nativeId: 'mt:p2',
+          source: src,
+          projectId: project.id,
+          sessionId: multiId,
+          occurredAt: '2026-12-19T05:05:00.000Z',
+          receivedAt: '2026-12-19T05:05:00.000Z',
+          sequence: 2,
+          actor: { kind: 'user' },
+          type: CANONICAL_EVENT_TYPES.AGENT_MESSAGE_RECEIVED,
+          data: {
+            direction: 'inbound',
+            fromAgentId: 'user',
+            toAgentId: multiId,
+            visibility: 'full',
+            content: 'Turno 2 ja concluido',
+          },
+          fidelity: 'native',
+        },
+        {
+          nativeId: 'mt:stop',
+          source: src,
+          projectId: project.id,
+          sessionId: multiId,
+          occurredAt: '2026-12-19T05:05:10.000Z',
+          receivedAt: '2026-12-19T05:05:10.000Z',
+          sequence: 3,
+          actor: { id: multiId, kind: 'agent' },
+          type: CANONICAL_EVENT_TYPES.SESSION_COMPLETED,
+          data: { terminationReason: 'NO_TOOL_CALL', fullyIdle: true },
+          fidelity: 'native',
+        },
+        // sub1 continua running e tambem trocou mensagem com peerDoneId (ja concluido).
+        {
+          nativeId: 'sub1:start',
+          source: src,
+          projectId: project.id,
+          sessionId: sub1Id,
+          occurredAt: '2026-12-19T05:00:06.000Z',
+          receivedAt: '2026-12-19T05:00:06.000Z',
+          actor: { id: sub1Id, kind: 'agent' },
+          type: CANONICAL_EVENT_TYPES.SESSION_STARTED,
+          data: {},
+          fidelity: 'native',
+        },
+        // peerDoneId recebeu mensagem de sub1 (running) e respondeu a sub1, mas peerDoneId JA CONCLUIU.
+        {
+          nativeId: 'peer:prompt',
+          source: src,
+          projectId: project.id,
+          sessionId: peerDoneId,
+          occurredAt: '2026-12-19T05:00:07.000Z',
+          receivedAt: '2026-12-19T05:00:07.000Z',
+          actor: { kind: 'user' },
+          type: CANONICAL_EVENT_TYPES.AGENT_MESSAGE_RECEIVED,
+          data: {
+            direction: 'inbound',
+            fromAgentId: 'user',
+            toAgentId: peerDoneId,
+            visibility: 'full',
+            content: 'Sessao peer concluida',
+          },
+          fidelity: 'native',
+        },
+        {
+          nativeId: 'peer:msg-from-sub1',
+          source: src,
+          projectId: project.id,
+          sessionId: peerDoneId,
+          occurredAt: '2026-12-19T05:00:08.000Z',
+          receivedAt: '2026-12-19T05:00:08.000Z',
+          actor: { id: sub1Id, kind: 'subagent' },
+          type: CANONICAL_EVENT_TYPES.AGENT_MESSAGE_RECEIVED,
+          data: {
+            direction: 'inbound',
+            fromAgentId: sub1Id,
+            toAgentId: peerDoneId,
+            visibility: 'summary',
+            summary: 'Ping do peer ativo',
+          },
+          fidelity: 'native',
+        },
+        {
+          nativeId: 'peer:stop',
+          source: src,
+          projectId: project.id,
+          sessionId: peerDoneId,
+          occurredAt: '2026-12-19T05:00:10.000Z',
+          receivedAt: '2026-12-19T05:00:10.000Z',
+          actor: { id: peerDoneId, kind: 'agent' },
+          type: CANONICAL_EVENT_TYPES.SESSION_COMPLETED,
+          data: { terminationReason: 'NO_TOOL_CALL', fullyIdle: true },
+          fidelity: 'native',
+        },
+        // 3b. Cadeia multinivel: grandParent (running) -> midChild (completed legado) -> grandChild (running).
+        {
+          nativeId: 'gp:prompt',
+          source: src,
+          projectId: project.id,
+          sessionId: grandParentId,
+          occurredAt: '2026-12-19T05:00:00.000Z',
+          receivedAt: '2026-12-19T05:00:00.000Z',
+          actor: { kind: 'user' },
+          type: CANONICAL_EVENT_TYPES.AGENT_MESSAGE_RECEIVED,
+          data: {
+            direction: 'inbound',
+            fromAgentId: 'user',
+            toAgentId: grandParentId,
+            visibility: 'full',
+            content: 'Orquestrador multinivel',
+          },
+          fidelity: 'native',
+        },
+        {
+          nativeId: 'gp:del-mid',
+          source: src,
+          projectId: project.id,
+          sessionId: grandParentId,
+          occurredAt: '2026-12-19T05:00:01.000Z',
+          receivedAt: '2026-12-19T05:00:01.000Z',
+          actor: { id: grandParentId, kind: 'agent' },
+          type: CANONICAL_EVENT_TYPES.AGENT_DELEGATED,
+          data: {
+            fromAgentId: grandParentId,
+            toAgentId: midChildId,
+            role: 'Mid Agent',
+          },
+          fidelity: 'native',
+        },
+        {
+          nativeId: 'mid:del-gc',
+          source: src,
+          projectId: project.id,
+          sessionId: midChildId,
+          occurredAt: '2026-12-19T05:00:02.000Z',
+          receivedAt: '2026-12-19T05:00:02.000Z',
+          actor: { id: midChildId, kind: 'agent' },
+          type: CANONICAL_EVENT_TYPES.AGENT_DELEGATED,
+          data: {
+            fromAgentId: midChildId,
+            toAgentId: grandChildId,
+            role: 'Leaf Worker',
+          },
+          fidelity: 'native',
+        },
+        {
+          nativeId: 'mid:legacy-stop',
+          source: src,
+          projectId: project.id,
+          sessionId: midChildId,
+          occurredAt: '2026-12-19T05:00:03.000Z',
+          receivedAt: '2026-12-19T05:00:03.000Z',
+          actor: { id: midChildId, kind: 'agent' },
+          type: CANONICAL_EVENT_TYPES.SESSION_COMPLETED,
+          data: { terminationReason: 'NO_TOOL_CALL', fullyIdle: false },
+          fidelity: 'native',
+        },
+        {
+          nativeId: 'gc:start',
+          source: src,
+          projectId: project.id,
+          sessionId: grandChildId,
+          occurredAt: '2026-12-19T05:00:04.000Z',
+          receivedAt: '2026-12-19T05:00:04.000Z',
+          actor: { id: grandChildId, kind: 'agent' },
+          type: CANONICAL_EVENT_TYPES.SESSION_STARTED,
+          data: {},
+          fidelity: 'native',
+        },
+        // 3c. Self-loop (selfLoopId -> selfLoopId): NAO pode ocultar selfLoopId da listagem.
+        {
+          nativeId: 'sl:prompt',
+          source: src,
+          projectId: project.id,
+          sessionId: selfLoopId,
+          occurredAt: '2026-12-19T05:00:00.000Z',
+          receivedAt: '2026-12-19T05:00:00.000Z',
+          actor: { kind: 'user' },
+          type: CANONICAL_EVENT_TYPES.AGENT_MESSAGE_RECEIVED,
+          data: {
+            direction: 'inbound',
+            fromAgentId: 'user',
+            toAgentId: selfLoopId,
+            visibility: 'full',
+            content: 'Sessao com self-loop',
+          },
+          fidelity: 'native',
+        },
+        {
+          nativeId: 'sl:self-del',
+          source: src,
+          projectId: project.id,
+          sessionId: selfLoopId,
+          occurredAt: '2026-12-19T05:00:01.000Z',
+          receivedAt: '2026-12-19T05:00:01.000Z',
+          actor: { id: selfLoopId, kind: 'agent' },
+          type: CANONICAL_EVENT_TYPES.AGENT_DELEGATED,
+          data: {
+            fromAgentId: selfLoopId,
+            toAgentId: selfLoopId,
+            role: 'Self',
+          },
+          fidelity: 'native',
+        },
+        // 3d. Ciclo puro ocioso A <-> B (ambos > 15 min ociosos: reconciliacao deve concluir ambos sem deadlock).
+        {
+          nativeId: 'cycA:del-B',
+          source: src,
+          projectId: project.id,
+          sessionId: cycleA,
+          occurredAt: '2026-12-19T04:00:00.000Z',
+          receivedAt: '2026-12-19T04:00:00.000Z',
+          actor: { id: cycleA, kind: 'agent' },
+          type: CANONICAL_EVENT_TYPES.AGENT_DELEGATED,
+          data: { fromAgentId: cycleA, toAgentId: cycleB, role: 'Cycle B' },
+          fidelity: 'native',
+        },
+        {
+          nativeId: 'cycB:del-A',
+          source: src,
+          projectId: project.id,
+          sessionId: cycleB,
+          occurredAt: '2026-12-19T04:00:01.000Z',
+          receivedAt: '2026-12-19T04:00:01.000Z',
+          actor: { id: cycleB, kind: 'agent' },
+          type: CANONICAL_EVENT_TYPES.AGENT_DELEGATED,
+          data: { fromAgentId: cycleB, toAgentId: cycleA, role: 'Cycle A' },
+          fidelity: 'native',
+        },
+      ]);
+
+      const listed = new ListSessionsUseCase(
+        persistence.sessions,
+        persistence.events,
+      ).execute(project.id);
+      const graphUseCase = new GetSessionGraphUseCase(persistence);
+
+      // Multi-turno: Turno 1 (com sub1 rodando) = running; Turno 2 (ja concluido) = completed — 100% consistente!
+      const multiTurns = listed.filter(
+        (s) => parseTurnSessionId(s.id)?.baseSessionId === multiId,
+      );
+      expect(multiTurns).toHaveLength(2);
+      const [turn2Listed, turn1Listed] = multiTurns;
+      expect(turn2Listed?.title).toBe('Turno 2 ja concluido');
+      expect(turn2Listed?.status).toBe('completed');
+      expect(turn1Listed?.title).toBe('Turno 1 com subagente ativo');
+      expect(turn1Listed?.status).toBe('running');
+
+      const turn2Graph = graphUseCase.execute({
+        projectId: project.id,
+        sessionId: turn2Listed?.id ?? '',
+      });
+      const turn1Graph = graphUseCase.execute({
+        projectId: project.id,
+        sessionId: turn1Listed?.id ?? '',
+      });
+      expect(turn2Graph?.state).toBe('completed');
+      expect(turn2Graph?.session?.status).toBe('completed');
+      expect(turn1Graph?.state).toBe('active');
+      expect(turn1Graph?.session?.status).toBe('running');
+
+      // Peer concluido NAO sofre falso positivo de running apesar de mensagem com sub1 (running)!
+      const peerGraph = graphUseCase.execute({
+        projectId: project.id,
+        sessionId: peerDoneId,
+      });
+      expect(peerGraph?.state).toBe('completed');
+      expect(peerGraph?.session?.status).toBe('completed');
+
+      // Cadeia 3 niveis (grandParent -> midChild[completed] -> grandChild[running]):
+      // tanto ListSessionsUseCase quanto GetSessionGraphUseCase mostram grandParent e midChild como running!
+      expect(listed.find((s) => s.id === grandParentId)?.status).toBe(
+        'running',
+      );
+      const gpGraph = graphUseCase.execute({
+        projectId: project.id,
+        sessionId: grandParentId,
+      });
+      expect(gpGraph?.state).toBe('active');
+      expect(gpGraph?.actors.find((a) => a.id === midChildId)?.status).toBe(
+        'running',
+      );
+      expect(gpGraph?.actors.find((a) => a.id === midChildId)?.isActive).toBe(
+        true,
+      );
+
+      // Self-loop NAO oculta selfLoopId.
+      expect(listed.some((s) => s.id === selfLoopId)).toBe(true);
+
+      // Reconciliacao:
+      // - grandParent NAO pode ser reconciliado enquanto grandChild esta ativo (mesmo com midChild completed)!
+      // - Ciclo ocioso A <-> B (> 15 min) e reconciliado sem deadlock!
+      // - Sessao com Stop(fullyIdle: false) -> PHASE_CHANGED(waiting) apos transcript.mtimeMs reconcilia em 2 min!
+      const waitingId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+      const waitingLogs = join(
+        geminiHome,
+        'antigravity',
+        'brain',
+        waitingId,
+        '.system_generated',
+        'logs',
+      );
+      mkdirSync(waitingLogs, { recursive: true });
+      const waitingTranscript = join(waitingLogs, 'transcript.jsonl');
+      const tWaitBase = new Date('2026-12-19T05:00:00.000Z');
+      writeFileSync(
+        waitingTranscript,
+        `${[
+          JSON.stringify({
+            step_index: 0,
+            source: 'USER_EXPLICIT',
+            type: 'USER_INPUT',
+            status: 'DONE',
+            created_at: tWaitBase.toISOString(),
+            content: `Finalizar tarefa em ${projPosix}`,
+          }),
+          JSON.stringify({
+            step_index: 1,
+            source: 'MODEL',
+            type: 'PLANNER_RESPONSE',
+            status: 'DONE',
+            created_at: '2026-12-19T05:00:05.000Z',
+            tool_calls: [],
+          }),
+        ].join('\n')}\n`,
+        'utf8',
+      );
+      const tTranscriptMtime = new Date('2026-12-19T05:00:05.000Z');
+      utimesSync(waitingTranscript, tTranscriptMtime, tTranscriptMtime);
+
+      // Hook Stop(fullyIdle: false) gravou PHASE_CHANGED(waiting) 2s DEPOIS de transcript.mtimeMs.
+      ingest.execute([
+        {
+          nativeId: 'wait:hook-waiting',
+          source: { ...src, originalEventType: 'hook:Stop' },
+          projectId: project.id,
+          sessionId: waitingId,
+          occurredAt: '2026-12-19T05:00:07.000Z',
+          receivedAt: '2026-12-19T05:00:07.000Z',
+          actor: { id: waitingId, kind: 'agent' },
+          type: CANONICAL_EVENT_TYPES.PHASE_CHANGED,
+          data: { phase: 'waiting', fullyIdle: false },
+          fidelity: 'native',
+        },
+      ]);
+
+      // Avanca relogio apenas 3 minutos (> FINISHED_TURN_IDLE_MS=2min, < ABANDONED_SESSION_IDLE_MS=15min):
+      // - waitingId reconcilia em 2 min apesar do waiting hook pos-mtime;
+      // - grandChild continua recente (4s antes de tCheck? Aqui gc:start foi em 05:00:04 -> +3min < 15min, sem transcript -> ainda running!);
+      // - grandParent NAO reconcilia porque grandChild (neto) ainda esta running!
+      // - cycleA e cycleB (> 60 min ociosos) reconciliam sem deadlock!
+      const tCheck = new Date(
+        tWaitBase.getTime() + FINISHED_TURN_IDLE_MS + 60_000,
+      );
+      expect(
+        tCheck.getTime() - Date.parse('2026-12-19T04:00:00.000Z'),
+      ).toBeGreaterThan(ABANDONED_SESSION_IDLE_MS);
+      const adapter = new AntigravityAdapter({
+        persistence,
+        ingestEvents: ingest,
+        dataDir,
+        geminiHomeDir: geminiHome,
+        now: () => tCheck,
+      });
+      adapter.applyConfiguration({
+        project,
+        detailProfile: 'diagnostic',
+        enableDiagnosticRule: false,
+        authorized: true,
+      });
+      adapter.syncProject(project);
+
+      expect(persistence.sessions.findById(waitingId)?.status).toBe(
+        'completed',
+      );
+      expect(persistence.sessions.findById(grandChildId)?.status).toBe(
+        'running',
+      );
+      expect(persistence.sessions.findById(grandParentId)?.status).toBe(
+        'running',
+      );
+      expect(persistence.sessions.findById(cycleA)?.status).toBe('completed');
+      expect(persistence.sessions.findById(cycleB)?.status).toBe('completed');
+
+      // 4. Fallback de loadSessionDelegations sem listSessionDelegations pagina >500 delegacoes.
+      const bulkDelegations = Array.from({ length: 520 }, (_, i) => ({
+        nativeId: `bulk-del-${i}`,
+        source: src,
+        projectId: project.id,
+        sessionId: 'bulk-parent',
+        occurredAt: new Date(
+          Date.parse('2026-12-19T07:00:00.000Z') + i * 1000,
+        ).toISOString(),
+        receivedAt: '2026-12-19T07:10:00.000Z',
+        actor: { id: 'bulk-parent', kind: 'agent' as const },
+        type: CANONICAL_EVENT_TYPES.AGENT_DELEGATED,
+        data: {
+          fromAgentId: 'bulk-parent',
+          toAgentId: `bulk-child-${i}`,
+          role: 'Bulk Worker',
+        },
+        fidelity: 'native' as const,
+      }));
+      ingest.execute(bulkDelegations);
+
+      const fallbackRepo = {
+        insertIfAbsent: persistence.events.insertIfAbsent.bind(
+          persistence.events,
+        ),
+        query: persistence.events.query.bind(persistence.events),
+      };
+      const loadedFallback = loadSessionDelegations(fallbackRepo, project.id);
+      expect(
+        loadedFallback.some((link) => link.childAgentId === 'bulk-child-519'),
+      ).toBe(true);
     } finally {
       persistence.close();
     }

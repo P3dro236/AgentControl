@@ -1,5 +1,15 @@
-import type { EventQueryFilter, PersistedEvent } from '../domain/event-query';
+import type {
+  EventQueryFilter,
+  PersistedEvent,
+  SessionDelegationLink,
+} from '../domain/event-query';
 import type { SessionRecord } from '../domain/session';
+import {
+  buildDelegationGraph,
+  computeEffectivelyRunningIds,
+  findTurnIndicesWithRunningChildren,
+  normalizeDelegationLinks,
+} from '../domain/session-delegations';
 import {
   buildTurnWindows,
   compareChronologicalRefs,
@@ -28,6 +38,7 @@ const LIFECYCLE_OR_DIAGNOSTIC_TYPES = new Set<string>([
   CANONICAL_EVENT_TYPES.SESSION_STARTED,
   CANONICAL_EVENT_TYPES.SESSION_COMPLETED,
   CANONICAL_EVENT_TYPES.SESSION_FAILED,
+  CANONICAL_EVENT_TYPES.PHASE_CHANGED,
 ]);
 
 export function queryAllEventsByType(
@@ -61,6 +72,34 @@ export function queryAllEventsByType(
   }
 
   return collected;
+}
+
+export function loadSessionDelegations(
+  events: EventRepositoryPort,
+  projectId: string,
+): readonly SessionDelegationLink[] {
+  if (events.listSessionDelegations) {
+    return normalizeDelegationLinks(events.listSessionDelegations(projectId));
+  }
+  const delegatedEvents = queryAllEventsByType(
+    events,
+    projectId,
+    CANONICAL_EVENT_TYPES.AGENT_DELEGATED,
+  );
+  const rawLinks: SessionDelegationLink[] = [];
+  for (const record of delegatedEvents) {
+    const parentId = record.event.sessionId;
+    const toId = record.event.data.toAgentId;
+    if (typeof parentId === 'string' && typeof toId === 'string') {
+      rawLinks.push({
+        parentSessionId: parentId,
+        childAgentId: toId,
+        occurredAt: record.event.occurredAt,
+        rowSeq: record.rowSeq,
+      });
+    }
+  }
+  return normalizeDelegationLinks(rawLinks);
 }
 
 export function loadUserPromptEvents(
@@ -306,8 +345,19 @@ export class ListSessionsUseCase {
       return rawSessions;
     }
 
-    // 1. Subagentes delegados (query SQL distinta sem teto ou fallback por tipo).
-    const delegatedSubagentIds = this.#loadDelegatedSubagentIds(projectId);
+    // 1. Grafo unificado de delegações (ignora self-loops, oculta subagentes e propaga status `running` transitivamente).
+    const delegationGraph = buildDelegationGraph(
+      loadSessionDelegations(this.#events, projectId),
+    );
+    const rawRunningIds = new Set<string>(
+      rawSessions
+        .filter((session) => session.status === 'running')
+        .map((session) => session.id),
+    );
+    const effectivelyRunningIds = computeEffectivelyRunningIds(
+      delegationGraph,
+      rawRunningIds,
+    );
 
     // 2. Apenas prompts reais do usuario (actor_kind = 'user') sem carregar mensagens de sistema/subagente.
     const userPromptEvents = loadUserPromptEvents(this.#events, projectId);
@@ -327,20 +377,35 @@ export class ListSessionsUseCase {
     const visibilityStats =
       this.#events.listSessionVisibilityStats?.(projectId);
 
+    const promoteToRunning = (record: SessionRecord): SessionRecord => {
+      if (record.status === 'running') {
+        return record;
+      }
+      const { endedAt: _endedAt, ...rest } = record;
+      return { ...rest, status: 'running' };
+    };
+
     const expanded: SessionRecord[] = [];
     for (const session of rawSessions) {
-      if (delegatedSubagentIds.has(session.id)) {
+      if (delegationGraph.delegatedSubagentIds.has(session.id)) {
         continue;
       }
 
       const userPrompts = userPromptsBySession.get(session.id) ?? [];
       if (userPrompts.length === 0) {
+        const effectiveSession = effectivelyRunningIds.has(session.id)
+          ? promoteToRunning(session)
+          : session;
         if (
-          this.#shouldHidePromptlessSession(projectId, session, visibilityStats)
+          this.#shouldHidePromptlessSession(
+            projectId,
+            effectiveSession,
+            visibilityStats,
+          )
         ) {
           continue;
         }
-        expanded.push(session);
+        expanded.push(effectiveSession);
         continue;
       }
 
@@ -350,11 +415,30 @@ export class ListSessionsUseCase {
           : undefined;
       const windows = buildTurnWindows(session, userPrompts, metas);
       if (windows.length === 0) {
-        expanded.push(session);
+        expanded.push(
+          effectivelyRunningIds.has(session.id)
+            ? promoteToRunning(session)
+            : session,
+        );
         continue;
       }
+
+      // Em sessões multi-turno, promove apenas o(s) turno(s) que delegaram subagente(s) efetivamente ativos
+      // (alinhado 1:1 com GetSessionGraphUseCase, evitando falso positivo em turnos posteriores concluídos).
+      const parentLinks = delegationGraph.linksByParent.get(session.id) ?? [];
+      const activeTurnIndices = findTurnIndicesWithRunningChildren(
+        windows,
+        parentLinks,
+        effectivelyRunningIds,
+      );
+
       for (const window of windows) {
-        expanded.push(window.session);
+        const shouldRun =
+          activeTurnIndices.has(window.turnIndex) ||
+          (windows.length === 1 && effectivelyRunningIds.has(session.id));
+        expanded.push(
+          shouldRun ? promoteToRunning(window.session) : window.session,
+        );
       }
     }
 
@@ -363,28 +447,6 @@ export class ListSessionsUseCase {
       return cmp !== 0 ? cmp : a.id.localeCompare(b.id);
     });
     return expanded;
-  }
-
-  #loadDelegatedSubagentIds(projectId: string): ReadonlySet<string> {
-    if (!this.#events) {
-      return new Set<string>();
-    }
-    if (this.#events.listDelegatedSubagentIds) {
-      return this.#events.listDelegatedSubagentIds(projectId);
-    }
-    const delegatedEvents = queryAllEventsByType(
-      this.#events,
-      projectId,
-      CANONICAL_EVENT_TYPES.AGENT_DELEGATED,
-    );
-    const ids = new Set<string>();
-    for (const record of delegatedEvents) {
-      const toId = record.event.data.toAgentId;
-      if (typeof toId === 'string' && toId.trim().length > 0) {
-        ids.add(toId.trim());
-      }
-    }
-    return ids;
   }
 
   #shouldHidePromptlessSession(

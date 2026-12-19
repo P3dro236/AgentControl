@@ -4,6 +4,7 @@ import type {
   EventQueryFilter,
   EventRepositoryPort,
   PersistedEvent,
+  SessionDelegationLink,
   SessionEventMeta,
   SessionVisibilityStats,
 } from '../../core/ports/persistence-port';
@@ -166,7 +167,8 @@ export class SqliteEventRepository implements EventRepositoryPort {
          FROM events
          WHERE project_id = ?
            AND type = 'agent.delegated'
-           AND json_extract(data_json, '$.toAgentId') IS NOT NULL;`,
+           AND json_valid(data_json) = 1
+           AND json_type(data_json, '$.toAgentId') = 'text';`,
       )
       .all(projectId) as RawDelegatedRow[];
 
@@ -180,6 +182,59 @@ export class SqliteEventRepository implements EventRepositoryPort {
       }
     }
     return ids;
+  }
+
+  listSessionDelegations(projectId: string): readonly SessionDelegationLink[] {
+    interface RawLinkRow {
+      readonly session_id?: unknown;
+      readonly to_agent_id?: unknown;
+      readonly occurred_at?: unknown;
+      readonly rowid_seq?: unknown;
+    }
+
+    const rows = this.#db.connection
+      .prepare(
+        `SELECT session_id,
+                json_extract(data_json, '$.toAgentId') AS to_agent_id,
+                occurred_at,
+                rowid_seq
+         FROM events
+         WHERE project_id = ?
+           AND type = 'agent.delegated'
+           AND session_id IS NOT NULL
+           AND json_valid(data_json) = 1
+           AND json_type(data_json, '$.toAgentId') = 'text'
+         ORDER BY occurred_at ASC, rowid_seq ASC;`,
+      )
+      .all(projectId) as RawLinkRow[];
+
+    const links: SessionDelegationLink[] = [];
+    for (const row of rows) {
+      if (
+        typeof row.session_id === 'string' &&
+        typeof row.to_agent_id === 'string'
+      ) {
+        const parentSessionId = row.session_id.trim();
+        const childAgentId = row.to_agent_id.trim();
+        if (
+          parentSessionId.length > 0 &&
+          childAgentId.length > 0 &&
+          parentSessionId !== childAgentId
+        ) {
+          links.push({
+            parentSessionId,
+            childAgentId,
+            ...(typeof row.occurred_at === 'string'
+              ? { occurredAt: row.occurred_at }
+              : {}),
+            ...(typeof row.rowid_seq === 'number'
+              ? { rowSeq: row.rowid_seq }
+              : {}),
+          });
+        }
+      }
+    }
+    return links;
   }
 
   listUserPromptEvents(
@@ -230,7 +285,7 @@ export class SqliteEventRepository implements EventRepositoryPort {
            SELECT
              session_id,
              MAX(CASE
-               WHEN type NOT IN ('adapter.diagnostic', 'session.started', 'session.completed', 'session.failed')
+               WHEN type NOT IN ('adapter.diagnostic', 'session.started', 'session.completed', 'session.failed', 'phase.changed')
                THEN 1 ELSE 0
              END) AS has_non_diagnostic,
              MAX(CASE WHEN type = 'session.started' THEN 1 ELSE 0 END) AS has_session_started,

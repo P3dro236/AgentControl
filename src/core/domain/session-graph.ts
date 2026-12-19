@@ -10,7 +10,7 @@ import {
 } from '../events/canonical-event';
 import type { PersistedEvent } from './event-query';
 import { cleanOptionalMessageText } from './message-text';
-import type { SessionRecord } from './session';
+import type { SessionRecord, SessionStatus } from './session';
 import { compareChronologicalRefs, toChronologicalRef } from './session-turns';
 
 export const GRAPH_LAYOUT_IDS = ['hierarchy', 'radial'] as const;
@@ -182,6 +182,7 @@ export interface ProjectSessionGraphInput {
   readonly session: SessionRecord | null;
   readonly rootActorId?: string;
   readonly knownSubagentLabels?: ReadonlyMap<string, KnownSubagentMetadata>;
+  readonly childSessionStatuses?: ReadonlyMap<string, SessionStatus>;
   readonly sessionEvents: readonly PersistedEvent[];
   readonly projectFileEvents?: readonly PersistedEvent[];
   readonly isTruncated?: boolean;
@@ -448,6 +449,7 @@ export function projectSessionGraph(
 
   const rootActorId = input.rootActorId ?? session.id;
   const knownSubagentLabels = input.knownSubagentLabels;
+  const childSessionStatuses = input.childSessionStatuses;
   const sortedEvents = [...input.sessionEvents].sort(comparePersistedEvents);
   const sessionRunning = session.status === 'running';
   const state: SessionGraphState = sessionRunning
@@ -590,6 +592,17 @@ export function projectSessionGraph(
       fidelity: event.fidelity,
     });
 
+    if (
+      event.type === CANONICAL_EVENT_TYPES.SESSION_COMPLETED ||
+      event.type === CANONICAL_EVENT_TYPES.SESSION_FAILED
+    ) {
+      const rootNode = actors.get(rootActorId);
+      if (rootNode && rootNode.phase === 'waiting') {
+        rootNode.phase = undefined;
+      }
+      continue;
+    }
+
     if (event.type === CANONICAL_EVENT_TYPES.PHASE_CHANGED) {
       const targetId = actorId ?? rootActorId;
       const target = ensureActor(targetId, 'agent', event.occurredAt);
@@ -663,6 +676,9 @@ export function projectSessionGraph(
       toNode.parentAgentId = fromId;
       fromNode.messageSentCount += 1;
       toNode.messageReceivedCount += 1;
+      if (fromNode.phase === 'waiting') {
+        fromNode.phase = undefined;
+      }
       messages.push({
         id: `msg:${event.id}`,
         eventId: event.id,
@@ -762,6 +778,12 @@ export function projectSessionGraph(
 
       fromNode.messageSentCount += 1;
       toNode.messageReceivedCount += 1;
+      if (
+        event.type === CANONICAL_EVENT_TYPES.AGENT_MESSAGE_SENT &&
+        fromNode.phase === 'waiting'
+      ) {
+        fromNode.phase = undefined;
+      }
       const cleanedSummary = cleanOptionalMessageText(event.data.summary);
       const cleanedContent = cleanOptionalMessageText(event.data.content);
       messages.push({
@@ -793,11 +815,14 @@ export function projectSessionGraph(
         actorId && (actorKind === 'agent' || actorKind === 'subagent')
           ? actorId
           : rootActorId;
-      ensureActor(
+      const ownerNode = ensureActor(
         ownerId,
         ownerId === rootActorId ? 'agent' : 'subagent',
         event.occurredAt,
       );
+      if (ownerNode.phase === 'waiting') {
+        ownerNode.phase = undefined;
+      }
       const toolName = trimNonEmpty(event.data.toolName) ?? 'unknown_tool';
       const invocationId =
         trimNonEmpty(event.correlationId) ??
@@ -896,6 +921,25 @@ export function projectSessionGraph(
     }
   }
 
+  // Resolve status efetivo antes de agregar ferramentas e arestas para manter
+  // consistência total quando há subagente filho rodando mesmo com sessão base concluída.
+  const hasRunningChildSubagent = [...actors.values()].some(
+    (actor) =>
+      actor.kind === 'subagent' &&
+      childSessionStatuses?.get(actor.id) === 'running',
+  );
+  const effectiveSessionRunning = sessionRunning || hasRunningChildSubagent;
+  const effectiveState: SessionGraphState = effectiveSessionRunning
+    ? 'active'
+    : state;
+  const effectiveSession: SessionRecord =
+    hasRunningChildSubagent && session.status !== 'running'
+      ? (() => {
+          const { endedAt: _endedAt, ...rest } = session;
+          return { ...rest, status: 'running' };
+        })()
+      : session;
+
   // Agrupa ferramentas por (agentId, toolName).
   const toolGroups = new Map<string, MutableInvocation[]>();
   for (const inv of invocations.values()) {
@@ -916,12 +960,13 @@ export function projectSessionGraph(
     let succeededCount = 0;
     let failedCount = 0;
     let lastInvokedAt =
-      first.startedAt ?? first.completedAt ?? session.lastEventAt;
+      first.startedAt ?? first.completedAt ?? effectiveSession.lastEventAt;
     let latestStatus: ToolStatus = first.status;
     let fidelity: EventFidelity = 'native';
 
     for (const inv of list) {
-      const at = inv.completedAt ?? inv.startedAt ?? session.lastEventAt;
+      const at =
+        inv.completedAt ?? inv.startedAt ?? effectiveSession.lastEventAt;
       if (at >= lastInvokedAt) {
         lastInvokedAt = at;
         latestStatus = inv.status;
@@ -940,7 +985,7 @@ export function projectSessionGraph(
       }
     }
 
-    if (runningCount > 0 && sessionRunning) {
+    if (runningCount > 0 && effectiveSessionRunning) {
       agentsWithRunningTool.add(first.agentId);
     }
 
@@ -959,7 +1004,7 @@ export function projectSessionGraph(
       succeededCount,
       failedCount,
       latestStatus:
-        !sessionRunning && latestStatus === 'running'
+        !effectiveSessionRunning && latestStatus === 'running'
           ? 'unknown'
           : latestStatus,
       lastInvokedAt,
@@ -1038,7 +1083,7 @@ export function projectSessionGraph(
       messageCount: entry.messageCount,
       latestAt: entry.latestAt,
       isActive:
-        sessionRunning &&
+        effectiveSessionRunning &&
         latestMessage !== undefined &&
         latestMessage.fromNodeId === entry.fromNodeId &&
         latestMessage.toNodeId === entry.toNodeId,
@@ -1049,28 +1094,55 @@ export function projectSessionGraph(
   }
 
   const actorList: GraphActorNode[] = [...actors.values()]
-    .map((actor) => ({
-      id: actor.id,
-      kind: actor.kind,
-      label: actor.label,
-      ...(actor.sublabel ? { sublabel: actor.sublabel } : {}),
-      ...(actor.parentAgentId ? { parentAgentId: actor.parentAgentId } : {}),
-      status: actor.status,
-      ...(actor.phase ? { phase: actor.phase } : {}),
-      fidelity: actor.fidelity,
-      isActive:
-        sessionRunning &&
-        actor.kind !== 'user' &&
-        (agentsWithRunningTool.has(actor.id) || actor.id === lastActiveActorId),
-      observedLate: actor.observedLate,
-      firstSeenAt: actor.firstSeenAt,
-      lastSeenAt: actor.lastSeenAt,
-      messageSentCount: actor.messageSentCount,
-      messageReceivedCount: actor.messageReceivedCount,
-      toolInvocationCount: actor.toolInvocationCount,
-      failedToolCount: actor.failedToolCount,
-      touchedFileCount: actor.touchedFiles.size,
-    }))
+    .map((actor) => {
+      const childStatus =
+        actor.kind === 'subagent'
+          ? childSessionStatuses?.get(actor.id)
+          : undefined;
+      const resolvedStatus: GraphNodeStatus =
+        childStatus ??
+        (actor.kind === 'agent' && hasRunningChildSubagent
+          ? 'running'
+          : actor.status);
+      const resolvedPhase =
+        actor.kind === 'agent' &&
+        !effectiveSessionRunning &&
+        actor.phase === 'waiting'
+          ? undefined
+          : actor.kind === 'agent' &&
+              hasRunningChildSubagent &&
+              !agentsWithRunningTool.has(actor.id) &&
+              !actor.phase
+            ? 'waiting'
+            : actor.phase;
+      const resolvedIsActive =
+        actor.kind === 'user'
+          ? false
+          : childStatus !== undefined
+            ? childStatus === 'running'
+            : effectiveSessionRunning &&
+              (agentsWithRunningTool.has(actor.id) ||
+                actor.id === lastActiveActorId);
+      return {
+        id: actor.id,
+        kind: actor.kind,
+        label: actor.label,
+        ...(actor.sublabel ? { sublabel: actor.sublabel } : {}),
+        ...(actor.parentAgentId ? { parentAgentId: actor.parentAgentId } : {}),
+        status: resolvedStatus,
+        ...(resolvedPhase ? { phase: resolvedPhase } : {}),
+        fidelity: actor.fidelity,
+        isActive: resolvedIsActive,
+        observedLate: actor.observedLate,
+        firstSeenAt: actor.firstSeenAt,
+        lastSeenAt: actor.lastSeenAt,
+        messageSentCount: actor.messageSentCount,
+        messageReceivedCount: actor.messageReceivedCount,
+        toolInvocationCount: actor.toolInvocationCount,
+        failedToolCount: actor.failedToolCount,
+        touchedFileCount: actor.touchedFiles.size,
+      };
+    })
     .sort((a, b) => {
       const rank = (kind: GraphActorKind) =>
         kind === 'user' ? 0 : kind === 'agent' ? 1 : 2;
@@ -1081,7 +1153,7 @@ export function projectSessionGraph(
     });
 
   const incompleteDataReasons: string[] = [];
-  if (session.observedLate) {
+  if (effectiveSession.observedLate) {
     incompleteDataReasons.push(
       'Sessão observada tardiamente: faltam eventos iniciais.',
     );
@@ -1105,8 +1177,8 @@ export function projectSessionGraph(
 
   return {
     projectId,
-    session,
-    state,
+    session: effectiveSession,
+    state: effectiveState,
     incompleteDataReasons,
     isTruncated,
     actors: actorList,
