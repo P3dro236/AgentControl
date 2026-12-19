@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  type CSSProperties,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import {
   MonitoringStage,
   type StatusLoadState,
@@ -10,6 +16,10 @@ import {
   OptionsView,
 } from '../modules/settings/OptionsView';
 import { SettingsIcon } from '../shared/components/Icons';
+import {
+  PanelResizeHandle,
+  useResizableWidth,
+} from '../shared/components/PanelResizeHandle';
 import type {
   GraphLayoutId,
   PersistedEvent,
@@ -20,6 +30,10 @@ import type {
 import { useLiveCaptureSync } from './useLiveCaptureSync';
 
 const RAIL_STORAGE_KEY = 'agent-control:rail-open';
+const RAIL_WIDTH_STORAGE_KEY = 'agent-control:rail-width';
+const DEFAULT_RAIL_WIDTH_PX = 248;
+const MIN_RAIL_WIDTH_PX = 180;
+const MAX_RAIL_WIDTH_PX = 480;
 const NARROW_VIEWPORT_PX = 960;
 const TAB_ORDER: readonly WorkspaceTab[] = [
   'graph',
@@ -65,6 +79,14 @@ function isEditableTarget(target: EventTarget | null): boolean {
 
 export function App() {
   const [railOpen, setRailOpen] = useState<boolean>(readInitialRailOpen);
+  const [rightSidebarWidth, setRightSidebarWidth] = useState(0);
+  const railResize = useResizableWidth({
+    storageKey: RAIL_WIDTH_STORAGE_KEY,
+    defaultWidth: DEFAULT_RAIL_WIDTH_PX,
+    minWidth: MIN_RAIL_WIDTH_PX,
+    maxWidth: MAX_RAIL_WIDTH_PX,
+    reservedWidth: rightSidebarWidth,
+  });
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [optionsCategory, setOptionsCategory] =
     useState<OptionsCategory>('capture');
@@ -575,11 +597,13 @@ export function App() {
     <div className="app-shell">
       <div
         className="workspace-body"
+        style={{ '--rail-width': `${railResize.width}px` } as CSSProperties}
         aria-hidden={optionsOpen}
         inert={optionsOpen}
       >
         <ProjectsRail
           open={railOpen}
+          resizing={railResize.isResizing}
           projects={projects}
           selectedProjectId={selectedProjectId}
           sessions={sessions}
@@ -590,8 +614,26 @@ export function App() {
           onPickProject={() => void handlePickProject()}
           onRegisterProjectPath={registerPath}
         />
+        {railOpen && (
+          <PanelResizeHandle
+            side="left"
+            label="Redimensionar barra lateral esquerda"
+            width={railResize.width}
+            minWidth={railResize.minWidth}
+            maxWidth={railResize.maxWidth}
+            isResizing={railResize.isResizing}
+            onStartResize={() => railResize.setIsResizing(true)}
+            onResize={railResize.setWidth}
+            onEndResize={(finalWidth) => {
+              railResize.setIsResizing(false);
+              railResize.commitWidth(finalWidth);
+            }}
+            onReset={railResize.resetWidth}
+          />
+        )}
         <MonitoringStage
           railOpen={railOpen}
+          leftSidebarWidth={railOpen ? railResize.width : 0}
           liveSyncState={liveSync.state}
           liveSyncPaused={liveSync.paused}
           selectedProject={selectedProject}
@@ -605,6 +647,7 @@ export function App() {
           integrationVersion={integrationVersion}
           optionsOpen={optionsOpen}
           onToggleRail={toggleRail}
+          onRightSidebarWidthChange={setRightSidebarWidth}
           onLiveSyncClick={handleLiveSyncClick}
           onChangeTab={setActiveTab}
           onChangeGraphLayout={(layout) => void handleChangeGraphLayout(layout)}

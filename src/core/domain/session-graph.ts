@@ -9,6 +9,7 @@ import {
   type ToolStatus,
 } from '../events/canonical-event';
 import type { PersistedEvent } from './event-query';
+import { cleanOptionalMessageText } from './message-text';
 import type { SessionRecord } from './session';
 
 export const GRAPH_LAYOUT_IDS = ['hierarchy', 'radial'] as const;
@@ -30,15 +31,15 @@ export const GRAPH_LAYOUT_SPECS: readonly GraphLayoutSpec[] = [
     id: 'hierarchy',
     label: 'Hierárquico',
     shortLabel: 'Hierárquico',
-    summary: 'Camadas por delegação com ferramentas acopladas.',
+    summary: 'Camadas por delegação com quebra automática.',
     bestFor: 'Delegação pai → subagente.',
   },
   {
     id: 'radial',
     label: 'Radial',
     shortLabel: 'Radial',
-    summary: 'Agente central com subagentes e ferramentas em órbita.',
-    bestFor: 'Ferramentas agrupadas por agente.',
+    summary: 'Agente central com subagentes em órbita.',
+    bestFor: 'Visão radial de agentes.',
   },
 ] as const;
 
@@ -348,7 +349,9 @@ function summarizeTimelineEvent(record: PersistedEvent): string {
     type === CANONICAL_EVENT_TYPES.AGENT_MESSAGE_SENT ||
     type === CANONICAL_EVENT_TYPES.AGENT_MESSAGE_RECEIVED
   ) {
-    const preview = trimNonEmpty(data.summary) ?? trimNonEmpty(data.content);
+    const preview =
+      cleanOptionalMessageText(data.summary) ??
+      cleanOptionalMessageText(data.content);
     if (preview) {
       return truncate(preview, MAX_PREVIEW_CHARS);
     }
@@ -747,6 +750,8 @@ export function projectSessionGraph(
 
       fromNode.messageSentCount += 1;
       toNode.messageReceivedCount += 1;
+      const cleanedSummary = cleanOptionalMessageText(event.data.summary);
+      const cleanedContent = cleanOptionalMessageText(event.data.content);
       messages.push({
         id: `msg:${event.id}`,
         eventId: event.id,
@@ -757,12 +762,8 @@ export function projectSessionGraph(
         occurredAt: event.occurredAt,
         ...(event.sequence !== undefined ? { sequence: event.sequence } : {}),
         visibility,
-        ...(trimNonEmpty(event.data.summary)
-          ? { summary: trimNonEmpty(event.data.summary) }
-          : {}),
-        ...(trimNonEmpty(event.data.content)
-          ? { content: trimNonEmpty(event.data.content) }
-          : {}),
+        ...(cleanedSummary ? { summary: cleanedSummary } : {}),
+        ...(cleanedContent ? { content: cleanedContent } : {}),
         ...(typeof event.data.contentFormat === 'string'
           ? { contentFormat: event.data.contentFormat as MessageContentFormat }
           : {}),

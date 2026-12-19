@@ -1,4 +1,5 @@
 import type { DetailProfile } from '../../../core/domain/integration';
+import { cleanAgentMessageText } from '../../../core/domain/message-text';
 import {
   CANONICAL_EVENT_TYPES,
   type IngestEventInput,
@@ -87,17 +88,21 @@ function shapeMessageData(
   if (profile === 'essential' || rawText === undefined) {
     return { ...base, visibility: 'metadata-only' };
   }
+  const cleaned = cleanAgentMessageText(rawText);
+  if (cleaned.length === 0) {
+    return { ...base, visibility: 'metadata-only' };
+  }
   if (profile === 'detailed') {
     return {
       ...base,
       visibility: 'summary',
-      summary: truncateText(rawText, DETAILED_MAX_CHARS),
+      summary: truncateText(cleaned, DETAILED_MAX_CHARS),
     };
   }
   return {
     ...base,
     visibility: 'full',
-    content: truncateText(rawText, DIAGNOSTIC_MAX_CHARS),
+    content: truncateText(cleaned, DIAGNOSTIC_MAX_CHARS),
   };
 }
 

@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { cleanOptionalMessageText } from '../../core/domain/message-text';
 import { CloseIcon } from '../../shared/components/Icons';
 import type { SessionGraphModel } from '../../shared/ipc/contracts';
 import type { GraphSelection } from './SessionGraphCanvas';
@@ -54,6 +55,7 @@ function invocationStatusLabel(status: string): string {
     case 'running':
       return 'em execução';
     case 'completed':
+    case 'succeeded':
       return 'concluída';
     case 'failed':
       return 'falhou';
@@ -71,8 +73,32 @@ export function GraphInspectorPanel({
   onClose,
   onOpenFileDiff,
 }: GraphInspectorPanelProps) {
-  const [tab, setTab] = useState<InspectorTab>(() =>
-    selection.kind === 'tool' ? 'tools' : 'messages',
+  const initialActorId =
+    selection.kind === 'actor'
+      ? selection.id
+      : selection.kind === 'tool'
+        ? (graph.tools.find((t) => t.id === selection.id)?.agentId ?? '')
+        : '';
+  const initialHasMessages =
+    initialActorId.length > 0 &&
+    graph.messages.some(
+      (m) => m.fromNodeId === initialActorId || m.toNodeId === initialActorId,
+    );
+  const initialHasTools =
+    initialActorId.length > 0 &&
+    graph.tools.some((t) => t.agentId === initialActorId);
+
+  const [tab, setTab] = useState<InspectorTab>(() => {
+    if (selection.kind === 'tool') {
+      return 'tools';
+    }
+    if (!initialHasMessages && initialHasTools) {
+      return 'tools';
+    }
+    return 'messages';
+  });
+  const [selectedToolFilter, setSelectedToolFilter] = useState<string | null>(
+    null,
   );
   const [expandedCommands, setExpandedCommands] = useState<ReadonlySet<string>>(
     () => new Set(),
@@ -173,15 +199,18 @@ export function GraphInspectorPanel({
                     {formatTime(msg.occurredAt)}
                   </span>
                 </div>
-                {msg.content || msg.summary ? (
-                  <pre className="ag-code tabular">
-                    {msg.content ?? msg.summary}
-                  </pre>
-                ) : (
-                  <p className="diagnostics-message">
-                    Indisponível ({msg.visibility}).
-                  </p>
-                )}
+                {(() => {
+                  const text =
+                    cleanOptionalMessageText(msg.content) ??
+                    cleanOptionalMessageText(msg.summary);
+                  return text ? (
+                    <p className="inspector-message-text">{text}</p>
+                  ) : (
+                    <p className="diagnostics-message">
+                      Indisponível ({msg.visibility}).
+                    </p>
+                  );
+                })()}
               </li>
             ))}
           </ul>
@@ -208,6 +237,9 @@ export function GraphInspectorPanel({
   const actorTools = focusedTool
     ? [focusedTool]
     : graph.tools.filter((t) => t.agentId === actor.id);
+  const visibleActorTools = selectedToolFilter
+    ? actorTools.filter((t) => t.toolName === selectedToolFilter)
+    : actorTools;
   const actorFiles = graph.fileChanges.filter(
     (f) => f.source === 'harness' && f.agentId === actor.id,
   );
@@ -281,6 +313,43 @@ export function GraphInspectorPanel({
         </button>
       </div>
 
+      {actorTools.length > 0 && (
+        <section
+          className="inspector-tools-strip"
+          aria-label="Comandos usados pelo agente"
+        >
+          {actorTools.map((group) => {
+            const isFiltered = selectedToolFilter === group.toolName;
+            const chipClasses = [
+              'inspector-tool-chip',
+              isFiltered ? 'inspector-tool-chip--active' : '',
+              group.failedCount > 0 ? 'inspector-tool-chip--error' : '',
+              'tabular',
+            ]
+              .filter(Boolean)
+              .join(' ');
+            return (
+              <button
+                key={group.id}
+                type="button"
+                className={chipClasses}
+                aria-pressed={isFiltered}
+                onClick={() => {
+                  if (tab === 'tools' && isFiltered) {
+                    setSelectedToolFilter(null);
+                  } else {
+                    setTab('tools');
+                    setSelectedToolFilter(group.toolName);
+                  }
+                }}
+              >
+                {`${group.toolName} ×${group.invocationCount}`}
+              </button>
+            );
+          })}
+        </section>
+      )}
+
       <div
         className="inspector-tabs"
         role="tablist"
@@ -336,13 +405,18 @@ export function GraphInspectorPanel({
                         {formatTime(msg.occurredAt)}
                       </span>
                     </div>
-                    {msg.content || msg.summary ? (
-                      <pre className="ag-code tabular">
-                        {msg.content ?? msg.summary}
-                      </pre>
-                    ) : (
-                      <p className="diagnostics-message">Somente metadados.</p>
-                    )}
+                    {(() => {
+                      const text =
+                        cleanOptionalMessageText(msg.content) ??
+                        cleanOptionalMessageText(msg.summary);
+                      return text ? (
+                        <p className="inspector-message-text">{text}</p>
+                      ) : (
+                        <p className="diagnostics-message">
+                          Somente metadados.
+                        </p>
+                      );
+                    })()}
                   </li>
                 );
               })}
@@ -353,70 +427,115 @@ export function GraphInspectorPanel({
           (actorTools.length === 0 ? (
             <p className="diagnostics-message">Sem ferramentas.</p>
           ) : (
-            <ul className="inspector-list">
-              {actorTools.flatMap((group) =>
-                group.invocations.map((inv) => {
-                  const expanded = expandedCommands.has(inv.id);
-                  return (
-                    <li key={inv.id} className="inspector-card">
-                      <div className="inspector-card-top">
-                        <span className="rail-item-title tabular">
-                          {inv.toolName}
-                        </span>
-                        <span
-                          className={
-                            inv.status === 'failed'
-                              ? 'inspector-status-badge inspector-status-badge--error tabular'
-                              : 'module-badge tabular'
-                          }
-                        >
-                          {invocationStatusLabel(inv.status)}
-                          {inv.exitCode !== undefined
-                            ? ` · exit ${inv.exitCode}`
-                            : ''}
-                        </span>
-                      </div>
-                      <p className="rail-item-sub tabular">
-                        {formatTime(inv.startedAt)} →{' '}
-                        {formatTime(inv.completedAt)}
-                      </p>
-                      {inv.commandLine && (
-                        <div className="command-block">
-                          <code className="command-text tabular">
-                            {expanded
-                              ? inv.commandLine
-                              : summarizeCommand(inv.commandLine)}
-                          </code>
-                          <button
-                            type="button"
-                            className="rail-link-btn inspector-cmd-toggle"
-                            onClick={() => toggleCommand(inv.id)}
-                          >
-                            {expanded ? 'Resumir comando' : 'Expandir comando'}
-                          </button>
-                        </div>
-                      )}
-                      {inv.inputSummary && !inv.commandLine && (
-                        <details className="preview-details">
-                          <summary>Ver entrada</summary>
-                          <pre className="ag-code tabular">
-                            {inv.inputSummary}
-                          </pre>
-                        </details>
-                      )}
-                      {inv.outputSummary && (
-                        <details className="preview-details">
-                          <summary>Ver saída</summary>
-                          <pre className="ag-code tabular">
-                            {inv.outputSummary}
-                          </pre>
-                        </details>
-                      )}
-                    </li>
-                  );
-                }),
+            <div className="inspector-tools-body">
+              {selectedToolFilter && (
+                <div className="inspector-filter-bar">
+                  <span className="rail-item-sub tabular">
+                    Comando: {selectedToolFilter}
+                  </span>
+                  <button
+                    type="button"
+                    className="rail-link-btn inspector-cmd-toggle"
+                    onClick={() => setSelectedToolFilter(null)}
+                  >
+                    Mostrar todos
+                  </button>
+                </div>
               )}
-            </ul>
+              <ul className="inspector-list">
+                {visibleActorTools.flatMap((group) => {
+                  if (group.invocations.length === 0) {
+                    return [
+                      <li key={group.id} className="inspector-card">
+                        <div className="inspector-card-top">
+                          <span className="rail-item-title tabular">
+                            {group.toolName}
+                          </span>
+                          <span
+                            className={
+                              group.failedCount > 0
+                                ? 'inspector-status-badge inspector-status-badge--error tabular'
+                                : 'module-badge tabular'
+                            }
+                          >
+                            {invocationStatusLabel(group.latestStatus)} · ×
+                            {group.invocationCount}
+                            {group.failedCount > 0
+                              ? ` · ${group.failedCount} erro(s)`
+                              : ''}
+                          </span>
+                        </div>
+                        <p className="rail-item-sub tabular">
+                          Último uso: {formatTime(group.lastInvokedAt)}
+                        </p>
+                      </li>,
+                    ];
+                  }
+                  return group.invocations.map((inv) => {
+                    const expanded = expandedCommands.has(inv.id);
+                    return (
+                      <li key={inv.id} className="inspector-card">
+                        <div className="inspector-card-top">
+                          <span className="rail-item-title tabular">
+                            {inv.toolName}
+                          </span>
+                          <span
+                            className={
+                              inv.status === 'failed'
+                                ? 'inspector-status-badge inspector-status-badge--error tabular'
+                                : 'module-badge tabular'
+                            }
+                          >
+                            {invocationStatusLabel(inv.status)}
+                            {inv.exitCode !== undefined
+                              ? ` · exit ${inv.exitCode}`
+                              : ''}
+                          </span>
+                        </div>
+                        <p className="rail-item-sub tabular">
+                          {formatTime(inv.startedAt)} →{' '}
+                          {formatTime(inv.completedAt)}
+                        </p>
+                        {inv.commandLine && (
+                          <div className="command-block">
+                            <code className="command-text tabular">
+                              {expanded
+                                ? inv.commandLine
+                                : summarizeCommand(inv.commandLine)}
+                            </code>
+                            <button
+                              type="button"
+                              className="rail-link-btn inspector-cmd-toggle"
+                              onClick={() => toggleCommand(inv.id)}
+                            >
+                              {expanded
+                                ? 'Resumir comando'
+                                : 'Expandir comando'}
+                            </button>
+                          </div>
+                        )}
+                        {inv.inputSummary && !inv.commandLine && (
+                          <details className="preview-details">
+                            <summary>Ver entrada</summary>
+                            <pre className="ag-code tabular">
+                              {inv.inputSummary}
+                            </pre>
+                          </details>
+                        )}
+                        {inv.outputSummary && (
+                          <details className="preview-details">
+                            <summary>Ver saída</summary>
+                            <pre className="ag-code tabular">
+                              {inv.outputSummary}
+                            </pre>
+                          </details>
+                        )}
+                      </li>
+                    );
+                  });
+                })}
+              </ul>
+            </div>
           ))}
 
         {tab === 'files' && (
@@ -485,7 +604,9 @@ export function GraphInspectorPanel({
                       {fidelityLabel(item.fidelity)}
                     </span>
                   </div>
-                  <p className="inspector-summary">{item.summary}</p>
+                  <p className="inspector-summary">
+                    {cleanOptionalMessageText(item.summary) ?? 'Mensagem'}
+                  </p>
                 </li>
               ))}
             </ul>

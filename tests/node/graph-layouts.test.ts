@@ -614,4 +614,195 @@ describe('computePositionedGraph (2 layouts)', () => {
       'actor:ok': { x: 64, y: 96 },
     });
   });
+
+  it('omite ferramentas do canvas com includeTools=false e quebra camada hierarquica grande em multiplas linhas balanceadas', () => {
+    const manySubagents = Array.from({ length: 12 }, (_, i) => ({
+      id: `sub-${i + 1}`,
+      kind: 'subagent' as const,
+      label: `Agente ${i + 1}`,
+      parentAgentId: 'main-agent',
+      status: 'completed' as const,
+      fidelity: 'native' as const,
+      isActive: false,
+      observedLate: false,
+      firstSeenAt: `2026-12-18T10:00:${String(i + 1).padStart(2, '0')}.000Z`,
+      lastSeenAt: '2026-12-18T10:01:00.000Z',
+      messageSentCount: 1,
+      messageReceivedCount: 1,
+      toolInvocationCount: 2,
+      failedToolCount: 0,
+      touchedFileCount: 0,
+    }));
+
+    const largeGraph: SessionGraphModel = {
+      ...SAMPLE_GRAPH,
+      actors: [...SAMPLE_GRAPH.actors.slice(0, 2), ...manySubagents],
+      edges: manySubagents.map((sub, i) => ({
+        id: `edge:main->${sub.id}`,
+        fromNodeId: 'main-agent',
+        toNodeId: sub.id,
+        hasOppositePair: false,
+        isReturnFlow: false,
+        hasDelegation: true,
+        messageCount: 1,
+        latestAt: `2026-12-18T10:00:${String(i + 1).padStart(2, '0')}.000Z`,
+        isActive: false,
+        fidelity: 'native' as const,
+        messageIds: [`m-${i}`],
+      })),
+    };
+
+    const hierarchy = computePositionedGraph(largeGraph, 'hierarchy', {
+      includeTools: false,
+    });
+    expect(hierarchy.tools).toEqual([]);
+    expect(hierarchy.tethers).toEqual([]);
+    expect(hierarchy.actors).toHaveLength(14);
+
+    // 12 subagentes em 3 sub-linhas de 4 -> largura compacta (< 1600px, em vez de > 4000px em linha reta).
+    expect(hierarchy.width).toBeLessThan(1600);
+    const subBoxes = hierarchy.actors.filter(
+      (b) => b.actor.kind === 'subagent',
+    );
+    const distinctSubYs = new Set(subBoxes.map((b) => Math.round(b.y)));
+    expect(distinctSubYs.size).toBe(3);
+
+    // Garante zero sobreposição entre todos os atores tanto no hierárquico quanto no radial em 2 anéis.
+    const radial = computePositionedGraph(largeGraph, 'radial', {
+      includeTools: false,
+    });
+    expect(radial.tools).toEqual([]);
+    expect(radial.tethers).toEqual([]);
+
+    for (const scene of [hierarchy, radial]) {
+      for (let i = 0; i < scene.actors.length; i += 1) {
+        const a = scene.actors[i];
+        if (!a) continue;
+        for (let j = i + 1; j < scene.actors.length; j += 1) {
+          const b = scene.actors[j];
+          if (!b) continue;
+          const overlapX =
+            Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+          const overlapY =
+            Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+          expect(overlapX > 0 && overlapY > 0).toBe(false);
+        }
+      }
+    }
+  });
+
+  it('mantem sem sobreposicao camada >16 atores (5 colunas), profundidade >=3 e radial de 2 aneis com ferramentas', () => {
+    const twentySubagents = Array.from({ length: 20 }, (_, i) => ({
+      id: `sub-${i + 1}`,
+      kind: 'subagent' as const,
+      label: `Worker ${i + 1}`,
+      parentAgentId: 'main-agent',
+      status: 'completed' as const,
+      fidelity: 'native' as const,
+      isActive: false,
+      observedLate: false,
+      firstSeenAt: `2026-12-18T10:00:${String(i + 1).padStart(2, '0')}.000Z`,
+      lastSeenAt: '2026-12-18T10:01:00.000Z',
+      messageSentCount: 1,
+      messageReceivedCount: 1,
+      toolInvocationCount: 1,
+      failedToolCount: 0,
+      touchedFileCount: 0,
+    }));
+
+    // Profundidade 3: netos de pais em sub-linhas diferentes (sub-1 na linha 1, sub-6 na linha 2).
+    const templateSub = twentySubagents[0];
+    if (!templateSub) {
+      throw new Error('Fixture de 20 subagentes vazia');
+    }
+    const grandChildren = [
+      {
+        ...templateSub,
+        id: 'grand-1',
+        label: 'Neto A1',
+        parentAgentId: 'sub-1',
+      },
+      {
+        ...templateSub,
+        id: 'grand-2',
+        label: 'Neto B1',
+        parentAgentId: 'sub-6',
+      },
+      {
+        ...templateSub,
+        id: 'grand-3',
+        label: 'Neto A2',
+        parentAgentId: 'sub-1',
+      },
+      {
+        ...templateSub,
+        id: 'grand-4',
+        label: 'Neto B2',
+        parentAgentId: 'sub-6',
+      },
+    ];
+
+    const ringTools = twentySubagents.slice(0, 8).map((sub) => ({
+      id: `tool:${sub.id}:read_file`,
+      agentId: sub.id,
+      toolName: 'read_file',
+      invocationCount: 1,
+      runningCount: 0,
+      succeededCount: 1,
+      failedCount: 0,
+      latestStatus: 'succeeded' as const,
+      lastInvokedAt: '2026-12-18T10:00:30.000Z',
+      fidelity: 'native' as const,
+      invocations: [],
+    }));
+
+    const megaGraph: SessionGraphModel = {
+      ...SAMPLE_GRAPH,
+      actors: [
+        ...SAMPLE_GRAPH.actors.slice(0, 2),
+        ...twentySubagents,
+        ...grandChildren,
+      ],
+      tools: [...SAMPLE_GRAPH.tools, ...ringTools],
+      edges: [],
+    };
+
+    const hierarchyNoTools = computePositionedGraph(megaGraph, 'hierarchy', {
+      includeTools: false,
+    });
+    const subBoxes = hierarchyNoTools.actors.filter((b) =>
+      b.actor.id.startsWith('sub-'),
+    );
+    // 20 subagentes -> 4 sub-linhas de 5 colunas.
+    expect(new Set(subBoxes.map((b) => Math.round(b.y))).size).toBe(4);
+    for (const box of hierarchyNoTools.actors) {
+      expect(box.x).toBeGreaterThanOrEqual(64);
+    }
+
+    // Verifica que netos do mesmo pai (grand-1 e grand-3) ficam contíguos no eixo X.
+    const xOf = (id: string) =>
+      hierarchyNoTools.actors.find((b) => b.actor.id === id)?.x ?? 0;
+    expect(Math.max(xOf('grand-1'), xOf('grand-3'))).toBeLessThan(
+      Math.min(xOf('grand-2'), xOf('grand-4')),
+    );
+
+    // Radial de 2 anéis com ferramentas ativas no anel 1 -> zero sobreposição.
+    const radialWithTools = computePositionedGraph(megaGraph, 'radial', {
+      includeTools: true,
+    });
+    const allBoxes = [...radialWithTools.actors, ...radialWithTools.tools];
+    for (let i = 0; i < allBoxes.length; i += 1) {
+      const a = allBoxes[i];
+      if (!a) continue;
+      for (let j = i + 1; j < allBoxes.length; j += 1) {
+        const b = allBoxes[j];
+        if (!b) continue;
+        const overlapX =
+          Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+        const overlapY =
+          Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+        expect(overlapX > 0 && overlapY > 0).toBe(false);
+      }
+    }
+  });
 });

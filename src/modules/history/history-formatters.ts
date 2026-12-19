@@ -5,6 +5,7 @@ import {
   formatSignedDurationMs,
   formatSignedNumber,
 } from '../../core/domain/history-reports';
+import { cleanOptionalMessageText } from '../../core/domain/message-text';
 import type { PersistedEvent } from '../../shared/ipc/contracts';
 
 export {
@@ -61,11 +62,17 @@ export function summarizeEvent(record: PersistedEvent): string {
   if (typeof data.path === 'string') {
     return data.path;
   }
-  if (typeof data.message === 'string' && data.message.trim().length > 0) {
-    return data.message.trim();
+  const cleanedMessage = cleanOptionalMessageText(data.message);
+  if (cleanedMessage) {
+    return cleanedMessage;
   }
-  if (typeof data.summary === 'string' && data.summary.trim().length > 0) {
-    return data.summary.trim();
+  const cleanedSummary = cleanOptionalMessageText(data.summary);
+  if (cleanedSummary) {
+    return cleanedSummary;
+  }
+  const cleanedContent = cleanOptionalMessageText(data.content);
+  if (cleanedContent) {
+    return cleanedContent;
   }
   if (typeof data.code === 'string') {
     return data.code;

@@ -400,7 +400,10 @@ export function SessionGraphCanvas({
   }, [stopRaf]);
 
   const baseScene = useMemo(
-    () => (graph ? computePositionedGraph(graph, layout) : null),
+    () =>
+      graph
+        ? computePositionedGraph(graph, layout, { includeTools: false })
+        : null,
     [graph, layout],
   );
 

@@ -1,11 +1,22 @@
-import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
+import {
+  type CSSProperties,
+  type KeyboardEvent,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import type { LiveCaptureState } from '../../app/useLiveCaptureSync';
+import { cleanOptionalMessageText } from '../../core/domain/message-text';
 import { collectProjectFileChanges } from '../../core/domain/session-graph';
 import {
   ActivityIcon,
   PanelLeftIcon,
   PauseIcon,
 } from '../../shared/components/Icons';
+import {
+  PanelResizeHandle,
+  useResizableWidth,
+} from '../../shared/components/PanelResizeHandle';
 import type {
   GraphLayoutId,
   PersistedEvent,
@@ -51,6 +62,7 @@ const LIVE_SYNC_LABELS: Record<LiveCaptureState, string> = {
 
 interface MonitoringStageProps {
   readonly railOpen: boolean;
+  readonly leftSidebarWidth?: number;
   readonly liveSyncState: LiveCaptureState;
   readonly liveSyncPaused: boolean;
   readonly selectedProject: ProjectRecord | null;
@@ -64,6 +76,7 @@ interface MonitoringStageProps {
   readonly integrationVersion?: number;
   readonly optionsOpen?: boolean;
   readonly onToggleRail: () => void;
+  readonly onRightSidebarWidthChange?: (width: number) => void;
   readonly onLiveSyncClick: () => void;
   readonly onChangeTab: (tab: WorkspaceTab) => void;
   readonly onChangeGraphLayout: (layout: GraphLayoutId) => void;
@@ -75,6 +88,11 @@ interface MonitoringStageProps {
   readonly onSessionDeleted?: (sessionId: string) => void;
   readonly onOpenCaptureOptions?: () => void;
 }
+
+const INSPECTOR_WIDTH_STORAGE_KEY = 'agent-control:inspector-width';
+const DEFAULT_INSPECTOR_WIDTH_PX = 320;
+const MIN_INSPECTOR_WIDTH_PX = 240;
+const MAX_INSPECTOR_WIDTH_PX = 640;
 
 function summarizeEventPayload(record: PersistedEvent): string {
   const { data } = record.event;
@@ -88,8 +106,11 @@ function summarizeEventPayload(record: PersistedEvent): string {
     const status = typeof data.status === 'string' ? ` (${data.status})` : '';
     return `${data.toolName}${status}`;
   }
-  if (typeof data.summary === 'string' && data.summary.length > 0) {
-    return data.summary;
+  const cleanedSummary =
+    cleanOptionalMessageText(data.summary) ??
+    cleanOptionalMessageText(data.content);
+  if (cleanedSummary) {
+    return cleanedSummary;
   }
   if (typeof data.code === 'string') {
     return data.code;
@@ -107,6 +128,7 @@ function formatTime(iso: string): string {
 
 export function MonitoringStage({
   railOpen,
+  leftSidebarWidth = 0,
   liveSyncState,
   liveSyncPaused,
   selectedProject,
@@ -120,6 +142,7 @@ export function MonitoringStage({
   integrationVersion = 0,
   optionsOpen = false,
   onToggleRail,
+  onRightSidebarWidthChange,
   onLiveSyncClick,
   onChangeTab,
   onChangeGraphLayout,
@@ -145,6 +168,33 @@ export function MonitoringStage({
   const [memoryVisited, setMemoryVisited] = useState(activeTab === 'memory');
   const [skillsVisited, setSkillsVisited] = useState(activeTab === 'skills');
   const [historyVisited, setHistoryVisited] = useState(activeTab === 'history');
+  const inspectorResize = useResizableWidth({
+    storageKey: INSPECTOR_WIDTH_STORAGE_KEY,
+    defaultWidth: DEFAULT_INSPECTOR_WIDTH_PX,
+    minWidth: MIN_INSPECTOR_WIDTH_PX,
+    maxWidth: MAX_INSPECTOR_WIDTH_PX,
+    reservedWidth: leftSidebarWidth,
+  });
+
+  const inspectorVisible =
+    activeTab === 'graph' &&
+    graph !== null &&
+    graph.state !== 'empty' &&
+    selection !== null &&
+    (selection.kind === 'edge' ||
+      (selection.kind === 'actor' &&
+        graph.actors.some((actor) => actor.id === selection.id)) ||
+      (selection.kind === 'tool' &&
+        (() => {
+          const tool = graph.tools.find((item) => item.id === selection.id);
+          return Boolean(
+            tool && graph.actors.some((actor) => actor.id === tool.agentId),
+          );
+        })()));
+
+  useEffect(() => {
+    onRightSidebarWidthChange?.(inspectorVisible ? inspectorResize.width : 0);
+  }, [inspectorVisible, inspectorResize.width, onRightSidebarWidthChange]);
   const tabRefs = useRef<
     Partial<Record<WorkspaceTab, HTMLButtonElement | null>>
   >({});
@@ -270,7 +320,14 @@ export function MonitoringStage({
         aria-labelledby={`stage-tab-${activeTab}`}
       >
         {activeTab === 'graph' && (
-          <div className="graph-workspace">
+          <div
+            className="graph-workspace"
+            style={
+              {
+                '--inspector-width': `${inspectorResize.width}px`,
+              } as CSSProperties
+            }
+          >
             <SessionGraphCanvas
               graph={graph}
               loading={graphLoading}
@@ -282,15 +339,32 @@ export function MonitoringStage({
               onClearSession={graph?.session ? onClearSession : undefined}
               onOpenIntegration={() => onChangeTab('integration')}
             />
-            {graph && graph.state !== 'empty' && selection && (
-              <GraphInspectorPanel
-                key={selection.id}
-                graph={graph}
-                selection={selection}
-                escapeDisabled={optionsOpen}
-                onClose={() => setSelection(null)}
-                onOpenFileDiff={onOpenFileDiff}
-              />
+            {inspectorVisible && graph && selection && (
+              <>
+                <PanelResizeHandle
+                  side="right"
+                  label="Redimensionar barra lateral direita"
+                  width={inspectorResize.width}
+                  minWidth={inspectorResize.minWidth}
+                  maxWidth={inspectorResize.maxWidth}
+                  isResizing={inspectorResize.isResizing}
+                  onStartResize={() => inspectorResize.setIsResizing(true)}
+                  onResize={inspectorResize.setWidth}
+                  onEndResize={(finalWidth) => {
+                    inspectorResize.setIsResizing(false);
+                    inspectorResize.commitWidth(finalWidth);
+                  }}
+                  onReset={inspectorResize.resetWidth}
+                />
+                <GraphInspectorPanel
+                  key={selection.id}
+                  graph={graph}
+                  selection={selection}
+                  escapeDisabled={optionsOpen}
+                  onClose={() => setSelection(null)}
+                  onOpenFileDiff={onOpenFileDiff}
+                />
+              </>
             )}
           </div>
         )}

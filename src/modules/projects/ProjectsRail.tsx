@@ -4,6 +4,7 @@ import type { ProjectRecord, SessionRecord } from '../../shared/ipc/contracts';
 
 interface ProjectsRailProps {
   readonly open: boolean;
+  readonly resizing?: boolean;
   readonly projects: readonly ProjectRecord[];
   readonly selectedProjectId: string | null;
   readonly sessions: readonly SessionRecord[];
@@ -17,6 +18,7 @@ interface ProjectsRailProps {
 
 export function ProjectsRail({
   open,
+  resizing = false,
   projects,
   selectedProjectId,
   sessions,
@@ -53,7 +55,11 @@ export function ProjectsRail({
     <aside
       id="workspace-left-rail"
       className={
-        open ? 'projects-rail' : 'projects-rail projects-rail--collapsed'
+        open
+          ? resizing
+            ? 'projects-rail projects-rail--resizing'
+            : 'projects-rail'
+          : 'projects-rail projects-rail--collapsed'
       }
       aria-label="Projetos e histórico"
       aria-hidden={!open}

@@ -1192,22 +1192,23 @@ describe('App shell da Fase 1', () => {
 
     render(<App />);
 
-    // Grafo concluido preservado com agente principal, subagente e ferramenta auxiliar.
+    // Grafo concluido preservado com agente principal e subagente (ferramentas ocultas no canvas).
     expect(await screen.findByTestId('graph-active-canvas')).toBeTruthy();
     expect(screen.getByText('Concluída')).toBeTruthy();
     expect(screen.getByText('Agente principal')).toBeTruthy();
     expect(screen.getByText('Code Reviewer')).toBeTruthy();
-    expect(screen.getByText('run_command')).toBeTruthy();
+    expect(screen.queryByText('run_command')).toBeNull();
 
     // Alterna layout para Radial na barra e verifica persistencia IPC.
     fireEvent.click(screen.getByRole('button', { name: 'Radial' }));
     expect(setLayoutMock).toHaveBeenCalledWith({ layout: 'radial' });
 
-    // Abre inspetor lateral ao clicar no agente principal.
+    // Abre inspetor lateral ao clicar no agente principal -> comando aparece na barra lateral.
     fireEvent.click(
       screen.getByRole('button', { name: 'Agente Agente principal' }),
     );
     expect(await screen.findByText('Veredito: APROVADO')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'run_command ×1' })).toBeTruthy();
 
     // Aba Ferramentas com expandir/resumir comando.
     fireEvent.click(screen.getByRole('tab', { name: /Ferramentas/ }));
@@ -3169,5 +3170,197 @@ describe('App shell da Fase 1', () => {
       globalThis.requestAnimationFrame = origRaf;
       globalThis.cancelAnimationFrame = origCancelRaf;
     }
+  });
+
+  it('permite redimensionar as barras laterais esquerda e direita por arraste, teclado e duplo clique com persistencia', async () => {
+    window.localStorage.removeItem('agent-control:rail-width');
+    window.localStorage.removeItem('agent-control:inspector-width');
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      value: 1440,
+    });
+
+    setBridge(
+      createBridge({
+        listProjects: vi.fn().mockResolvedValue({
+          ok: true,
+          data: [
+            {
+              id: 'proj-1',
+              name: 'DemoRepo',
+              rootPath: '/workspace/demo',
+              memoryLocation: 'project',
+              createdAt: '2026-12-18T00:00:00.000Z',
+              updatedAt: '2026-12-18T00:00:00.000Z',
+            },
+          ],
+        }),
+        listSessions: vi.fn().mockResolvedValue({
+          ok: true,
+          data: [
+            {
+              id: 'sess-1',
+              projectId: 'proj-1',
+              harness: 'antigravity',
+              status: 'completed',
+              observedLate: false,
+              firstEventAt: '2026-12-18T10:00:00.000Z',
+              lastEventAt: '2026-12-18T10:01:00.000Z',
+              eventCount: 2,
+              createdAt: '2026-12-18T10:00:00.000Z',
+              updatedAt: '2026-12-18T10:01:00.000Z',
+            },
+          ],
+        }),
+        getSessionGraph: vi.fn().mockResolvedValue({
+          ok: true,
+          data: {
+            projectId: 'proj-1',
+            session: {
+              id: 'sess-1',
+              projectId: 'proj-1',
+              harness: 'antigravity',
+              status: 'completed',
+              observedLate: false,
+              firstEventAt: '2026-12-18T10:00:00.000Z',
+              lastEventAt: '2026-12-18T10:01:00.000Z',
+              eventCount: 2,
+              createdAt: '2026-12-18T10:00:00.000Z',
+              updatedAt: '2026-12-18T10:01:00.000Z',
+            },
+            state: 'completed',
+            incompleteDataReasons: [],
+            isTruncated: false,
+            actors: [
+              {
+                id: 'sess-1',
+                kind: 'agent',
+                label: 'Agente principal',
+                status: 'completed',
+                fidelity: 'native',
+                isActive: false,
+                observedLate: false,
+                firstSeenAt: '2026-12-18T10:00:00.000Z',
+                lastSeenAt: '2026-12-18T10:01:00.000Z',
+                messageSentCount: 0,
+                messageReceivedCount: 0,
+                toolInvocationCount: 1,
+                failedToolCount: 0,
+                touchedFileCount: 0,
+              },
+            ],
+            tools: [
+              {
+                id: 'tool:sess-1:read_file',
+                agentId: 'sess-1',
+                toolName: 'read_file',
+                invocationCount: 1,
+                runningCount: 0,
+                succeededCount: 1,
+                failedCount: 0,
+                latestStatus: 'succeeded',
+                lastInvokedAt: '2026-12-18T10:00:10.000Z',
+                fidelity: 'native',
+                invocations: [],
+              },
+            ],
+            edges: [],
+            messages: [],
+            fileChanges: [],
+            timeline: [],
+          },
+        }),
+      }),
+    );
+
+    render(<App />);
+    expect(await screen.findByTestId('graph-active-canvas')).toBeTruthy();
+
+    // Redimensiona barra esquerda via arraste e valida CSS var + localStorage.
+    const leftHandle = screen.getByRole('separator', {
+      name: 'Redimensionar barra lateral esquerda',
+    });
+    fireEvent.pointerDown(leftHandle, {
+      button: 0,
+      pointerId: 1,
+      clientX: 248,
+    });
+    fireEvent.pointerMove(leftHandle, { pointerId: 1, clientX: 308 });
+    fireEvent.pointerUp(leftHandle, { pointerId: 1, clientX: 308 });
+    expect(leftHandle.getAttribute('aria-valuenow')).toBe('308');
+    expect(window.localStorage.getItem('agent-control:rail-width')).toBe('308');
+
+    // Duplo clique restaura largura padrão (248).
+    fireEvent.doubleClick(leftHandle);
+    expect(leftHandle.getAttribute('aria-valuenow')).toBe('248');
+
+    // Abre barra direita clicando no agente (sem mensagens -> abre direto na aba Ferramentas).
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Agente Agente principal' }),
+    );
+    expect(
+      screen
+        .getByRole('tab', { name: 'Ferramentas (1)' })
+        .getAttribute('aria-selected'),
+    ).toBe('true');
+
+    const rightHandle = screen.getByRole('separator', {
+      name: 'Redimensionar barra lateral direita',
+    });
+    // Arrastar divisor direito para esquerda (-80px) aumenta a largura da barra direita.
+    fireEvent.pointerDown(rightHandle, {
+      button: 0,
+      pointerId: 2,
+      clientX: 1120,
+    });
+    fireEvent.pointerMove(rightHandle, { pointerId: 2, clientX: 1040 });
+    fireEvent.pointerUp(rightHandle, { pointerId: 2, clientX: 1040 });
+    expect(rightHandle.getAttribute('aria-valuenow')).toBe('400');
+    expect(window.localStorage.getItem('agent-control:inspector-width')).toBe(
+      '400',
+    );
+
+    // Teclado ArrowLeft aumenta (+16px) e Home aplica mínimo (240px).
+    fireEvent.keyDown(rightHandle, { key: 'ArrowLeft' });
+    expect(rightHandle.getAttribute('aria-valuenow')).toBe('416');
+    fireEvent.keyDown(rightHandle, { key: 'Home' });
+    expect(rightHandle.getAttribute('aria-valuenow')).toBe('240');
+
+    // Viewport médio (1024px) com ambas as barras abertas preserva >= 320px para o palco.
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      value: 1024,
+    });
+    act(() => {
+      window.dispatchEvent(new Event('resize'));
+    });
+    fireEvent.keyDown(leftHandle, { key: 'End' });
+    fireEvent.keyDown(rightHandle, { key: 'End' });
+    const leftFinal = Number(leftHandle.getAttribute('aria-valuenow'));
+    const rightFinal = Number(rightHandle.getAttribute('aria-valuenow'));
+    expect(leftFinal + rightFinal).toBeLessThanOrEqual(1024 - 320);
+
+    // Desmontar divisor durante arraste ativo (Ctrl+B) restaura body.style e limpa isResizing.
+    fireEvent.pointerDown(leftHandle, {
+      button: 0,
+      pointerId: 9,
+      clientX: leftFinal,
+    });
+    // Segundo pointerdown concorrente deve ser ignorado sem corromper prevCursor.
+    fireEvent.pointerDown(leftHandle, {
+      button: 0,
+      pointerId: 10,
+      clientX: leftFinal,
+    });
+    expect(document.body.style.cursor).toBe('col-resize');
+
+    fireEvent.keyDown(window, { key: 'b', ctrlKey: true });
+    expect(document.body.style.cursor).toBe('');
+    expect(document.body.style.userSelect).toBe('');
+
+    // Reabrir barra esquerda confirma que isResizing foi zerado (sem classe --resizing presa).
+    fireEvent.keyDown(window, { key: 'b', ctrlKey: true });
+    const rail = document.getElementById('workspace-left-rail');
+    expect(rail?.classList.contains('projects-rail--resizing')).toBe(false);
   });
 });

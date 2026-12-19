@@ -110,6 +110,10 @@ export interface PositionedGraphScene {
   readonly tethers: readonly PositionedTether[];
 }
 
+export interface PositionedGraphOptions {
+  readonly includeTools?: boolean;
+}
+
 const ACTOR_W = 228;
 const ACTOR_H = 84;
 const TOOL_W = 156;
@@ -120,6 +124,11 @@ const PAIR_PORT_SHIFT = 14;
 const PAIR_CONTROL_BOW = 18;
 const PORT_MARGIN = 14;
 const HIERARCHY_TOOL_ROWS = 4;
+const HIERARCHY_MAX_COLS = 4;
+const HIERARCHY_LARGE_LAYER_THRESHOLD = 16;
+const HIERARCHY_LARGE_MAX_COLS = 5;
+const RADIAL_INNER_RING_LIMIT = 10;
+const RADIAL_INNER_RING_MAX_ACTORS = 8;
 
 interface RectBox {
   readonly x: number;
@@ -425,8 +434,10 @@ function finalizePlacedScene(
   graph: SessionGraphModel,
   actorPlacement: Map<string, MutableOverlapBox>,
   toolPlacement: Map<string, MutableOverlapBox>,
+  includeTools = true,
 ): PositionedGraphScene {
-  const orphans = graph.tools.filter((t) => !toolPlacement.has(t.id));
+  const visibleTools = includeTools ? graph.tools : [];
+  const orphans = visibleTools.filter((t) => !toolPlacement.has(t.id));
   if (orphans.length > 0) {
     const existing = [...actorPlacement.values(), ...toolPlacement.values()];
     const baseY =
@@ -449,7 +460,11 @@ function finalizePlacedScene(
     }
   }
 
-  resolveBoxOverlaps([...actorPlacement.values(), ...toolPlacement.values()]);
+  resolveBoxOverlaps(
+    includeTools
+      ? [...actorPlacement.values(), ...toolPlacement.values()]
+      : [...actorPlacement.values()],
+  );
 
   const actorBoxes: PositionedActorBox[] = graph.actors.map((actor) => {
     const b = actorPlacement.get(actor.id);
@@ -462,7 +477,7 @@ function finalizePlacedScene(
     };
   });
   const actorBoxMap = new Map(actorBoxes.map((b) => [b.actor.id, b]));
-  const toolBoxes: PositionedToolBox[] = graph.tools.map((tool) => {
+  const toolBoxes: PositionedToolBox[] = visibleTools.map((tool) => {
     const b = toolPlacement.get(tool.id);
     return {
       tool,
@@ -487,7 +502,7 @@ function finalizePlacedScene(
     actors: actorBoxes,
     tools: toolBoxes,
     edges: buildDirectionalEdges(graph.edges, actorBoxMap),
-    tethers: buildAllTethers(toolBoxes, actorBoxMap),
+    tethers: includeTools ? buildAllTethers(toolBoxes, actorBoxMap) : [],
   };
 }
 
@@ -576,8 +591,32 @@ function groupToolsByAgent(
   return map;
 }
 
+function splitLayerIntoSubRows(
+  row: readonly GraphActorNode[],
+): GraphActorNode[][] {
+  if (row.length <= HIERARCHY_MAX_COLS) {
+    return [[...row]];
+  }
+  const maxCols =
+    row.length > HIERARCHY_LARGE_LAYER_THRESHOLD
+      ? HIERARCHY_LARGE_MAX_COLS
+      : HIERARCHY_MAX_COLS;
+  const subRowCount = Math.ceil(row.length / maxCols);
+  const baseSize = Math.floor(row.length / subRowCount);
+  const remainder = row.length % subRowCount;
+  const subRows: GraphActorNode[][] = [];
+  let cursor = 0;
+  for (let r = 0; r < subRowCount; r += 1) {
+    const size = baseSize + (r < remainder ? 1 : 0);
+    subRows.push(row.slice(cursor, cursor + size));
+    cursor += size;
+  }
+  return subRows;
+}
+
 function computeHierarchyLayout(
   graph: SessionGraphModel,
+  includeTools = true,
 ): PositionedGraphScene {
   const depths = new Map<string, number>();
   const actorById = new Map(graph.actors.map((a) => [a.id, a]));
@@ -627,9 +666,12 @@ function computeHierarchyLayout(
     layers.set(d, list);
   }
 
-  const toolsByAgent = groupToolsByAgent(graph.tools);
-  const colGap = 132;
-  const rowGap = 128;
+  const toolsByAgent = includeTools
+    ? groupToolsByAgent(graph.tools)
+    : new Map<string, GraphToolNode[]>();
+  const colGap = includeTools ? 132 : 76;
+  const layerGap = includeTools ? 128 : 112;
+  const subRowGap = includeTools ? 64 : 52;
   const toolOffsetX = 28;
   const toolGapX = 12;
   const toolGapY = 8;
@@ -646,90 +688,130 @@ function computeHierarchyLayout(
   };
 
   const sortedDepths = [...layers.keys()].sort((a, b) => a - b);
-  let maxLayerWidth = 720;
-  for (const d of sortedDepths) {
-    const row = layers.get(d) ?? [];
-    const total =
-      row.reduce((acc, a) => acc + slotWidthFor(a), 0) +
-      Math.max(0, row.length - 1) * colGap;
-    if (total > maxLayerWidth) {
-      maxLayerWidth = total;
-    }
-  }
+  const subRowWidth = (subRow: readonly GraphActorNode[]) =>
+    subRow.reduce((acc, a) => acc + slotWidthFor(a), 0) +
+    Math.max(0, subRow.length - 1) * colGap;
 
-  const provisionalWidth = maxLayerWidth + PADDING * 2;
   const actorPlacement = new Map<string, MutableOverlapBox>();
   const toolPlacement = new Map<string, MutableOverlapBox>();
   const actorCenterX = new Map<string, number>();
+  const actorCenterY = new Map<string, number>();
 
+  // Posiciona cada sub-linha centrada em torno de x = 0 após o sort baricêntrico,
+  // depois desloca todas as caixas para manter margem PADDING à esquerda.
   let currentY = PADDING;
+  let minLeft = 0;
   for (const d of sortedDepths) {
     const rawRow = layers.get(d) ?? [];
-    // Ordenação baricêntrica simples pela posição X do pai para reduzir cruzamentos.
-    const row = [...rawRow].sort((a, b) => {
+    // Ordenação baricêntrica por (parentX, parentY, parentAgentId) mantém irmãos contíguos.
+    const sortedRow = [...rawRow].sort((a, b) => {
       const pax = a.parentAgentId
         ? (actorCenterX.get(a.parentAgentId) ?? Number.MAX_SAFE_INTEGER)
         : Number.MAX_SAFE_INTEGER;
       const pbx = b.parentAgentId
         ? (actorCenterX.get(b.parentAgentId) ?? Number.MAX_SAFE_INTEGER)
         : Number.MAX_SAFE_INTEGER;
-      return pax - pbx;
+      if (pax !== pbx) {
+        return pax - pbx;
+      }
+      const pay = a.parentAgentId
+        ? (actorCenterY.get(a.parentAgentId) ?? Number.MAX_SAFE_INTEGER)
+        : Number.MAX_SAFE_INTEGER;
+      const pby = b.parentAgentId
+        ? (actorCenterY.get(b.parentAgentId) ?? Number.MAX_SAFE_INTEGER)
+        : Number.MAX_SAFE_INTEGER;
+      if (pay !== pby) {
+        return pay - pby;
+      }
+      return (a.parentAgentId ?? '').localeCompare(b.parentAgentId ?? '');
     });
 
-    const rowWidth =
-      row.reduce((acc, a) => acc + slotWidthFor(a), 0) +
-      Math.max(0, row.length - 1) * colGap;
-    let currentX = (provisionalWidth - rowWidth) / 2;
-    let maxRowHeight = ACTOR_H;
+    const subRows = splitLayerIntoSubRows(sortedRow);
 
-    for (const actor of row) {
-      actorPlacement.set(actor.id, {
-        id: actorPositionKey(actor.id),
-        x: currentX,
-        y: currentY,
-        width: ACTOR_W,
-        height: ACTOR_H,
-      });
-      actorCenterX.set(actor.id, currentX + ACTOR_W / 2);
+    for (let subIdx = 0; subIdx < subRows.length; subIdx += 1) {
+      const subRow = subRows[subIdx];
+      if (!subRow || subRow.length === 0) {
+        continue;
+      }
+      const rowWidth = subRowWidth(subRow);
+      let currentX = -rowWidth / 2;
+      if (currentX < minLeft) {
+        minLeft = currentX;
+      }
+      let maxRowHeight = ACTOR_H;
 
-      const agentTools = toolsByAgent.get(actor.id) ?? [];
-      if (agentTools.length > 0) {
-        for (let i = 0; i < agentTools.length; i += 1) {
-          const tool = agentTools[i];
-          if (!tool) {
-            continue;
+      for (const actor of subRow) {
+        actorPlacement.set(actor.id, {
+          id: actorPositionKey(actor.id),
+          x: currentX,
+          y: currentY,
+          width: ACTOR_W,
+          height: ACTOR_H,
+        });
+        actorCenterX.set(actor.id, currentX + ACTOR_W / 2);
+        actorCenterY.set(actor.id, currentY + ACTOR_H / 2);
+
+        const agentTools = toolsByAgent.get(actor.id) ?? [];
+        if (agentTools.length > 0) {
+          for (let i = 0; i < agentTools.length; i += 1) {
+            const tool = agentTools[i];
+            if (!tool) {
+              continue;
+            }
+            const colIdx = Math.floor(i / HIERARCHY_TOOL_ROWS);
+            const rowIdx = i % HIERARCHY_TOOL_ROWS;
+            toolPlacement.set(tool.id, {
+              id: toolPositionKey(tool.id),
+              x:
+                currentX + ACTOR_W + toolOffsetX + colIdx * (TOOL_W + toolGapX),
+              y: currentY + rowIdx * (TOOL_H + toolGapY),
+              width: TOOL_W,
+              height: TOOL_H,
+            });
           }
-          const colIdx = Math.floor(i / HIERARCHY_TOOL_ROWS);
-          const rowIdx = i % HIERARCHY_TOOL_ROWS;
-          toolPlacement.set(tool.id, {
-            id: toolPositionKey(tool.id),
-            x: currentX + ACTOR_W + toolOffsetX + colIdx * (TOOL_W + toolGapX),
-            y: currentY + rowIdx * (TOOL_H + toolGapY),
-            width: TOOL_W,
-            height: TOOL_H,
-          });
+          const rows = toolRowsFor(agentTools.length);
+          const toolsHeight = rows * TOOL_H + (rows - 1) * toolGapY;
+          if (toolsHeight > maxRowHeight) {
+            maxRowHeight = toolsHeight;
+          }
         }
-        const rows = toolRowsFor(agentTools.length);
-        const toolsHeight = rows * TOOL_H + (rows - 1) * toolGapY;
-        if (toolsHeight > maxRowHeight) {
-          maxRowHeight = toolsHeight;
-        }
+
+        currentX += slotWidthFor(actor) + colGap;
       }
 
-      currentX += slotWidthFor(actor) + colGap;
+      const isLastSubRow = subIdx === subRows.length - 1;
+      currentY += maxRowHeight + (isLastSubRow ? layerGap : subRowGap);
     }
-
-    currentY += maxRowHeight + rowGap;
   }
 
-  return finalizePlacedScene('hierarchy', graph, actorPlacement, toolPlacement);
+  const contentWidth = Math.max(720, -minLeft * 2);
+  const centerShiftX = PADDING + contentWidth / 2;
+  for (const box of actorPlacement.values()) {
+    box.x += centerShiftX;
+  }
+  for (const box of toolPlacement.values()) {
+    box.x += centerShiftX;
+  }
+
+  return finalizePlacedScene(
+    'hierarchy',
+    graph,
+    actorPlacement,
+    toolPlacement,
+    includeTools,
+  );
 }
 
-function computeRadialLayout(graph: SessionGraphModel): PositionedGraphScene {
+function computeRadialLayout(
+  graph: SessionGraphModel,
+  includeTools = true,
+): PositionedGraphScene {
   const centerActor =
     graph.actors.find((a) => a.kind === 'agent') ?? graph.actors[0];
   const outerActors = graph.actors.filter((a) => a.id !== centerActor?.id);
-  const toolsByAgent = groupToolsByAgent(graph.tools);
+  const toolsByAgent = includeTools
+    ? groupToolsByAgent(graph.tools)
+    : new Map<string, GraphToolNode[]>();
 
   const actorPlacement = new Map<string, MutableOverlapBox>();
   const toolPlacement = new Map<string, MutableOverlapBox>();
@@ -782,64 +864,105 @@ function computeRadialLayout(graph: SessionGraphModel): PositionedGraphScene {
     }
   }
 
-  const circumferenceRadius =
-    outerActors.length > 0
-      ? Math.ceil((outerActors.length * (ACTOR_W + 76)) / (2 * Math.PI))
+  const useTwoRings = outerActors.length > RADIAL_INNER_RING_LIMIT;
+  const innerCount = useTwoRings
+    ? Math.min(
+        RADIAL_INNER_RING_MAX_ACTORS,
+        Math.ceil(outerActors.length * 0.4),
+      )
+    : outerActors.length;
+  const ring1 = outerActors.slice(0, innerCount);
+  const ring2 = outerActors.slice(innerCount);
+
+  const ring1Circ =
+    ring1.length > 0
+      ? Math.ceil((ring1.length * (ACTOR_W + 76)) / (2 * Math.PI))
       : 0;
-  const innerRadius = Math.max(centerRadius + 150, circumferenceRadius, 260);
+  const innerRadius = Math.max(centerRadius + 150, ring1Circ, 260);
   const outerToolDist = Math.max(170, ACTOR_W / 2 + TOOL_W / 2 + 48);
+  const ring1HasTools =
+    includeTools &&
+    ring1.some((actor) => (toolsByAgent.get(actor.id)?.length ?? 0) > 0);
+  const ring2Circ =
+    ring2.length > 0
+      ? Math.ceil((ring2.length * (ACTOR_W + 76)) / (2 * Math.PI))
+      : 0;
+  const minOuterRadius = ring1HasTools
+    ? innerRadius + outerToolDist + TOOL_W / 2 + ACTOR_W / 2 + 48
+    : innerRadius + ACTOR_W + 64;
+  const outerRadius = Math.max(minOuterRadius, ring2Circ);
 
-  for (let i = 0; i < outerActors.length; i += 1) {
-    const actor = outerActors[i];
-    if (!actor) {
-      continue;
-    }
-    const angle = -Math.PI / 2 + (i * 2 * Math.PI) / outerActors.length;
-    const ax = Math.cos(angle) * innerRadius;
-    const ay = Math.sin(angle) * innerRadius;
-    actorPlacement.set(actor.id, {
-      id: actorPositionKey(actor.id),
-      x: ax - ACTOR_W / 2,
-      y: ay - ACTOR_H / 2,
-      width: ACTOR_W,
-      height: ACTOR_H,
-    });
+  const placeRing = (
+    actorsInRing: readonly GraphActorNode[],
+    radius: number,
+    angleOffset: number,
+  ) => {
+    for (let i = 0; i < actorsInRing.length; i += 1) {
+      const actor = actorsInRing[i];
+      if (!actor) {
+        continue;
+      }
+      const angle =
+        -Math.PI / 2 + angleOffset + (i * 2 * Math.PI) / actorsInRing.length;
+      const ax = Math.cos(angle) * radius;
+      const ay = Math.sin(angle) * radius;
+      actorPlacement.set(actor.id, {
+        id: actorPositionKey(actor.id),
+        x: ax - ACTOR_W / 2,
+        y: ay - ACTOR_H / 2,
+        width: ACTOR_W,
+        height: ACTOR_H,
+      });
 
-    const agentTools = toolsByAgent.get(actor.id) ?? [];
-    if (agentTools.length > 0) {
-      const spread = Math.min(
-        Math.PI * 0.72,
-        Math.max(0.32, agentTools.length * 0.28),
-      );
-      for (let t = 0; t < agentTools.length; t += 1) {
-        const tool = agentTools[t];
-        if (!tool) {
-          continue;
+      const agentTools = toolsByAgent.get(actor.id) ?? [];
+      if (agentTools.length > 0) {
+        const spread = Math.min(
+          Math.PI * 0.72,
+          Math.max(0.32, agentTools.length * 0.28),
+        );
+        for (let t = 0; t < agentTools.length; t += 1) {
+          const tool = agentTools[t];
+          if (!tool) {
+            continue;
+          }
+          const tAngle =
+            agentTools.length === 1
+              ? angle
+              : angle - spread / 2 + (t * spread) / (agentTools.length - 1);
+          const tx = ax + Math.cos(tAngle) * outerToolDist;
+          const ty = ay + Math.sin(tAngle) * outerToolDist;
+          toolPlacement.set(tool.id, {
+            id: toolPositionKey(tool.id),
+            x: tx - TOOL_W / 2,
+            y: ty - TOOL_H / 2,
+            width: TOOL_W,
+            height: TOOL_H,
+          });
         }
-        const tAngle =
-          agentTools.length === 1
-            ? angle
-            : angle - spread / 2 + (t * spread) / (agentTools.length - 1);
-        const tx = ax + Math.cos(tAngle) * outerToolDist;
-        const ty = ay + Math.sin(tAngle) * outerToolDist;
-        toolPlacement.set(tool.id, {
-          id: toolPositionKey(tool.id),
-          x: tx - TOOL_W / 2,
-          y: ty - TOOL_H / 2,
-          width: TOOL_W,
-          height: TOOL_H,
-        });
       }
     }
+  };
+
+  placeRing(ring1, innerRadius, 0);
+  if (ring2.length > 0) {
+    placeRing(ring2, outerRadius, Math.PI / ring2.length);
   }
 
-  return finalizePlacedScene('radial', graph, actorPlacement, toolPlacement);
+  return finalizePlacedScene(
+    'radial',
+    graph,
+    actorPlacement,
+    toolPlacement,
+    includeTools,
+  );
 }
 
 export function computePositionedGraph(
   graph: SessionGraphModel,
   layout: GraphLayoutId,
+  options?: PositionedGraphOptions,
 ): PositionedGraphScene {
+  const includeTools = options?.includeTools ?? true;
   if (graph.actors.length === 0) {
     return {
       layout,
@@ -852,9 +975,9 @@ export function computePositionedGraph(
     };
   }
   if (layout === 'radial') {
-    return computeRadialLayout(graph);
+    return computeRadialLayout(graph, includeTools);
   }
-  return computeHierarchyLayout(graph);
+  return computeHierarchyLayout(graph, includeTools);
 }
 
 function clampDragCoord(value: number): number {

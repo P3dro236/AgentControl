@@ -235,7 +235,7 @@ describe('SessionGraphCanvas', () => {
     expect(onOpenIntegration).toHaveBeenCalledTimes(1);
   });
 
-  it('renders actors, tools and edges and dispatches onSelect on click', () => {
+  it('renders actors and edges without floating tool pills and dispatches onSelect on click', () => {
     const graph = createGraphFixture();
     const onSelect = vi.fn();
 
@@ -257,9 +257,15 @@ describe('SessionGraphCanvas', () => {
     const subagentNode = screen.getByRole('button', {
       name: 'Subagente Reviewer',
     });
-    const toolNode = screen.getByRole('button', {
-      name: 'Ferramenta run_tests, 2 invocações',
-    });
+    // Comandos/ferramentas não ficam expostos como pílulas flutuantes no canvas.
+    expect(
+      screen.queryByRole('button', {
+        name: 'Ferramenta run_tests, 2 invocações',
+      }),
+    ).toBeNull();
+    expect(document.querySelector('.graph-tool')).toBeNull();
+    expect(document.querySelector('.graph-tether')).toBeNull();
+
     const edgeNode = screen.getByRole('button', {
       name: 'Conexão delegação · 1 de agent-1 para sub-1',
     });
@@ -276,14 +282,8 @@ describe('SessionGraphCanvas', () => {
       id: 'sub-1',
     });
 
-    fireEvent.click(toolNode);
-    expect(onSelect).toHaveBeenNthCalledWith(3, {
-      kind: 'tool',
-      id: 'tool-1',
-    });
-
     fireEvent.click(edgeNode);
-    expect(onSelect).toHaveBeenNthCalledWith(4, {
+    expect(onSelect).toHaveBeenNthCalledWith(3, {
       kind: 'edge',
       id: 'edge-1',
       fromNodeId: 'agent-1',
@@ -809,7 +809,7 @@ describe('SessionGraphCanvas', () => {
     expect(scale2).toBeGreaterThan(scale1);
   });
 
-  it('preserva spotlight durante o drag mesmo apos pointerLeave no <g> do ator e da pilula', () => {
+  it('preserva spotlight durante o drag mesmo apos pointerLeave no <g> do ator', () => {
     const base = createGraphFixture();
     const graph: SessionGraphModel = {
       ...base,
@@ -866,9 +866,6 @@ describe('SessionGraphCanvas', () => {
     const isolatedNode = screen.getByRole('button', {
       name: 'Subagente Isolated',
     });
-    const toolNode = screen.getByRole('button', {
-      name: 'Ferramenta run_tests, 2 invocações',
-    });
 
     // Drag no ator: pointerLeave nao pode apagar o spotlight.
     fireEvent.pointerDown(agentNode, {
@@ -889,28 +886,6 @@ describe('SessionGraphCanvas', () => {
       pointerId: 11,
       clientX: 120,
       clientY: 110,
-    });
-
-    // Drag na pilula: pointerLeave nao pode apagar graph-tether--focused nem spotlight.
-    fireEvent.pointerDown(toolNode, {
-      button: 0,
-      pointerId: 12,
-      clientX: 200,
-      clientY: 200,
-    });
-    fireEvent.pointerMove(toolNode, {
-      pointerId: 12,
-      clientX: 220,
-      clientY: 215,
-    });
-    fireEvent.pointerLeave(toolNode);
-    expect(toolNode.classList.contains('graph-tool--spotlight')).toBe(true);
-    expect(document.querySelector('.graph-tether--focused')).toBeTruthy();
-    expect(isolatedNode.classList.contains('graph-actor--dimmed')).toBe(true);
-    fireEvent.pointerUp(toolNode, {
-      pointerId: 12,
-      clientX: 220,
-      clientY: 215,
     });
   });
 
@@ -1628,6 +1603,117 @@ describe('GraphInspectorPanel', () => {
     expect(escapeEvent.defaultPrevented).toBe(true);
     expect(stopPropagationSpy).toHaveBeenCalledTimes(1);
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('exibe chips de comandos usados no topo da barra lateral, filtra ao clicar e limpa tags <USER_REQUEST>', () => {
+    const base = createGraphFixture();
+    const firstMsg = base.messages[0];
+    if (!firstMsg) {
+      throw new Error('Fixture sem mensagem base');
+    }
+    const graph: SessionGraphModel = {
+      ...base,
+      messages: [
+        {
+          ...firstMsg,
+          content:
+            '<USER_REQUEST>\nLimpar resposta do agente\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nhora local\n</ADDITIONAL_METADATA>',
+        },
+      ],
+      tools: [
+        ...base.tools,
+        {
+          id: 'tool-2',
+          agentId: 'agent-1',
+          toolName: 'read_file',
+          invocationCount: 3,
+          runningCount: 0,
+          succeededCount: 3,
+          failedCount: 0,
+          latestStatus: 'succeeded',
+          lastInvokedAt: '2026-12-18T10:00:08.000Z',
+          fidelity: 'native',
+          invocations: [],
+        },
+      ],
+    };
+
+    render(
+      <GraphInspectorPanel
+        graph={graph}
+        selection={{ kind: 'actor', id: 'agent-1' }}
+        onClose={vi.fn()}
+        onOpenFileDiff={vi.fn()}
+      />,
+    );
+
+    // Mensagem limpa sem <USER_REQUEST> nem <ADDITIONAL_METADATA>.
+    expect(screen.getByText('Limpar resposta do agente')).toBeTruthy();
+    expect(screen.queryByText(/USER_REQUEST/)).toBeNull();
+    expect(screen.queryByText(/ADDITIONAL_METADATA/)).toBeNull();
+
+    // Chips de comandos usados aparecem na barra lateral ao abrir o agente.
+    const readFileChip = screen.getByRole('button', { name: 'read_file ×3' });
+    fireEvent.click(readFileChip);
+
+    expect(
+      screen
+        .getByRole('tab', { name: 'Ferramentas (2)' })
+        .getAttribute('aria-selected'),
+    ).toBe('true');
+    // Grupo sem invocations detalhadas ainda aparece com card de resumo.
+    expect(screen.getByText('read_file')).toBeTruthy();
+    expect(screen.queryByText('run_tests')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Mostrar todos' }));
+    expect(screen.getByText('run_tests')).toBeTruthy();
+
+    // Filtra por read_file, troca para Mensagens e clica novamente no chip -> volta para Ferramentas mantendo o filtro.
+    fireEvent.click(readFileChip);
+    fireEvent.click(screen.getByRole('tab', { name: 'Mensagens (1)' }));
+    fireEvent.click(readFileChip);
+    expect(
+      screen
+        .getByRole('tab', { name: 'Ferramentas (2)' })
+        .getAttribute('aria-selected'),
+    ).toBe('true');
+    expect(screen.getByText('read_file')).toBeTruthy();
+    expect(screen.queryByText('run_tests')).toBeNull();
+  });
+
+  it('limpa tags <USER_REQUEST> e <ADDITIONAL_METADATA> tambem no inspetor de conexao direcional', () => {
+    const base = createGraphFixture();
+    const firstMsg = base.messages[0];
+    if (!firstMsg) {
+      throw new Error('Fixture sem mensagem base');
+    }
+    const graph: SessionGraphModel = {
+      ...base,
+      messages: [
+        {
+          ...firstMsg,
+          content:
+            '<USER_REQUEST>\nDelegação limpa na aresta\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nmeta\n</ADDITIONAL_METADATA>',
+        },
+      ],
+    };
+
+    render(
+      <GraphInspectorPanel
+        graph={graph}
+        selection={{
+          kind: 'edge',
+          id: 'edge-1',
+          fromNodeId: 'agent-1',
+          toNodeId: 'sub-1',
+        }}
+        onClose={vi.fn()}
+        onOpenFileDiff={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('Delegação limpa na aresta')).toBeTruthy();
+    expect(screen.queryByText(/USER_REQUEST/)).toBeNull();
   });
 });
 
