@@ -213,4 +213,87 @@ describe('Contrato canonico e validacao runtime', () => {
       expect(sanitized.data.toolName).toBe('run_command');
     }
   });
+
+  it('normaliza startedAt/completedAt UTC, faz trim de IDs, rejeita ::turn:: e valida agent.delegated/phase.changed', () => {
+    const rawTool = {
+      ...BASE_EVENT,
+      projectId: '  proj-1  ',
+      sessionId: '  sess-1  ',
+      source: { harness: 'antigravity', adapterVersion: '  0.2.0  ' },
+      data: {
+        toolName: 'read_file',
+        status: 'succeeded',
+        startedAt: '2026-12-19T07:00:00-03:00',
+        completedAt: '2026-12-19T07:00:02-03:00',
+      },
+    };
+    const toolRes = validateIngestEventInput(rawTool);
+    expect(toolRes.ok).toBe(true);
+    if (toolRes.ok) {
+      expect(toolRes.value.projectId).toBe('proj-1');
+      expect(toolRes.value.sessionId).toBe('sess-1');
+      expect(toolRes.value.source.adapterVersion).toBe('0.2.0');
+      expect(toolRes.value.data.startedAt).toBe('2026-12-19T10:00:00.000Z');
+      expect(toolRes.value.data.completedAt).toBe('2026-12-19T10:00:02.000Z');
+      // Nao muta objeto de entrada.
+      expect(rawTool.data.startedAt).toBe('2026-12-19T07:00:00-03:00');
+    }
+
+    const reservedSession = validateIngestEventInput({
+      ...BASE_EVENT,
+      sessionId: 'base::turn::evt-1',
+    });
+    expect(reservedSession.ok).toBe(false);
+    if (!reservedSession.ok) {
+      expect(
+        reservedSession.issues.some((i) => i.code === 'RESERVED_SEPARATOR'),
+      ).toBe(true);
+    }
+
+    const badDelegated = validateIngestEventInput({
+      ...BASE_EVENT,
+      type: CANONICAL_EVENT_TYPES.AGENT_DELEGATED,
+      data: { fromAgentId: 'parent' },
+    });
+    expect(badDelegated.ok).toBe(false);
+
+    const badPhase = validateIngestEventInput({
+      ...BASE_EVENT,
+      type: CANONICAL_EVENT_TYPES.PHASE_CHANGED,
+      data: { phase: '   ' },
+    });
+    expect(badPhase.ok).toBe(false);
+
+    // Nao permite bypass da validacao de payload usando espacos ao redor de `type`.
+    const spacedType = validateIngestEventInput({
+      ...BASE_EVENT,
+      type: `  ${CANONICAL_EVENT_TYPES.AGENT_DELEGATED}  `,
+      data: {},
+    });
+    expect(spacedType.ok).toBe(false);
+
+    // Normaliza campos string obrigatorios e opcionais dentro de `data`.
+    const trimmedDelegated = validateIngestEventInput({
+      ...BASE_EVENT,
+      type: `  ${CANONICAL_EVENT_TYPES.AGENT_DELEGATED}  `,
+      data: {
+        fromAgentId: '  parent-1  ',
+        toAgentId: '  child-1  ',
+        role: '  reviewer  ',
+        typeName: '  research  ',
+      },
+    });
+    expect(trimmedDelegated.ok).toBe(true);
+    if (trimmedDelegated.ok) {
+      expect(trimmedDelegated.value.type).toBe(
+        CANONICAL_EVENT_TYPES.AGENT_DELEGATED,
+      );
+      expect(trimmedDelegated.value.data).toEqual({
+        fromAgentId: 'parent-1',
+        toAgentId: 'child-1',
+        role: 'reviewer',
+        typeName: 'research',
+      });
+    }
+  });
 });

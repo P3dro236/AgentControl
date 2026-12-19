@@ -13,7 +13,9 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  createTranscriptCorrelationState,
   isTrustedTranscriptPath,
+  parseAntigravityTranscriptRecord,
   textReferencesProjectRoot,
 } from '../../src/adapters/harness/antigravity';
 import {
@@ -26,7 +28,10 @@ import {
   buildDiagnosticRuleContent,
 } from '../../src/adapters/harness/antigravity/collector-template';
 import { parseAntigravityHookRecord } from '../../src/adapters/harness/antigravity/hook-parser';
-import { CANONICAL_EVENT_TYPES } from '../../src/core/events';
+import {
+  CANONICAL_EVENT_TYPES,
+  validateIngestEventInput,
+} from '../../src/core/events';
 import { IngestEventsUseCase } from '../../src/core/use-cases/ingest-events';
 import { RegisterProjectUseCase } from '../../src/core/use-cases/manage-projects';
 import { sha256Hex } from '../../src/infrastructure/filesystem';
@@ -1703,5 +1708,221 @@ describe('AntigravityAdapter (E2E e contrato)', () => {
     expect(postWhitespace.events[0]?.type).toBe(
       CANONICAL_EVENT_TYPES.TOOL_COMPLETED,
     );
+  });
+
+  it('cobre Lote 3: \\\\ no Windows, linha >4MB, pendingTools em USER_INPUT, UTF-8 multibyte, >50 hook tools e dedup de caminho', () => {
+    // A-07: caminho double-JSON-encoded (`\\\\`) no Windows.
+    expect(
+      textReferencesProjectRoot(
+        '{"cwd":"C:\\\\\\\\Users\\\\\\\\dev\\\\\\\\MyRepo"}',
+        'C:\\Users\\dev\\MyRepo',
+        'win32',
+      ),
+    ).toBe(true);
+
+    // A-11 + M-26: USER_INPUT limpa pendingTools; step_index ausente usa lineNumber sem SESSION_STARTED falso.
+    const state = createTranscriptCorrelationState();
+    parseAntigravityTranscriptRecord(
+      {
+        step_index: 1,
+        source: 'MODEL',
+        type: 'PLANNER_RESPONSE',
+        tool_calls: [{ name: 'read_file', args: { Path: '"a.ts"' } }],
+      },
+      {
+        projectId: 'p1',
+        conversationId: 'c1',
+        sourcePath: 't.jsonl',
+        detailProfile: 'essential',
+        receivedAt: '2026-12-19T06:00:00.000Z',
+        state,
+        lineNumber: 1,
+      },
+    );
+    expect(state.pendingTools).toHaveLength(1);
+    const resumed = parseAntigravityTranscriptRecord(
+      {
+        source: 'USER_EXPLICIT',
+        type: 'USER_INPUT',
+        content: 'Novo turno após cancelamento',
+      },
+      {
+        projectId: 'p1',
+        conversationId: 'c1',
+        sourcePath: 't.jsonl',
+        detailProfile: 'detailed',
+        receivedAt: '2026-12-19T06:00:05.000Z',
+        state,
+        lineNumber: 7,
+      },
+    );
+    expect(state.pendingTools).toHaveLength(0);
+    expect(
+      resumed.some((e) => e.type === CANONICAL_EVENT_TYPES.SESSION_STARTED),
+    ).toBe(false);
+    expect(resumed[0]?.sequence).toBe(7);
+
+    // invoke_subagent com TypeName whitespace nao emite typeName vazio (evita rejeicao em M-07).
+    parseAntigravityTranscriptRecord(
+      {
+        step_index: 8,
+        source: 'MODEL',
+        type: 'PLANNER_RESPONSE',
+        tool_calls: [
+          {
+            name: 'invoke_subagent',
+            args: { Role: '"Helper"', TypeName: '"   "', Prompt: '"Check"' },
+          },
+        ],
+      },
+      {
+        projectId: 'p1',
+        conversationId: 'c1',
+        sourcePath: 't.jsonl',
+        detailProfile: 'essential',
+        receivedAt: '2026-12-19T06:00:06.000Z',
+        state,
+        lineNumber: 8,
+      },
+    );
+    const subResp = parseAntigravityTranscriptRecord(
+      {
+        step_index: 9,
+        source: 'MODEL',
+        type: 'GENERIC',
+        status: 'DONE',
+        content: '{"conversationId":"child-ws-1"}',
+      },
+      {
+        projectId: 'p1',
+        conversationId: 'c1',
+        sourcePath: 't.jsonl',
+        detailProfile: 'essential',
+        receivedAt: '2026-12-19T06:00:07.000Z',
+        state,
+        lineNumber: 9,
+      },
+    );
+    const delegatedEvt = subResp.find(
+      (e) => e.type === CANONICAL_EVENT_TYPES.AGENT_DELEGATED,
+    );
+    expect(delegatedEvt).toBeDefined();
+    expect(delegatedEvt?.data.typeName).toBeUndefined();
+    expect(
+      validateIngestEventInput(delegatedEvt, '2026-12-19T06:00:07.000Z').ok,
+    ).toBe(true);
+
+    // M-26: hook-parser faz trim de toolCall.name e toolCall.id vazios/espacos.
+    const hookTrim = parseAntigravityHookRecord(
+      {
+        capturedAt: '2026-12-19T06:00:00.000Z',
+        payload: {
+          hookEventName: 'PreToolUse',
+          conversationId: 'c1',
+          toolCall: { id: '   ', name: '  write_file  ' },
+        },
+      },
+      {
+        projectId: 'p1',
+        sourcePath: 'h.jsonl',
+        detailProfile: 'essential',
+        receivedAt: '2026-12-19T06:00:00.000Z',
+        lineNumber: 9,
+      },
+    );
+    expect(hookTrim.events[0]?.data.toolName).toBe('write_file');
+    expect(hookTrim.events[0]?.data.invocationId).toBe('line-9');
+
+    // A-08 + A-10: linha >4MB nao trava o cursor e emite OVERSIZED_RECORD_SKIPPED;
+    // transcript com bytes pendentes nao encerra prematuramente.
+    const root = makeTempDir('ac-ag-oversized-');
+    const dataDir = join(root, 'data');
+    const geminiHome = join(root, '.gemini');
+    const projectDir = join(root, 'repo');
+    mkdirSync(projectDir, { recursive: true });
+    const convId = '50000000-0000-4000-8000-000000000005';
+    const logDir = join(
+      geminiHome,
+      'antigravity',
+      'brain',
+      convId,
+      '.system_generated',
+      'logs',
+    );
+    mkdirSync(logDir, { recursive: true });
+    const transcriptPath = join(logDir, 'transcript.jsonl');
+    const t0 = new Date('2026-12-19T06:00:00.000Z');
+    const oversizedLine = JSON.stringify({
+      step_index: 1,
+      source: 'MODEL',
+      type: 'GENERIC',
+      status: 'DONE',
+      created_at: t0.toISOString(),
+      content: 'x'.repeat(4 * 1024 * 1024 + 256),
+    });
+    // Também inclui caractere UTF-8 multibyte ('ç', 'ã') para validar M-25 na reconstrução.
+    const utf8Pad = 'ção '.repeat(16_380);
+    writeFileSync(
+      transcriptPath,
+      `${JSON.stringify({
+        step_index: 0,
+        source: 'USER_EXPLICIT',
+        type: 'USER_INPUT',
+        status: 'DONE',
+        created_at: t0.toISOString(),
+        content: `abrir ${projectDir.replace(/\\/g, '/')} ${utf8Pad}`,
+      })}\n${oversizedLine}\n${JSON.stringify({
+        step_index: 2,
+        source: 'MODEL',
+        type: 'PLANNER_RESPONSE',
+        status: 'DONE',
+        created_at: new Date(t0.getTime() + 1_000).toISOString(),
+        tool_calls: [],
+      })}\n`,
+      'utf8',
+    );
+    const oldMtime = new Date(t0.getTime() + 1_000);
+    utimesSync(transcriptPath, oldMtime, oldMtime);
+
+    const persistence = new SqlitePersistence(join(dataDir, 'db.sqlite'));
+    persistence.migrate(ALL_MIGRATIONS);
+    try {
+      const { project } = new RegisterProjectUseCase(
+        persistence.projects,
+        sha256Hex,
+      ).execute({ name: 'repo', rootPath: projectDir });
+      const ingest = new IngestEventsUseCase(persistence, sha256Hex);
+      const adapter = new AntigravityAdapter({
+        persistence,
+        ingestEvents: ingest,
+        dataDir,
+        geminiHomeDir: geminiHome,
+        now: () => new Date(t0.getTime() + FINISHED_TURN_IDLE_MS + 10_000),
+      });
+
+      // 1o sync lê lote 1 (USER_INPUT) e para antes da linha >4MB -> não fecha prematuramente!
+      adapter.syncProject(project);
+      expect(persistence.sessions.findById(convId)?.status).toBe('running');
+
+      // 2o sync pula a linha >4MB e emite diagnóstico OVERSIZED_RECORD_SKIPPED.
+      adapter.syncProject(project);
+      const diags = persistence.events.query({
+        projectId: project.id,
+        type: CANONICAL_EVENT_TYPES.ADAPTER_DIAGNOSTIC,
+        limit: 20,
+      });
+      expect(
+        diags.some((r) => r.event.data.code === 'OVERSIZED_RECORD_SKIPPED'),
+      ).toBe(true);
+
+      // 3o sync lê o PLANNER_RESPONSE final e então permite reconciliação.
+      adapter.syncProject(project);
+      expect(persistence.sessions.findById(convId)?.status).toBe('completed');
+
+      // M-31: uninstall limpa caches sem erro.
+      adapter.uninstall(project);
+    } finally {
+      persistence.close();
+    }
   });
 });

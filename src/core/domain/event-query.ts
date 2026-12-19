@@ -27,6 +27,7 @@ export interface SessionDelegationLink {
   readonly parentSessionId: string;
   readonly childAgentId: string;
   readonly occurredAt?: string;
+  readonly sequence?: number;
   readonly rowSeq?: number;
 }
 

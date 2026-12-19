@@ -68,12 +68,19 @@ export class GetSessionGraphUseCase {
     const projectFileEvents = this.#loadProjectFileEvents(project.id);
 
     if (!parsedTurn) {
-      const { events, isTruncated } = this.#loadSessionEvents(
+      const { events, isTruncated } = this.#loadLatestSessionEvents(
         project.id,
         baseSession.id,
       );
       let firstUserPrompt: PersistedEvent | undefined;
-      for (const record of events) {
+      const promptPool = isTruncated
+        ? loadUserPromptEvents(
+            this.#persistence.events,
+            project.id,
+            baseSession.id,
+          )
+        : events;
+      for (const record of promptPool) {
         if (!isUserPromptEvent(record.event)) {
           continue;
         }
@@ -90,10 +97,14 @@ export class GetSessionGraphUseCase {
       const derivedTitle = firstUserPrompt
         ? extractPromptTitleFromEvent(firstUserPrompt.event)
         : undefined;
+      const knownSubagentLabels = isTruncated
+        ? this.#loadKnownSubagentLabels(project.id, baseSession.id)
+        : undefined;
       const childSessionStatuses = this.#loadChildSessionStatuses(
         project.id,
         baseSession.id,
         events,
+        { includeAllDescendants: isTruncated },
       );
       const titledSession: SessionRecord =
         !baseSession.title && derivedTitle
@@ -109,6 +120,7 @@ export class GetSessionGraphUseCase {
         projectRootPath: project.rootPath,
         session: resolvedSession,
         rootActorId: baseSession.id,
+        ...(knownSubagentLabels ? { knownSubagentLabels } : {}),
         childSessionStatuses,
         sessionEvents: events,
         projectFileEvents,
@@ -148,6 +160,10 @@ export class GetSessionGraphUseCase {
       project.id,
       baseSession.id,
       scopedEvents,
+      {
+        restrictToDelegationsOnly: true,
+        ...(isTruncated ? { turnWindow: targetWindow } : {}),
+      },
     );
     const scopedSession = this.#promoteSessionIfRunningChild(
       targetWindow.session,
@@ -165,6 +181,26 @@ export class GetSessionGraphUseCase {
       projectFileEvents,
       isTruncated,
     });
+  }
+
+  #loadLatestSessionEvents(
+    projectId: string,
+    sessionId: string,
+  ): {
+    readonly events: readonly PersistedEvent[];
+    readonly isTruncated: boolean;
+  } {
+    const rows = this.#persistence.events.query({
+      projectId,
+      sessionId,
+      order: 'desc',
+      limit: MAX_SESSION_GRAPH_EVENTS + 1,
+    });
+    const isTruncated = rows.length > MAX_SESSION_GRAPH_EVENTS;
+    const bounded = isTruncated
+      ? rows.slice(0, MAX_SESSION_GRAPH_EVENTS)
+      : rows;
+    return { events: [...bounded].reverse(), isTruncated };
   }
 
   #loadSessionEvents(
@@ -289,12 +325,19 @@ export class GetSessionGraphUseCase {
     projectId: string,
     baseSessionId: string,
     events: readonly PersistedEvent[],
+    options: {
+      readonly restrictToDelegationsOnly?: boolean;
+      readonly includeAllDescendants?: boolean;
+      readonly turnWindow?: TurnSlice;
+    } = {},
   ): ReadonlyMap<string, SessionStatus> {
     // Usa exclusivamente relações direcionadas de delegação do projeto (e seus descendentes transitivos)
     // para nunca confundir pai ou peer em mensagens como se fossem subagentes filhos.
-    const delegationGraph = buildDelegationGraph(
-      loadSessionDelegations(this.#persistence.events, projectId),
+    const delegationLinks = loadSessionDelegations(
+      this.#persistence.events,
+      projectId,
     );
+    const delegationGraph = buildDelegationGraph(delegationLinks);
     const projectSessions = this.#persistence.sessions.listByProject(projectId);
     const sessionStatusById = new Map<string, SessionStatus>();
     for (const record of projectSessions) {
@@ -309,8 +352,12 @@ export class GetSessionGraphUseCase {
     if (descendantStatuses.size === 0) {
       return descendantStatuses;
     }
+    if (options.includeAllDescendants) {
+      return descendantStatuses;
+    }
 
     // Restringe aos descendentes efetivamente referenciados nos eventos deste turno/sessão.
+    // Em multi-turno, apenas delegações/inícios de subagente promovem o turno (reuso via mensagem não promove).
     const referencedIds = new Set<string>();
     const addRef = (value: unknown) => {
       if (typeof value === 'string') {
@@ -329,11 +376,39 @@ export class GetSessionGraphUseCase {
       ) {
         addRef(event.actor.id);
       } else if (
-        event.type === CANONICAL_EVENT_TYPES.AGENT_MESSAGE_SENT ||
-        event.type === CANONICAL_EVENT_TYPES.AGENT_MESSAGE_RECEIVED
+        !options.restrictToDelegationsOnly &&
+        (event.type === CANONICAL_EVENT_TYPES.AGENT_MESSAGE_SENT ||
+          event.type === CANONICAL_EVENT_TYPES.AGENT_MESSAGE_RECEIVED)
       ) {
         addRef(event.data.toAgentId);
         addRef(event.data.fromAgentId);
+      }
+    }
+    if (options.turnWindow) {
+      for (const link of delegationLinks) {
+        if (link.parentSessionId !== baseSessionId || !link.occurredAt) {
+          continue;
+        }
+        const synthetic: PersistedEvent = {
+          rowSeq: link.rowSeq ?? Number.MAX_SAFE_INTEGER,
+          dedupKey: '',
+          event: {
+            id: `delegation:${link.parentSessionId}:${link.childAgentId}`,
+            schemaVersion: 1,
+            source: { harness: 'agent-control', adapterVersion: '0.0.0' },
+            projectId,
+            sessionId: baseSessionId,
+            occurredAt: link.occurredAt,
+            receivedAt: link.occurredAt,
+            ...(link.sequence !== undefined ? { sequence: link.sequence } : {}),
+            type: CANONICAL_EVENT_TYPES.AGENT_DELEGATED,
+            data: { toAgentId: link.childAgentId },
+            fidelity: 'derived',
+          },
+        };
+        if (eventBelongsToTurnWindow(synthetic, options.turnWindow)) {
+          referencedIds.add(link.childAgentId);
+        }
       }
     }
 

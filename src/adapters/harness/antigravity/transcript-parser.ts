@@ -35,6 +35,7 @@ interface PendingToolCall {
 export interface TranscriptCorrelationState {
   readonly pendingTools: PendingToolCall[];
   readonly swarmWorkersByName: Map<string, string>;
+  lastStepIndex?: number;
 }
 
 export function createTranscriptCorrelationState(): TranscriptCorrelationState {
@@ -301,6 +302,7 @@ export interface TranscriptParseContext {
   readonly receivedAt: string;
   readonly state: TranscriptCorrelationState;
   readonly skipToolLifecycleEvents?: boolean;
+  readonly lineNumber?: number;
 }
 
 function unwrapArgValue(raw: unknown): unknown {
@@ -416,7 +418,23 @@ export function parseAntigravityTranscriptRecord(
   }
 
   // Nota: input_tokens, cache_read_tokens e output_tokens são intencionalmente ignorados.
-  const stepIndex = typeof raw.step_index === 'number' ? raw.step_index : 0;
+  const hasValidStepIndex =
+    typeof raw.step_index === 'number' &&
+    Number.isInteger(raw.step_index) &&
+    raw.step_index >= 0;
+  const stepIndex = hasValidStepIndex
+    ? (raw.step_index as number)
+    : (ctx.lineNumber ?? 0);
+  if (
+    hasValidStepIndex &&
+    ctx.state.lastStepIndex !== undefined &&
+    stepIndex < ctx.state.lastStepIndex
+  ) {
+    ctx.state.pendingTools.length = 0;
+  }
+  if (hasValidStepIndex) {
+    ctx.state.lastStepIndex = stepIndex;
+  }
   const source = typeof raw.source === 'string' ? raw.source : 'UNKNOWN';
   const type = typeof raw.type === 'string' ? raw.type : 'UNKNOWN';
   const occurredAt =
@@ -435,7 +453,9 @@ export function parseAntigravityTranscriptRecord(
   };
 
   if (source === 'USER_EXPLICIT' && type === 'USER_INPUT') {
-    if (stepIndex === 0) {
+    // Novo turno do usuário invalida chamadas de ferramenta pendentes de um turno interrompido.
+    ctx.state.pendingTools.length = 0;
+    if (hasValidStepIndex && stepIndex === 0) {
       const derivedTitle =
         ctx.detailProfile === 'essential'
           ? undefined
@@ -517,10 +537,13 @@ export function parseAntigravityTranscriptRecord(
     const toolCalls = Array.isArray(raw.tool_calls) ? raw.tool_calls : [];
     for (let callIdx = 0; callIdx < toolCalls.length; callIdx += 1) {
       const call = toolCalls[callIdx];
-      if (!isPlainObject(call) || typeof call.name !== 'string') {
+      if (!isPlainObject(call)) {
         continue;
       }
-      const toolName = call.name;
+      const toolName = trimNonEmpty(call.name);
+      if (!toolName) {
+        continue;
+      }
       const args = unwrapToolArgs(call.args);
       const invocationId = `ag:${ctx.conversationId}:step:${stepIndex}:call:${callIdx}`;
       ctx.state.pendingTools.push({ invocationId, toolName, args });
@@ -548,8 +571,7 @@ export function parseAntigravityTranscriptRecord(
       }
 
       if (toolName === 'send_message') {
-        const recipient =
-          typeof args.Recipient === 'string' ? args.Recipient : undefined;
+        const recipient = trimNonEmpty(args.Recipient);
         const messageText =
           typeof args.Message === 'string' ? args.Message : undefined;
         events.push({
@@ -661,6 +683,7 @@ export function parseAntigravityTranscriptRecord(
         const childId = SUBAGENT_ID_REGEX.exec(content)?.[1];
         if (childId) {
           const role = trimNonEmpty(pending.args.Role) ?? 'subagent';
+          const typeName = trimNonEmpty(pending.args.TypeName);
           const promptText =
             typeof pending.args.Prompt === 'string'
               ? pending.args.Prompt
@@ -681,9 +704,7 @@ export function parseAntigravityTranscriptRecord(
               fromAgentId: ctx.conversationId,
               toAgentId: childId,
               role,
-              ...(typeof pending.args.TypeName === 'string'
-                ? { typeName: pending.args.TypeName }
-                : {}),
+              ...(typeName ? { typeName } : {}),
             },
             fidelity: 'native',
           });

@@ -189,6 +189,7 @@ export interface ProjectSessionGraphInput {
 }
 
 const WINDOWS_DRIVE_REGEX = /^[a-zA-Z]:\//;
+const WINDOWS_UNC_PREFIX_REGEX = /^\/\/([^/]+)\/([^/]+)(?:\/(.*))?$/;
 const USER_NODE_ID = 'user';
 const MAX_PREVIEW_CHARS = 120;
 const MAX_SUMMARY_CHARS = 4_000;
@@ -223,39 +224,167 @@ function formatPayloadPreview(value: unknown): string | undefined {
   }
 }
 
+function stripWindowsExtendedPrefix(input: string): string {
+  const unified = input.replace(/\\/g, '/').trim();
+  if (/^\/\/\?\/UNC\//i.test(unified)) {
+    return `//${unified.slice(8)}`;
+  }
+  if (/^\/\/\?\//.test(unified)) {
+    return unified.slice(4);
+  }
+  return unified;
+}
+
+interface ParsedAbsolutePath {
+  readonly kind: 'drive' | 'unc' | 'posix';
+  readonly root: string;
+  readonly segments: readonly string[];
+  readonly escapedRoot: boolean;
+}
+
+function resolveSegments(parts: readonly string[]): {
+  readonly segments: string[];
+  readonly escapedRoot: boolean;
+} {
+  const stack: string[] = [];
+  let escapedRoot = false;
+  for (const part of parts) {
+    if (part.length === 0 || part === '.') {
+      continue;
+    }
+    if (part === '..') {
+      if (stack.length > 0) {
+        stack.pop();
+      } else {
+        escapedRoot = true;
+      }
+      continue;
+    }
+    stack.push(part);
+  }
+  return { segments: stack, escapedRoot };
+}
+
+function parseAbsolutePath(input: string): ParsedAbsolutePath | null {
+  if (WINDOWS_DRIVE_REGEX.test(input)) {
+    const drive = input.slice(0, 2);
+    const rest = input.slice(3).split('/');
+    const resolved = resolveSegments(rest);
+    return {
+      kind: 'drive',
+      root: drive,
+      segments: resolved.segments,
+      escapedRoot: resolved.escapedRoot,
+    };
+  }
+  if (input.startsWith('//')) {
+    const match = WINDOWS_UNC_PREFIX_REGEX.exec(input);
+    if (!match) {
+      return null;
+    }
+    const server = match[1] ?? '';
+    const share = match[2] ?? '';
+    const rest = (match[3] ?? '').split('/');
+    const resolved = resolveSegments(rest);
+    return {
+      kind: 'unc',
+      root: `//${server}/${share}`,
+      segments: resolved.segments,
+      escapedRoot: resolved.escapedRoot,
+    };
+  }
+  if (input.startsWith('/')) {
+    const resolved = resolveSegments(input.slice(1).split('/'));
+    return {
+      kind: 'posix',
+      root: '',
+      segments: resolved.segments,
+      escapedRoot: resolved.escapedRoot,
+    };
+  }
+  return null;
+}
+
+function formatParsedPath(parsed: ParsedAbsolutePath): string {
+  const joined = parsed.segments.join('/');
+  if (parsed.kind === 'posix') {
+    return `/${joined}`;
+  }
+  return joined.length > 0 ? `${parsed.root}/${joined}` : `${parsed.root}/`;
+}
+
 export function normalizeProjectRelativePath(
   rawPath: string,
   projectRootPath?: string,
 ): { readonly relativePath: string; readonly isExternalPath: boolean } {
-  const unifiedRaw = rawPath.replace(/\\/g, '/').trim();
-  const isAbs =
-    unifiedRaw.startsWith('/') || WINDOWS_DRIVE_REGEX.test(unifiedRaw);
+  const unifiedRaw = stripWindowsExtendedPrefix(rawPath);
+  const parsedRaw = parseAbsolutePath(unifiedRaw);
 
-  if (!isAbs) {
-    const cleaned = unifiedRaw.replace(/^\.\//, '');
+  if (!parsedRaw) {
+    const stack: string[] = [];
+    let leadingParent = 0;
+    for (const part of unifiedRaw.split('/')) {
+      if (part.length === 0 || part === '.') {
+        continue;
+      }
+      if (part === '..') {
+        if (stack.length > 0) {
+          stack.pop();
+        } else {
+          leadingParent += 1;
+        }
+        continue;
+      }
+      stack.push(part);
+    }
+    const prefix = Array.from({ length: leadingParent }, () => '..');
+    const normalized = [...prefix, ...stack].join('/');
     return {
-      relativePath: cleaned,
-      isExternalPath: cleaned.startsWith('../') || cleaned === '..',
+      relativePath: normalized.length > 0 ? normalized : '.',
+      isExternalPath: leadingParent > 0,
     };
   }
 
+  const formattedRaw = formatParsedPath(parsedRaw);
   if (!projectRootPath) {
-    return { relativePath: unifiedRaw, isExternalPath: true };
+    return { relativePath: formattedRaw, isExternalPath: true };
   }
 
-  const unifiedRoot = projectRootPath.replace(/\\/g, '/').replace(/\/+$/, '');
-  const caseInsensitive = WINDOWS_DRIVE_REGEX.test(unifiedRoot);
-  const cmpRaw = caseInsensitive ? unifiedRaw.toLowerCase() : unifiedRaw;
-  const cmpRoot = caseInsensitive ? unifiedRoot.toLowerCase() : unifiedRoot;
-
-  if (cmpRaw.startsWith(`${cmpRoot}/`)) {
-    return {
-      relativePath: unifiedRaw.slice(unifiedRoot.length + 1),
-      isExternalPath: false,
-    };
+  const unifiedRoot = stripWindowsExtendedPrefix(projectRootPath);
+  const parsedRoot = parseAbsolutePath(unifiedRoot);
+  if (
+    !parsedRoot ||
+    parsedRaw.kind !== parsedRoot.kind ||
+    parsedRaw.escapedRoot ||
+    parsedRoot.escapedRoot
+  ) {
+    return { relativePath: formattedRaw, isExternalPath: true };
   }
 
-  return { relativePath: unifiedRaw, isExternalPath: true };
+  const caseInsensitive =
+    parsedRoot.kind === 'drive' || parsedRoot.kind === 'unc';
+  const norm = (value: string) =>
+    caseInsensitive ? value.toLowerCase() : value;
+
+  if (norm(parsedRaw.root) !== norm(parsedRoot.root)) {
+    return { relativePath: formattedRaw, isExternalPath: true };
+  }
+  if (parsedRaw.segments.length < parsedRoot.segments.length) {
+    return { relativePath: formattedRaw, isExternalPath: true };
+  }
+  for (let i = 0; i < parsedRoot.segments.length; i += 1) {
+    if (
+      norm(parsedRaw.segments[i] ?? '') !== norm(parsedRoot.segments[i] ?? '')
+    ) {
+      return { relativePath: formattedRaw, isExternalPath: true };
+    }
+  }
+
+  const relSegments = parsedRaw.segments.slice(parsedRoot.segments.length);
+  return {
+    relativePath: relSegments.length > 0 ? relSegments.join('/') : '.',
+    isExternalPath: false,
+  };
 }
 
 function comparePersistedEvents(a: PersistedEvent, b: PersistedEvent): number {
@@ -604,8 +733,17 @@ export function projectSessionGraph(
     }
 
     if (event.type === CANONICAL_EVENT_TYPES.PHASE_CHANGED) {
-      const targetId = actorId ?? rootActorId;
-      const target = ensureActor(targetId, 'agent', event.occurredAt);
+      const targetId =
+        actorKind === 'system' || actorKind === 'unknown' || !actorId
+          ? rootActorId
+          : actorId;
+      const targetKind: GraphActorKind =
+        targetId === rootActorId
+          ? 'agent'
+          : actorKind === 'subagent'
+            ? 'subagent'
+            : 'agent';
+      const target = ensureActor(targetId, targetKind, event.occurredAt);
       const phase = trimNonEmpty(event.data.phase);
       if (phase) {
         target.phase = phase;
@@ -616,7 +754,13 @@ export function projectSessionGraph(
     if (event.type === CANONICAL_EVENT_TYPES.AGENT_STARTED && actorId) {
       const kind: GraphActorKind =
         actorKind === 'subagent' ? 'subagent' : 'agent';
-      const parentAgentId = trimNonEmpty(event.data.parentAgentId);
+      const rawParentAgentId = trimNonEmpty(event.data.parentAgentId);
+      const parentAgentId =
+        actorId !== rootActorId &&
+        rawParentAgentId &&
+        rawParentAgentId !== actorId
+          ? rawParentAgentId
+          : undefined;
       const role = trimNonEmpty(event.data.role);
       const node = ensureActor(actorId, kind, event.occurredAt, {
         ...(role ? { label: role } : {}),
@@ -651,7 +795,7 @@ export function projectSessionGraph(
     if (event.type === CANONICAL_EVENT_TYPES.AGENT_DELEGATED) {
       const fromId = trimNonEmpty(event.data.fromAgentId) ?? rootActorId;
       const toId = trimNonEmpty(event.data.toAgentId);
-      if (!toId) {
+      if (!toId || toId === fromId) {
         continue;
       }
       const role = trimNonEmpty(event.data.role);
@@ -661,19 +805,26 @@ export function projectSessionGraph(
         fromId === rootActorId ? 'agent' : 'subagent',
         event.occurredAt,
       );
-      const toNode = ensureActor(toId, 'subagent', event.occurredAt, {
-        ...(role ? { label: role } : {}),
-        ...(typeName ? { sublabel: typeName } : { sublabel: shortId(toId) }),
-        parentAgentId: fromId,
-        fidelity: event.fidelity,
-      });
+      const toNode = ensureActor(
+        toId,
+        toId === rootActorId ? 'agent' : 'subagent',
+        event.occurredAt,
+        {
+          ...(role ? { label: role } : {}),
+          ...(typeName ? { sublabel: typeName } : { sublabel: shortId(toId) }),
+          ...(toId !== rootActorId ? { parentAgentId: fromId } : {}),
+          fidelity: event.fidelity,
+        },
+      );
       if (role) {
         toNode.label = role;
       }
       if (typeName) {
         toNode.sublabel = typeName;
       }
-      toNode.parentAgentId = fromId;
+      if (toId !== rootActorId) {
+        toNode.parentAgentId = fromId;
+      }
       fromNode.messageSentCount += 1;
       toNode.messageReceivedCount += 1;
       if (fromNode.phase === 'waiting') {
@@ -711,9 +862,11 @@ export function projectSessionGraph(
         rawFrom ??
         (actorKind === 'user'
           ? USER_NODE_ID
-          : direction === 'outbound'
-            ? (actorId ?? rootActorId)
-            : USER_NODE_ID);
+          : actorKind === 'subagent' && actorId
+            ? actorId
+            : direction === 'outbound'
+              ? (actorId ?? rootActorId)
+              : USER_NODE_ID);
       const toId =
         rawTo ??
         (direction === 'inbound'
@@ -876,6 +1029,19 @@ export function projectSessionGraph(
         const outputSum = formatPayloadPreview(event.data.output);
         if (existing) {
           existing.status = finalStatus;
+          if (
+            existing.toolName === 'unknown_tool' &&
+            toolName !== 'unknown_tool'
+          ) {
+            existing.toolName = toolName;
+          }
+          if (commandLine && !existing.commandLine) {
+            existing.commandLine = commandLine;
+          }
+          const inputSum = formatPayloadPreview(event.data.input);
+          if (inputSum && !existing.inputSummary) {
+            existing.inputSummary = inputSum;
+          }
           existing.completedAt =
             trimNonEmpty(event.data.completedAt) ?? event.occurredAt;
           if (exitCode !== undefined) {
@@ -888,6 +1054,7 @@ export function projectSessionGraph(
           if (toolName === 'unknown_tool') {
             hasMissingToolStart = true;
           }
+          const inputSum = formatPayloadPreview(event.data.input);
           invocations.set(invocationId, {
             id: invocationId,
             eventId: event.id,
@@ -901,6 +1068,7 @@ export function projectSessionGraph(
               trimNonEmpty(event.data.completedAt) ?? event.occurredAt,
             ...(exitCode !== undefined ? { exitCode } : {}),
             ...(commandLine ? { commandLine } : {}),
+            ...(inputSum ? { inputSummary: inputSum } : {}),
             ...(outputSum ? { outputSummary: outputSum } : {}),
             fidelity: event.fidelity,
           });
@@ -961,14 +1129,21 @@ export function projectSessionGraph(
     let failedCount = 0;
     let lastInvokedAt =
       first.startedAt ?? first.completedAt ?? effectiveSession.lastEventAt;
+    let lastInvokedMs = Date.parse(lastInvokedAt);
     let latestStatus: ToolStatus = first.status;
     let fidelity: EventFidelity = 'native';
 
     for (const inv of list) {
       const at =
         inv.completedAt ?? inv.startedAt ?? effectiveSession.lastEventAt;
-      if (at >= lastInvokedAt) {
+      const atMs = Date.parse(at);
+      const isNewer =
+        !Number.isNaN(atMs) && !Number.isNaN(lastInvokedMs)
+          ? atMs >= lastInvokedMs
+          : at >= lastInvokedAt;
+      if (isNewer) {
         lastInvokedAt = at;
+        lastInvokedMs = atMs;
         latestStatus = inv.status;
       }
       if (inv.status === 'running') {
@@ -995,6 +1170,13 @@ export function projectSessionGraph(
       owner.failedToolCount += failedCount;
     }
 
+    const resolvedLatestStatus: ToolStatus =
+      runningCount > 0 && effectiveSessionRunning
+        ? 'running'
+        : !effectiveSessionRunning && latestStatus === 'running'
+          ? 'unknown'
+          : latestStatus;
+
     tools.push({
       id: groupId,
       agentId: first.agentId,
@@ -1003,10 +1185,7 @@ export function projectSessionGraph(
       runningCount,
       succeededCount,
       failedCount,
-      latestStatus:
-        !effectiveSessionRunning && latestStatus === 'running'
-          ? 'unknown'
-          : latestStatus,
+      latestStatus: resolvedLatestStatus,
       lastInvokedAt,
       fidelity,
       invocations: list,
@@ -1105,9 +1284,7 @@ export function projectSessionGraph(
           ? 'running'
           : actor.status);
       const resolvedPhase =
-        actor.kind === 'agent' &&
-        !effectiveSessionRunning &&
-        actor.phase === 'waiting'
+        resolvedStatus !== 'running' && actor.phase === 'waiting'
           ? undefined
           : actor.kind === 'agent' &&
               hasRunningChildSubagent &&

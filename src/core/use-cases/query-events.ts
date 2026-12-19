@@ -95,6 +95,9 @@ export function loadSessionDelegations(
         parentSessionId: parentId,
         childAgentId: toId,
         occurredAt: record.event.occurredAt,
+        ...(record.event.sequence !== undefined
+          ? { sequence: record.event.sequence }
+          : {}),
         rowSeq: record.rowSeq,
       });
     }
@@ -387,11 +390,14 @@ export class ListSessionsUseCase {
 
     const expanded: SessionRecord[] = [];
     for (const session of rawSessions) {
-      if (delegationGraph.delegatedSubagentIds.has(session.id)) {
+      const userPrompts = userPromptsBySession.get(session.id) ?? [];
+      if (
+        userPrompts.length === 0 &&
+        delegationGraph.delegatedSubagentIds.has(session.id)
+      ) {
         continue;
       }
 
-      const userPrompts = userPromptsBySession.get(session.id) ?? [];
       if (userPrompts.length === 0) {
         const effectiveSession = effectivelyRunningIds.has(session.id)
           ? promoteToRunning(session)

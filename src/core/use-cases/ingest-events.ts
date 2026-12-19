@@ -105,6 +105,7 @@ function isSessionResumeEvent(event: CanonicalEvent): boolean {
 
 function canReopenSession(
   status: SessionStatus,
+  startedAt: string | undefined,
   endedAt: string | undefined,
   event: CanonicalEvent,
 ): boolean {
@@ -115,7 +116,30 @@ function canReopenSession(
   ) {
     return false;
   }
-  return Date.parse(event.occurredAt) > Date.parse(endedAt);
+  const eventMs = Date.parse(event.occurredAt);
+  const endedMs = Date.parse(endedAt);
+  if (eventMs > endedMs) {
+    return true;
+  }
+  // Retomada no mesmo segundo (comum em transcripts com precisão de 1s):
+  // aceita novo prompt de usuário posterior ao step 0 ou session.started posterior ao início.
+  if (eventMs === endedMs) {
+    if (
+      event.type === CANONICAL_EVENT_TYPES.AGENT_MESSAGE_RECEIVED &&
+      event.actor?.kind === 'user' &&
+      (event.sequence === undefined || event.sequence > 0)
+    ) {
+      return true;
+    }
+    if (
+      event.type === CANONICAL_EVENT_TYPES.SESSION_STARTED &&
+      startedAt !== undefined &&
+      eventMs > Date.parse(startedAt)
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function applyEventToSession(
@@ -139,12 +163,20 @@ function applyEventToSession(
   }
 
   if (event.type === CANONICAL_EVENT_TYPES.SESSION_COMPLETED) {
-    status = 'completed';
-    endedAt = endedAt ? maxIso(endedAt, event.occurredAt) : event.occurredAt;
+    const isLatestEnough =
+      Date.parse(event.occurredAt) >= Date.parse(session.lastEventAt);
+    if (isLatestEnough) {
+      status = 'completed';
+      endedAt = endedAt ? maxIso(endedAt, event.occurredAt) : event.occurredAt;
+    }
   } else if (event.type === CANONICAL_EVENT_TYPES.SESSION_FAILED) {
-    status = 'failed';
-    endedAt = endedAt ? maxIso(endedAt, event.occurredAt) : event.occurredAt;
-  } else if (canReopenSession(status, endedAt, event)) {
+    const isLatestEnough =
+      Date.parse(event.occurredAt) >= Date.parse(session.lastEventAt);
+    if (isLatestEnough) {
+      status = 'failed';
+      endedAt = endedAt ? maxIso(endedAt, event.occurredAt) : event.occurredAt;
+    }
+  } else if (canReopenSession(status, startedAt, endedAt, event)) {
     // Novo turno real na mesma conversa após encerramento anterior volta a sessão para running.
     status = 'running';
     endedAt = undefined;

@@ -324,4 +324,262 @@ describe('SessionGraph projection (Fase 3)', () => {
       persistence.close();
     }
   });
+
+  it('cobre A-06, M-02 e M-05: normalizeProjectRelativePath (../, drive, \\\\?\\, UNC), Z vs .500Z, tools concorrentes, self-loop e metadata', () => {
+    // M-02
+    expect(
+      normalizeProjectRelativePath(
+        'C:\\repo\\sub\\..\\..\\outside.txt',
+        'C:\\repo',
+      ),
+    ).toEqual({ relativePath: 'C:/outside.txt', isExternalPath: true });
+    expect(
+      normalizeProjectRelativePath('\\\\?\\C:\\repo\\src\\a.ts', 'C:\\repo'),
+    ).toEqual({ relativePath: 'src/a.ts', isExternalPath: false });
+    expect(normalizeProjectRelativePath('C:\\proj\\index.ts', 'C:\\')).toEqual({
+      relativePath: 'proj/index.ts',
+      isExternalPath: false,
+    });
+    expect(
+      normalizeProjectRelativePath(
+        '\\\\SERVER\\Share\\app\\file.ts',
+        '\\\\server\\share\\app',
+      ),
+    ).toEqual({ relativePath: 'file.ts', isExternalPath: false });
+    expect(
+      normalizeProjectRelativePath(
+        '\\\\?\\UNC\\server\\share\\app\\file.ts',
+        '\\\\server\\share\\app',
+      ),
+    ).toEqual({ relativePath: 'file.ts', isExternalPath: false });
+
+    // A-06 + M-05
+    const session: SessionRecord = {
+      id: 'root',
+      projectId: 'p1',
+      harness: 'antigravity',
+      status: 'running',
+      observedLate: false,
+      firstEventAt: '2026-12-19T10:00:00.000Z',
+      lastEventAt: '2026-12-19T10:00:10.000Z',
+      eventCount: 6,
+      createdAt: '2026-12-19T10:00:00.000Z',
+      updatedAt: '2026-12-19T10:00:10.000Z',
+    };
+    const mk = (
+      rowSeq: number,
+      id: string,
+      occurredAt: string,
+      type: string,
+      data: Record<string, unknown>,
+      actor?: {
+        id?: string;
+        kind: 'user' | 'agent' | 'subagent' | 'system' | 'unknown';
+      },
+      correlationId?: string,
+    ): PersistedEvent => ({
+      rowSeq,
+      dedupKey: id,
+      event: {
+        id,
+        schemaVersion: 1,
+        source: { harness: 'antigravity', adapterVersion: '0.2.0' },
+        projectId: 'p1',
+        sessionId: 'root',
+        occurredAt,
+        receivedAt: occurredAt,
+        ...(actor ? { actor } : {}),
+        ...(correlationId ? { correlationId } : {}),
+        type,
+        data,
+        fidelity: 'native',
+      },
+    });
+
+    const graph = projectSessionGraph({
+      projectId: 'p1',
+      session,
+      rootActorId: 'root',
+      sessionEvents: [
+        // Self-loop delegation deve ser ignorada e nunca setar parentAgentId no root.
+        mk(
+          1,
+          'e1',
+          '2026-12-19T10:00:01Z',
+          CANONICAL_EVENT_TYPES.AGENT_DELEGATED,
+          {
+            fromAgentId: 'root',
+            toAgentId: 'root',
+          },
+        ),
+        // PHASE_CHANGED com actorKind='system' nao cria no 'agent' bogus.
+        mk(
+          2,
+          'e2',
+          '2026-12-19T10:00:02Z',
+          CANONICAL_EVENT_TYPES.PHASE_CHANGED,
+          { phase: 'waiting' },
+          { id: 'sys-daemon', kind: 'system' },
+        ),
+        // Inbound de subagente sem fromAgentId atribui a sub-1 (nao 'user').
+        mk(
+          3,
+          'e3',
+          '2026-12-19T10:00:03Z',
+          CANONICAL_EVENT_TYPES.AGENT_MESSAGE_RECEIVED,
+          { direction: 'inbound', visibility: 'metadata-only' },
+          { id: 'sub-1', kind: 'subagent' },
+        ),
+        // Duas chamadas paralelas: call-a segue running (04Z), call-b concluiu (05.500Z) e traz metadata.
+        mk(
+          4,
+          'e4',
+          '2026-12-19T10:00:04Z',
+          CANONICAL_EVENT_TYPES.TOOL_STARTED,
+          {
+            invocationId: 'call-a',
+            toolName: 'run_command',
+            status: 'running',
+            startedAt: '2026-12-19T10:00:04Z',
+          },
+          { id: 'root', kind: 'agent' },
+          'call-a',
+        ),
+        mk(
+          5,
+          'e5',
+          '2026-12-19T10:00:04.500Z',
+          CANONICAL_EVENT_TYPES.TOOL_STARTED,
+          {
+            invocationId: 'call-b',
+            toolName: 'unknown_tool',
+            status: 'running',
+            startedAt: '2026-12-19T10:00:04.500Z',
+          },
+          { id: 'root', kind: 'agent' },
+          'call-b',
+        ),
+        mk(
+          6,
+          'e6',
+          '2026-12-19T10:00:05.500Z',
+          CANONICAL_EVENT_TYPES.TOOL_COMPLETED,
+          {
+            invocationId: 'call-b',
+            toolName: 'run_command',
+            status: 'succeeded',
+            completedAt: '2026-12-19T10:00:05.500Z',
+            input: { CommandLine: 'npm test' },
+          },
+          { id: 'root', kind: 'agent' },
+          'call-b',
+        ),
+      ],
+    });
+
+    const rootActor = graph.actors.find((a) => a.id === 'root');
+    expect(rootActor?.parentAgentId).toBeUndefined();
+    expect(graph.actors.some((a) => a.id === 'sys-daemon')).toBe(false);
+    expect(graph.messages.some((m) => m.fromNodeId === 'sub-1')).toBe(true);
+    const runTool = graph.tools.find((t) => t.toolName === 'run_command');
+    expect(runTool?.latestStatus).toBe('running');
+    expect(runTool?.runningCount).toBe(1);
+    const completedCallB = runTool?.invocations.find((i) => i.id === 'call-b');
+    expect(completedCallB?.commandLine).toBe('npm test');
+  });
+
+  it('M-04: sessao com >5.000 eventos carrega os mais recentes preservando titulo e subagente ativo', () => {
+    const persistence = new SqlitePersistence(':memory:');
+    persistence.migrate(ALL_MIGRATIONS);
+    try {
+      const { project } = new RegisterProjectUseCase(
+        persistence.projects,
+        sha256Hex,
+      ).execute({ name: 'big', rootPath: '/repo/big' });
+      const ingest = new IngestEventsUseCase(persistence, sha256Hex);
+      const src = { harness: 'antigravity' as const, adapterVersion: '0.2.0' };
+      const baseMs = Date.parse('2026-12-19T00:00:00.000Z');
+
+      const events: Record<string, unknown>[] = [
+        {
+          nativeId: 'big:p0',
+          source: src,
+          projectId: project.id,
+          sessionId: 'big-sess',
+          occurredAt: new Date(baseMs).toISOString(),
+          receivedAt: new Date(baseMs).toISOString(),
+          sequence: 0,
+          actor: { kind: 'user' as const },
+          type: CANONICAL_EVENT_TYPES.AGENT_MESSAGE_RECEIVED,
+          data: {
+            direction: 'inbound',
+            visibility: 'summary',
+            summary: 'Prompt Inicial Big',
+          },
+          fidelity: 'native' as const,
+        },
+        {
+          nativeId: 'big:del',
+          source: src,
+          projectId: project.id,
+          sessionId: 'big-sess',
+          occurredAt: new Date(baseMs + 1_000).toISOString(),
+          receivedAt: new Date(baseMs + 1_000).toISOString(),
+          sequence: 1,
+          actor: { id: 'big-sess', kind: 'agent' as const },
+          type: CANONICAL_EVENT_TYPES.AGENT_DELEGATED,
+          data: {
+            fromAgentId: 'big-sess',
+            toAgentId: 'big-sub',
+            role: 'worker',
+          },
+          fidelity: 'native' as const,
+        },
+        {
+          nativeId: 'sub:start',
+          source: src,
+          projectId: project.id,
+          sessionId: 'big-sub',
+          occurredAt: new Date(baseMs + 1_500).toISOString(),
+          receivedAt: new Date(baseMs + 1_500).toISOString(),
+          actor: { id: 'big-sub', kind: 'agent' as const },
+          type: CANONICAL_EVENT_TYPES.SESSION_STARTED,
+          data: {},
+          fidelity: 'native' as const,
+        },
+      ];
+      for (let i = 0; i < 5_020; i += 1) {
+        const at = new Date(baseMs + 2_000 + i * 100).toISOString();
+        events.push({
+          nativeId: `big:ev:${i}`,
+          source: src,
+          projectId: project.id,
+          sessionId: 'big-sess',
+          occurredAt: at,
+          receivedAt: at,
+          sequence: 2 + i,
+          actor: { id: 'big-sess', kind: 'agent' as const },
+          type: CANONICAL_EVENT_TYPES.TOOL_COMPLETED,
+          data: {
+            invocationId: `inv-${i}`,
+            toolName: `tool_${i}`,
+            status: 'succeeded',
+          },
+          fidelity: 'native' as const,
+        });
+      }
+      ingest.execute(events);
+
+      const model = new GetSessionGraphUseCase(persistence).execute({
+        projectId: project.id,
+        sessionId: 'big-sess',
+      });
+      expect(model?.isTruncated).toBe(true);
+      expect(model?.session?.status).toBe('running');
+      expect(model?.tools.some((t) => t.toolName === 'tool_5019')).toBe(true);
+      expect(model?.tools.some((t) => t.toolName === 'tool_0')).toBe(false);
+    } finally {
+      persistence.close();
+    }
+  });
 });

@@ -1,3 +1,4 @@
+import { SESSION_TURN_SEPARATOR } from '../domain/session-turns';
 import {
   ACTOR_KINDS,
   type ActorKind,
@@ -88,7 +89,7 @@ function readOptionalString(
     });
     return undefined;
   }
-  return raw;
+  return raw.trim();
 }
 
 function parseAndNormalizeIsoTimestamp(value: unknown): string | undefined {
@@ -126,10 +127,6 @@ function parseAndNormalizeIsoTimestamp(value: unknown): string | undefined {
     return undefined;
   }
   return new Date(parsedMs).toISOString();
-}
-
-function isValidIsoTimestamp(value: unknown): value is string {
-  return parseAndNormalizeIsoTimestamp(value) !== undefined;
 }
 
 function validateSource(
@@ -183,7 +180,7 @@ function validateSource(
   ) {
     return {
       harness: harness as HarnessSourceId,
-      adapterVersion,
+      adapterVersion: adapterVersion.trim(),
       ...(originalEventType !== undefined ? { originalEventType } : {}),
       ...(sourcePath !== undefined ? { sourcePath } : {}),
     };
@@ -228,6 +225,18 @@ function validateActor(
   };
 }
 
+function readAndTrimOptionalString(
+  obj: Record<string, unknown>,
+  key: string,
+  path: string,
+  issues: ValidationIssue[],
+): void {
+  const trimmed = readOptionalString(obj, key, path, issues);
+  if (trimmed !== undefined) {
+    obj[key] = trimmed;
+  }
+}
+
 function validateFilePayload(
   data: Record<string, unknown>,
   issues: ValidationIssue[],
@@ -238,6 +247,8 @@ function validateFilePayload(
       code: 'REQUIRED_STRING',
       message: 'Eventos de arquivo exigem data.path não vazio.',
     });
+  } else {
+    data.path = data.path.trim();
   }
   if (typeof data.change !== 'string' || !FILE_CHANGE_KINDS.has(data.change)) {
     issues.push({
@@ -256,9 +267,9 @@ function validateFilePayload(
       message: 'Campo data.source deve ser harness ou filesystem.',
     });
   }
-  readOptionalString(data, 'previousPath', 'data.previousPath', issues);
-  readOptionalString(data, 'beforeHash', 'data.beforeHash', issues);
-  readOptionalString(data, 'afterHash', 'data.afterHash', issues);
+  readAndTrimOptionalString(data, 'previousPath', 'data.previousPath', issues);
+  readAndTrimOptionalString(data, 'beforeHash', 'data.beforeHash', issues);
+  readAndTrimOptionalString(data, 'afterHash', 'data.afterHash', issues);
 }
 
 function validateToolPayload(
@@ -271,6 +282,8 @@ function validateToolPayload(
       code: 'REQUIRED_STRING',
       message: 'Eventos de ferramenta exigem data.toolName não vazio.',
     });
+  } else {
+    data.toolName = data.toolName.trim();
   }
   if (typeof data.status !== 'string' || !TOOL_STATUSES.has(data.status)) {
     issues.push({
@@ -279,23 +292,65 @@ function validateToolPayload(
       message: 'Campo data.status inválido para evento de ferramenta.',
     });
   }
-  readOptionalString(data, 'invocationId', 'data.invocationId', issues);
-  if (data.startedAt !== undefined && !isValidIsoTimestamp(data.startedAt)) {
-    issues.push({
-      path: 'data.startedAt',
-      code: 'INVALID_TIMESTAMP',
-      message: 'Campo data.startedAt deve ser ISO-8601 válido.',
-    });
+  readAndTrimOptionalString(data, 'invocationId', 'data.invocationId', issues);
+  if (data.startedAt !== undefined) {
+    const normalizedStartedAt = parseAndNormalizeIsoTimestamp(data.startedAt);
+    if (!normalizedStartedAt) {
+      issues.push({
+        path: 'data.startedAt',
+        code: 'INVALID_TIMESTAMP',
+        message: 'Campo data.startedAt deve ser ISO-8601 válido.',
+      });
+    } else {
+      data.startedAt = normalizedStartedAt;
+    }
   }
-  if (
-    data.completedAt !== undefined &&
-    !isValidIsoTimestamp(data.completedAt)
-  ) {
+  if (data.completedAt !== undefined) {
+    const normalizedCompletedAt = parseAndNormalizeIsoTimestamp(
+      data.completedAt,
+    );
+    if (!normalizedCompletedAt) {
+      issues.push({
+        path: 'data.completedAt',
+        code: 'INVALID_TIMESTAMP',
+        message: 'Campo data.completedAt deve ser ISO-8601 válido.',
+      });
+    } else {
+      data.completedAt = normalizedCompletedAt;
+    }
+  }
+}
+
+function validateDelegatedPayload(
+  data: Record<string, unknown>,
+  issues: ValidationIssue[],
+): void {
+  if (!isNonEmptyString(data.toAgentId)) {
     issues.push({
-      path: 'data.completedAt',
-      code: 'INVALID_TIMESTAMP',
-      message: 'Campo data.completedAt deve ser ISO-8601 válido.',
+      path: 'data.toAgentId',
+      code: 'REQUIRED_STRING',
+      message: 'Eventos agent.delegated exigem data.toAgentId não vazio.',
     });
+  } else {
+    data.toAgentId = data.toAgentId.trim();
+  }
+  readAndTrimOptionalString(data, 'fromAgentId', 'data.fromAgentId', issues);
+  readAndTrimOptionalString(data, 'role', 'data.role', issues);
+  readAndTrimOptionalString(data, 'typeName', 'data.typeName', issues);
+}
+
+function validatePhaseChangedPayload(
+  data: Record<string, unknown>,
+  issues: ValidationIssue[],
+): void {
+  if (!isNonEmptyString(data.phase)) {
+    issues.push({
+      path: 'data.phase',
+      code: 'REQUIRED_STRING',
+      message: 'Eventos phase.changed exigem data.phase não vazio.',
+    });
+  } else {
+    data.phase = data.phase.trim();
   }
 }
 
@@ -348,9 +403,9 @@ function validateMessagePayload(
       message: 'Campo data.summary deve ser string.',
     });
   }
-  readOptionalString(data, 'messageId', 'data.messageId', issues);
-  readOptionalString(data, 'fromAgentId', 'data.fromAgentId', issues);
-  readOptionalString(data, 'toAgentId', 'data.toAgentId', issues);
+  readAndTrimOptionalString(data, 'messageId', 'data.messageId', issues);
+  readAndTrimOptionalString(data, 'fromAgentId', 'data.fromAgentId', issues);
+  readAndTrimOptionalString(data, 'toAgentId', 'data.toAgentId', issues);
 }
 
 const KNOWN_PAYLOAD_VALIDATORS = new Map<
@@ -366,6 +421,8 @@ const KNOWN_PAYLOAD_VALIDATORS = new Map<
   [CANONICAL_EVENT_TYPES.TOOL_FAILED, validateToolPayload],
   [CANONICAL_EVENT_TYPES.AGENT_MESSAGE_SENT, validateMessagePayload],
   [CANONICAL_EVENT_TYPES.AGENT_MESSAGE_RECEIVED, validateMessagePayload],
+  [CANONICAL_EVENT_TYPES.AGENT_DELEGATED, validateDelegatedPayload],
+  [CANONICAL_EVENT_TYPES.PHASE_CHANGED, validatePhaseChangedPayload],
 ]);
 
 export function validateIngestEventInput(
@@ -396,6 +453,13 @@ export function validateIngestEventInput(
   }
 
   const explicitId = readOptionalString(raw, 'id', 'id', issues);
+  if (explicitId?.includes(SESSION_TURN_SEPARATOR)) {
+    issues.push({
+      path: 'id',
+      code: 'RESERVED_SEPARATOR',
+      message: `Campo id não pode conter o separador reservado ${SESSION_TURN_SEPARATOR}.`,
+    });
+  }
   const nativeId = readOptionalString(raw, 'nativeId', 'nativeId', issues);
   const source = validateSource(raw.source, issues);
 
@@ -409,6 +473,13 @@ export function validateIngestEventInput(
   }
 
   const sessionId = readOptionalString(raw, 'sessionId', 'sessionId', issues);
+  if (sessionId?.includes(SESSION_TURN_SEPARATOR)) {
+    issues.push({
+      path: 'sessionId',
+      code: 'RESERVED_SEPARATOR',
+      message: `Campo sessionId não pode conter o separador reservado ${SESSION_TURN_SEPARATOR}.`,
+    });
+  }
 
   const occurredAt = parseAndNormalizeIsoTimestamp(raw.occurredAt);
   if (!occurredAt) {
@@ -462,7 +533,8 @@ export function validateIngestEventInput(
   const actor = validateActor(raw.actor, issues);
 
   const type = raw.type;
-  if (!isNonEmptyString(type)) {
+  const normalizedType = isNonEmptyString(type) ? type.trim() : undefined;
+  if (!normalizedType) {
     issues.push({
       path: 'type',
       code: 'REQUIRED_STRING',
@@ -471,15 +543,16 @@ export function validateIngestEventInput(
   }
 
   const data = raw.data;
-  if (!isPlainObject(data)) {
+  const clonedData = isPlainObject(data) ? { ...data } : undefined;
+  if (!clonedData) {
     issues.push({
       path: 'data',
       code: 'INVALID_OBJECT',
       message: 'Campo data deve ser um objeto.',
     });
-  } else if (isNonEmptyString(type)) {
-    const payloadValidator = KNOWN_PAYLOAD_VALIDATORS.get(type);
-    payloadValidator?.(data, issues);
+  } else if (normalizedType) {
+    const payloadValidator = KNOWN_PAYLOAD_VALIDATORS.get(normalizedType);
+    payloadValidator?.(clonedData, issues);
   }
 
   const fidelity = raw.fidelity;
@@ -497,8 +570,8 @@ export function validateIngestEventInput(
     !isNonEmptyString(projectId) ||
     !occurredAt ||
     !receivedAt ||
-    !isNonEmptyString(type) ||
-    !isPlainObject(data) ||
+    !normalizedType ||
+    !clonedData ||
     typeof fidelity !== 'string' ||
     !FIDELITY_SET.has(fidelity)
   ) {
@@ -512,7 +585,7 @@ export function validateIngestEventInput(
       ...(nativeId !== undefined ? { nativeId } : {}),
       schemaVersion: 1,
       source,
-      projectId,
+      projectId: projectId.trim(),
       ...(sessionId !== undefined ? { sessionId } : {}),
       occurredAt,
       receivedAt,
@@ -520,8 +593,8 @@ export function validateIngestEventInput(
       ...(correlationId !== undefined ? { correlationId } : {}),
       ...(causationId !== undefined ? { causationId } : {}),
       ...(actor !== undefined ? { actor } : {}),
-      type,
-      data: { ...data },
+      type: normalizedType,
+      data: clonedData,
       fidelity: fidelity as EventFidelity,
     },
   };

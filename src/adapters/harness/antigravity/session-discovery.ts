@@ -164,11 +164,8 @@ export function detectAntigravityInstallation(
 }
 
 function normalizeForMatch(value: string, platform: string): string {
-  // Normaliza escapes duplos/simples de barras do JSON para '/'.
-  const unified = value
-    .replace(/\\\\/g, '/')
-    .replace(/\\/g, '/')
-    .replace(/\/+$/, '');
+  // Colapsa sequências de barras invertidas (ex.: JSON double-encoded `\\\\`) para '/'.
+  const unified = value.replace(/\\+/g, '/').replace(/\/+$/, '');
   return platform === 'win32' ? unified.toLowerCase() : unified;
 }
 

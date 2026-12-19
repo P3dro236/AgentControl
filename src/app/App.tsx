@@ -116,6 +116,7 @@ export function App() {
   const detailsRequestIdRef = useRef(0);
   const graphRequestIdRef = useRef(0);
   const manualEmptySessionRef = useRef(false);
+  const pinnedHistorySessionIdRef = useRef<string | null>(null);
   const layoutModifiedByUserRef = useRef(false);
   const selectedSessionIdRef = useRef<string | null>(null);
   const optionsToggleRef = useRef<HTMLButtonElement>(null);
@@ -255,12 +256,24 @@ export function App() {
         }
         if (res.ok) {
           setGraph(res.data);
+          if (
+            res.data === null &&
+            pinnedHistorySessionIdRef.current === sessionId
+          ) {
+            pinnedHistorySessionIdRef.current = null;
+          }
         } else {
+          if (pinnedHistorySessionIdRef.current === sessionId) {
+            pinnedHistorySessionIdRef.current = null;
+          }
           setGraph(null);
           setProjectError(res.error.message);
         }
       } catch {
         if (graphRequestIdRef.current === reqId) {
+          if (pinnedHistorySessionIdRef.current === sessionId) {
+            pinnedHistorySessionIdRef.current = null;
+          }
           setGraph(null);
           setProjectError('Erro inesperado ao projetar fluxograma da sessão.');
         }
@@ -297,7 +310,11 @@ export function App() {
         setSessions(nextSessions);
         if (!manualEmptySessionRef.current) {
           setSelectedSessionId((current) => {
-            if (current && nextSessions.some((s) => s.id === current)) {
+            if (
+              current &&
+              (nextSessions.some((s) => s.id === current) ||
+                pinnedHistorySessionIdRef.current === current)
+            ) {
               return current;
             }
             const running = nextSessions.find((s) => s.status === 'running');
@@ -401,6 +418,7 @@ export function App() {
 
   useEffect(() => {
     manualEmptySessionRef.current = false;
+    pinnedHistorySessionIdRef.current = null;
     setSelectedSessionId(null);
     setGraph(null);
     setGraphLoading(false);
@@ -429,6 +447,7 @@ export function App() {
 
   const handleSelectSession = useCallback((sessionId: string | null) => {
     manualEmptySessionRef.current = sessionId === null;
+    pinnedHistorySessionIdRef.current = null;
     setSelectedSessionId(sessionId);
   }, []);
 
@@ -490,10 +509,16 @@ export function App() {
             item.id === sessionId ||
             parseTurnSessionId(item.id)?.baseSessionId === sessionId,
         )?.id ?? sessionId;
-      handleSelectSession(resolvedId);
+      manualEmptySessionRef.current = false;
+      pinnedHistorySessionIdRef.current = sessions.some(
+        (item) => item.id === resolvedId,
+      )
+        ? null
+        : resolvedId;
+      setSelectedSessionId(resolvedId);
       setActiveTab('graph');
     },
-    [sessions, handleSelectSession],
+    [sessions],
   );
 
   const handleSessionDeleted = useCallback(
@@ -501,6 +526,15 @@ export function App() {
       const matchesDeleted = (candidateId: string): boolean =>
         candidateId === sessionId ||
         parseTurnSessionId(candidateId)?.baseSessionId === sessionId;
+      if (pinnedHistorySessionIdRef.current) {
+        const pinnedId = pinnedHistorySessionIdRef.current;
+        if (matchesDeleted(pinnedId)) {
+          pinnedHistorySessionIdRef.current = null;
+        } else if (selectedProjectId) {
+          // Recarrega silenciosamente caso exclusão em cascata tenha removido o subagente fixado.
+          void loadSessionGraph(selectedProjectId, pinnedId, { silent: true });
+        }
+      }
       setSessions((prev) => prev.filter((s) => !matchesDeleted(s.id)));
       setSelectedSessionId((current) =>
         current && matchesDeleted(current) ? null : current,
@@ -509,7 +543,7 @@ export function App() {
         void loadProjectDetails(selectedProjectId);
       }
     },
-    [selectedProjectId, loadProjectDetails],
+    [selectedProjectId, loadProjectDetails, loadSessionGraph],
   );
 
   const registerPath = useCallback(

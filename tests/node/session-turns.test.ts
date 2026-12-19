@@ -1981,4 +1981,302 @@ describe('session-turns (escopo de agentes por prompt, titulos e ocultacao de su
       persistence.close();
     }
   });
+
+  it('cobre A-04, A-05, M-03 e M-06: terminal fora de ordem, mesmo segundo, sequence em delegação, reuso via mensagem e ciclo de 3 nós', () => {
+    const root = makeTempDir('ac-lote3-turns-');
+    const persistence = new SqlitePersistence(join(root, 'db.sqlite'));
+    persistence.migrate(ALL_MIGRATIONS);
+
+    try {
+      const { project } = new RegisterProjectUseCase(
+        persistence.projects,
+        sha256Hex,
+      ).execute({ name: 'repo', rootPath: root });
+      const ingest = new IngestEventsUseCase(persistence, sha256Hex);
+      const src = { harness: 'antigravity' as const, adapterVersion: '0.2.0' };
+
+      // A-04: SESSION_COMPLETED atrasado nao sobrescreve atividade mais recente;
+      // prompt de usuario (seq > 0) no mesmo segundo reabre sessao.
+      ingest.execute([
+        {
+          nativeId: 'a04:p1',
+          source: src,
+          projectId: project.id,
+          sessionId: 'sess-a04',
+          occurredAt: '2026-12-19T10:00:00.000Z',
+          receivedAt: '2026-12-19T10:00:00.000Z',
+          sequence: 0,
+          actor: { kind: 'user' },
+          type: CANONICAL_EVENT_TYPES.AGENT_MESSAGE_RECEIVED,
+          data: { direction: 'inbound', visibility: 'metadata-only' },
+          fidelity: 'native',
+        },
+        {
+          nativeId: 'a04:p2',
+          source: src,
+          projectId: project.id,
+          sessionId: 'sess-a04',
+          occurredAt: '2026-12-19T10:05:00.000Z',
+          receivedAt: '2026-12-19T10:05:00.000Z',
+          sequence: 2,
+          actor: { kind: 'user' },
+          type: CANONICAL_EVENT_TYPES.AGENT_MESSAGE_RECEIVED,
+          data: { direction: 'inbound', visibility: 'metadata-only' },
+          fidelity: 'native',
+        },
+        {
+          nativeId: 'a04:late-stop',
+          source: src,
+          projectId: project.id,
+          sessionId: 'sess-a04',
+          occurredAt: '2026-12-19T10:01:00.000Z',
+          receivedAt: '2026-12-19T10:05:01.000Z',
+          sequence: 1,
+          actor: { id: 'sess-a04', kind: 'agent' },
+          type: CANONICAL_EVENT_TYPES.SESSION_COMPLETED,
+          data: {},
+          fidelity: 'native',
+        },
+      ]);
+      expect(persistence.sessions.findById('sess-a04')?.status).toBe('running');
+      expect(
+        persistence.sessions.findById('sess-a04')?.endedAt,
+      ).toBeUndefined();
+
+      ingest.execute([
+        {
+          nativeId: 'a04:stop-now',
+          source: src,
+          projectId: project.id,
+          sessionId: 'sess-a04',
+          occurredAt: '2026-12-19T10:05:00.000Z',
+          receivedAt: '2026-12-19T10:05:02.000Z',
+          sequence: 3,
+          actor: { id: 'sess-a04', kind: 'agent' },
+          type: CANONICAL_EVENT_TYPES.SESSION_COMPLETED,
+          data: {},
+          fidelity: 'native',
+        },
+        {
+          nativeId: 'a04:same-sec-resume',
+          source: src,
+          projectId: project.id,
+          sessionId: 'sess-a04',
+          occurredAt: '2026-12-19T10:05:00.000Z',
+          receivedAt: '2026-12-19T10:05:03.000Z',
+          sequence: 4,
+          actor: { kind: 'user' },
+          type: CANONICAL_EVENT_TYPES.AGENT_MESSAGE_RECEIVED,
+          data: { direction: 'inbound', visibility: 'metadata-only' },
+          fidelity: 'native',
+        },
+      ]);
+      expect(persistence.sessions.findById('sess-a04')?.status).toBe('running');
+
+      // A-05 + M-03: colisao de mesmo segundo entre delegation (seq 10) e prompt Turno 2 (seq 11)
+      // atribui subagente running apenas ao Turno 1, mesmo se Turno 2 trocar mensagem com ele.
+      ingest.execute([
+        {
+          nativeId: 'a05:t1',
+          source: src,
+          projectId: project.id,
+          sessionId: 'sess-seq',
+          occurredAt: '2026-12-19T11:00:00.000Z',
+          receivedAt: '2026-12-19T11:00:00.000Z',
+          sequence: 0,
+          actor: { kind: 'user' },
+          type: CANONICAL_EVENT_TYPES.AGENT_MESSAGE_RECEIVED,
+          data: { direction: 'inbound', visibility: 'summary', summary: 'T1' },
+          fidelity: 'native',
+        },
+        {
+          nativeId: 'a05:del',
+          source: src,
+          projectId: project.id,
+          sessionId: 'sess-seq',
+          occurredAt: '2026-12-19T11:00:10.000Z',
+          receivedAt: '2026-12-19T11:00:10.000Z',
+          sequence: 10,
+          actor: { id: 'sess-seq', kind: 'agent' },
+          type: CANONICAL_EVENT_TYPES.AGENT_DELEGATED,
+          data: { fromAgentId: 'sess-seq', toAgentId: 'sub-seq', role: 'w1' },
+          fidelity: 'native',
+        },
+        {
+          nativeId: 'a05:t2',
+          source: src,
+          projectId: project.id,
+          sessionId: 'sess-seq',
+          occurredAt: '2026-12-19T11:00:10.000Z',
+          receivedAt: '2026-12-19T11:00:10.000Z',
+          sequence: 11,
+          actor: { kind: 'user' },
+          type: CANONICAL_EVENT_TYPES.AGENT_MESSAGE_RECEIVED,
+          data: { direction: 'inbound', visibility: 'summary', summary: 'T2' },
+          fidelity: 'native',
+        },
+        {
+          nativeId: 'a05:t2-msg',
+          source: src,
+          projectId: project.id,
+          sessionId: 'sess-seq',
+          occurredAt: '2026-12-19T11:00:12.000Z',
+          receivedAt: '2026-12-19T11:00:12.000Z',
+          sequence: 12,
+          actor: { id: 'sess-seq', kind: 'agent' },
+          type: CANONICAL_EVENT_TYPES.AGENT_MESSAGE_SENT,
+          data: {
+            direction: 'outbound',
+            fromAgentId: 'sess-seq',
+            toAgentId: 'sub-seq',
+            visibility: 'metadata-only',
+          },
+          fidelity: 'native',
+        },
+        {
+          nativeId: 'a05:stop',
+          source: src,
+          projectId: project.id,
+          sessionId: 'sess-seq',
+          occurredAt: '2026-12-19T11:00:13.000Z',
+          receivedAt: '2026-12-19T11:00:13.000Z',
+          sequence: 13,
+          actor: { id: 'sess-seq', kind: 'agent' },
+          type: CANONICAL_EVENT_TYPES.SESSION_COMPLETED,
+          data: {},
+          fidelity: 'native',
+        },
+        {
+          nativeId: 'sub-seq:start',
+          source: src,
+          projectId: project.id,
+          sessionId: 'sub-seq',
+          occurredAt: '2026-12-19T11:00:11.000Z',
+          receivedAt: '2026-12-19T11:00:11.000Z',
+          actor: { id: 'sub-seq', kind: 'agent' },
+          type: CANONICAL_EVENT_TYPES.SESSION_STARTED,
+          data: {},
+          fidelity: 'native',
+        },
+      ]);
+
+      const listedSeq = new ListSessionsUseCase(
+        persistence.sessions,
+        persistence.events,
+      )
+        .execute(project.id)
+        .filter((s) => s.id.startsWith('sess-seq::turn::'));
+      const turn1 = listedSeq.find((s) => s.title === 'T1');
+      const turn2 = listedSeq.find((s) => s.title === 'T2');
+      expect(turn1?.status).toBe('running');
+      expect(turn2?.status).toBe('completed');
+      const graphUc = new GetSessionGraphUseCase(persistence);
+      expect(
+        turn1
+          ? graphUc.execute({ projectId: project.id, sessionId: turn1.id })
+              ?.session?.status
+          : undefined,
+      ).toBe('running');
+      expect(
+        turn2
+          ? graphUc.execute({ projectId: project.id, sessionId: turn2.id })
+              ?.session?.status
+          : undefined,
+      ).toBe('completed');
+
+      // M-06: ciclo de 3 nos (A -> B -> C -> A) com prompts reais nao oculta sessoes
+      // e preserva descendentes em computeDescendantEffectiveStatuses.
+      ingest.execute([
+        {
+          nativeId: 'm06:ap',
+          source: src,
+          projectId: project.id,
+          sessionId: 'cyc-a',
+          occurredAt: '2026-12-19T12:00:00.000Z',
+          receivedAt: '2026-12-19T12:00:00.000Z',
+          actor: { kind: 'user' },
+          type: CANONICAL_EVENT_TYPES.AGENT_MESSAGE_RECEIVED,
+          data: {
+            direction: 'inbound',
+            visibility: 'summary',
+            summary: 'Cyc A',
+          },
+          fidelity: 'native',
+        },
+        {
+          nativeId: 'm06:bp',
+          source: src,
+          projectId: project.id,
+          sessionId: 'cyc-b',
+          occurredAt: '2026-12-19T12:00:01.000Z',
+          receivedAt: '2026-12-19T12:00:01.000Z',
+          actor: { kind: 'user' },
+          type: CANONICAL_EVENT_TYPES.AGENT_MESSAGE_RECEIVED,
+          data: {
+            direction: 'inbound',
+            visibility: 'summary',
+            summary: 'Cyc B',
+          },
+          fidelity: 'native',
+        },
+        {
+          nativeId: 'm06:ab',
+          source: src,
+          projectId: project.id,
+          sessionId: 'cyc-a',
+          occurredAt: '2026-12-19T12:00:02.000Z',
+          receivedAt: '2026-12-19T12:00:02.000Z',
+          actor: { id: 'cyc-a', kind: 'agent' },
+          type: CANONICAL_EVENT_TYPES.AGENT_DELEGATED,
+          data: { fromAgentId: 'cyc-a', toAgentId: 'cyc-b' },
+          fidelity: 'native',
+        },
+        {
+          nativeId: 'm06:bc',
+          source: src,
+          projectId: project.id,
+          sessionId: 'cyc-b',
+          occurredAt: '2026-12-19T12:00:03.000Z',
+          receivedAt: '2026-12-19T12:00:03.000Z',
+          actor: { id: 'cyc-b', kind: 'agent' },
+          type: CANONICAL_EVENT_TYPES.AGENT_DELEGATED,
+          data: { fromAgentId: 'cyc-b', toAgentId: 'cyc-c' },
+          fidelity: 'native',
+        },
+        {
+          nativeId: 'm06:ca',
+          source: src,
+          projectId: project.id,
+          sessionId: 'cyc-c',
+          occurredAt: '2026-12-19T12:00:04.000Z',
+          receivedAt: '2026-12-19T12:00:04.000Z',
+          actor: { id: 'cyc-c', kind: 'agent' },
+          type: CANONICAL_EVENT_TYPES.AGENT_DELEGATED,
+          data: { fromAgentId: 'cyc-c', toAgentId: 'cyc-a' },
+          fidelity: 'native',
+        },
+        {
+          nativeId: 'm06:cstart',
+          source: src,
+          projectId: project.id,
+          sessionId: 'cyc-c',
+          occurredAt: '2026-12-19T12:00:05.000Z',
+          receivedAt: '2026-12-19T12:00:05.000Z',
+          actor: { id: 'cyc-c', kind: 'agent' },
+          type: CANONICAL_EVENT_TYPES.SESSION_STARTED,
+          data: {},
+          fidelity: 'native',
+        },
+      ]);
+
+      const listedCyc = new ListSessionsUseCase(
+        persistence.sessions,
+        persistence.events,
+      ).execute(project.id);
+      expect(listedCyc.some((s) => s.title === 'Cyc A')).toBe(true);
+      expect(listedCyc.some((s) => s.title === 'Cyc B')).toBe(true);
+    } finally {
+      persistence.close();
+    }
+  });
 });

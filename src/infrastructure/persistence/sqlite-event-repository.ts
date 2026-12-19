@@ -189,6 +189,7 @@ export class SqliteEventRepository implements EventRepositoryPort {
       readonly session_id?: unknown;
       readonly to_agent_id?: unknown;
       readonly occurred_at?: unknown;
+      readonly sequence?: unknown;
       readonly rowid_seq?: unknown;
     }
 
@@ -197,6 +198,7 @@ export class SqliteEventRepository implements EventRepositoryPort {
         `SELECT session_id,
                 json_extract(data_json, '$.toAgentId') AS to_agent_id,
                 occurred_at,
+                sequence,
                 rowid_seq
          FROM events
          WHERE project_id = ?
@@ -226,6 +228,9 @@ export class SqliteEventRepository implements EventRepositoryPort {
             childAgentId,
             ...(typeof row.occurred_at === 'string'
               ? { occurredAt: row.occurred_at }
+              : {}),
+            ...(typeof row.sequence === 'number'
+              ? { sequence: row.sequence }
               : {}),
             ...(typeof row.rowid_seq === 'number'
               ? { rowSeq: row.rowid_seq }

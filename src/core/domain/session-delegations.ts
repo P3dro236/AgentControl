@@ -35,6 +35,7 @@ export function normalizeDelegationLinks(
       parentSessionId,
       childAgentId,
       ...(link.occurredAt !== undefined ? { occurredAt: link.occurredAt } : {}),
+      ...(link.sequence !== undefined ? { sequence: link.sequence } : {}),
       ...(link.rowSeq !== undefined ? { rowSeq: link.rowSeq } : {}),
     });
   }
@@ -164,34 +165,31 @@ export function computeDescendantEffectiveStatuses(
   graph: DelegationGraph,
   sessionStatusById: ReadonlyMap<string, SessionStatus>,
 ): ReadonlyMap<string, SessionStatus> {
-  const rawRunningIds = new Set<string>();
+  // Propaga status `running` para cima a partir de outros nós sem atravessar `baseSessionId`,
+  // evitando auto-realimentação ou poluição entre ramos em ciclos (2 ou 3+ nós).
+  const effectivelyRunning = new Set<string>();
+  const queue: string[] = [];
   for (const [id, status] of sessionStatusById.entries()) {
-    if (status === 'running') {
-      rawRunningIds.add(id);
+    if (id !== baseSessionId && status === 'running') {
+      effectivelyRunning.add(id);
+      queue.push(id);
     }
   }
-  const effectivelyRunningIds = computeEffectivelyRunningIds(
-    graph,
-    rawRunningIds,
-  );
-
-  // Coleta ancestrais estritos de baseSessionId para evitar falsos positivos em caso de ciclo.
-  const ancestors = new Set<string>([baseSessionId]);
-  const ancQueue = [baseSessionId];
-  while (ancQueue.length > 0) {
-    const cur = ancQueue.pop();
-    if (!cur) {
+  while (queue.length > 0) {
+    const currentId = queue.pop();
+    if (!currentId) {
       continue;
     }
-    const parents = graph.parentsByChild.get(cur);
+    const parents = graph.parentsByChild.get(currentId);
     if (!parents) {
       continue;
     }
     for (const parentId of parents) {
-      if (!ancestors.has(parentId)) {
-        ancestors.add(parentId);
-        ancQueue.push(parentId);
+      if (parentId === baseSessionId || effectivelyRunning.has(parentId)) {
+        continue;
       }
+      effectivelyRunning.add(parentId);
+      queue.push(parentId);
     }
   }
 
@@ -206,13 +204,11 @@ export function computeDescendantEffectiveStatuses(
     }
     visited.add(childId);
 
-    if (!ancestors.has(childId)) {
-      const persistedStatus = sessionStatusById.get(childId);
-      if (effectivelyRunningIds.has(childId)) {
-        descendants.set(childId, 'running');
-      } else if (persistedStatus !== undefined) {
-        descendants.set(childId, persistedStatus);
-      }
+    const persistedStatus = sessionStatusById.get(childId);
+    if (effectivelyRunning.has(childId)) {
+      descendants.set(childId, 'running');
+    } else if (persistedStatus !== undefined) {
+      descendants.set(childId, persistedStatus);
     }
 
     const grandChildren = graph.childrenByParent.get(childId);
@@ -255,6 +251,7 @@ export function findTurnIndicesWithRunningChildren(
       rowSeq: link.rowSeq ?? Number.MAX_SAFE_INTEGER,
       id: `delegation:${link.parentSessionId}:${link.childAgentId}`,
       occurredAt: link.occurredAt,
+      ...(link.sequence !== undefined ? { sequence: link.sequence } : {}),
       type: 'agent.delegated',
     };
     let matched = false;

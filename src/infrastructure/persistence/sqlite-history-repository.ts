@@ -384,16 +384,147 @@ export class SqliteHistoryRepository implements HistoryRepositoryPort {
       if (!existing) {
         return { removed: false, deletedEvents: 0 };
       }
-      const eventsRes = conn
-        .prepare('DELETE FROM events WHERE project_id = ? AND session_id = ?;')
-        .run(projectId, sessionId);
-      const sessionRes = conn
-        .prepare('DELETE FROM sessions WHERE id = ? AND project_id = ?;')
-        .run(sessionId, projectId);
-      return {
-        removed: Number(sessionRes.changes) > 0,
-        deletedEvents: Number(eventsRes.changes),
-      };
+
+      // Resolve transitivamente subagentes exclusivos (sem prompts reais de usuário
+      // e sem outro pai sobrevivente no projeto) para que não ressuscitem como sessões órfãs.
+      const existingSessions = new Set<string>();
+      for (const row of conn
+        .prepare('SELECT id FROM sessions WHERE project_id = ?;')
+        .all(projectId) as Array<{ readonly id?: unknown }>) {
+        if (typeof row.id === 'string') {
+          existingSessions.add(row.id);
+        }
+      }
+
+      const childrenByParent = new Map<string, Set<string>>();
+      for (const row of conn
+        .prepare(
+          `SELECT session_id, json_extract(data_json, '$.toAgentId') AS to_agent_id
+           FROM events
+           WHERE project_id = ?
+             AND type = 'agent.delegated'
+             AND session_id IS NOT NULL
+             AND json_valid(data_json) = 1
+             AND json_type(data_json, '$.toAgentId') = 'text';`,
+        )
+        .all(projectId) as Array<{
+        readonly session_id?: unknown;
+        readonly to_agent_id?: unknown;
+      }>) {
+        if (
+          typeof row.session_id !== 'string' ||
+          typeof row.to_agent_id !== 'string'
+        ) {
+          continue;
+        }
+        const parentId = row.session_id.trim();
+        const childId = row.to_agent_id.trim();
+        if (!parentId || !childId || parentId === childId) {
+          continue;
+        }
+        const children = childrenByParent.get(parentId) ?? new Set<string>();
+        children.add(childId);
+        childrenByParent.set(parentId, children);
+      }
+
+      const sessionsWithUserPrompts = new Set<string>();
+      for (const row of conn
+        .prepare(
+          `SELECT DISTINCT session_id
+           FROM events
+           WHERE project_id = ?
+             AND session_id IS NOT NULL
+             AND type = 'agent.message.received'
+             AND actor_kind = 'user';`,
+        )
+        .all(projectId) as Array<{ readonly session_id?: unknown }>) {
+        if (typeof row.session_id === 'string') {
+          sessionsWithUserPrompts.add(row.session_id);
+        }
+      }
+
+      // Coleta todos os descendentes candidatos sem prompts reais de usuário
+      // e remove apenas os inalcançáveis a partir de raízes externas vivas,
+      // eliminando também ciclos puros de subagentes exclusivos (ex.: root -> sub1 <-> sub2).
+      const candidateSet = new Set<string>();
+      const exploreQueue = [sessionId];
+      while (exploreQueue.length > 0) {
+        const parentId = exploreQueue.pop();
+        if (!parentId) {
+          continue;
+        }
+        const children = childrenByParent.get(parentId);
+        if (!children) {
+          continue;
+        }
+        for (const childId of children) {
+          if (
+            childId === sessionId ||
+            candidateSet.has(childId) ||
+            !existingSessions.has(childId) ||
+            sessionsWithUserPrompts.has(childId)
+          ) {
+            continue;
+          }
+          candidateSet.add(childId);
+          exploreQueue.push(childId);
+        }
+      }
+
+      const reachableFromLiveRoots = new Set<string>();
+      const liveQueue: string[] = [];
+      for (const sid of existingSessions) {
+        if (sid !== sessionId && !candidateSet.has(sid)) {
+          reachableFromLiveRoots.add(sid);
+          liveQueue.push(sid);
+        }
+      }
+      while (liveQueue.length > 0) {
+        const parentId = liveQueue.pop();
+        if (!parentId) {
+          continue;
+        }
+        const children = childrenByParent.get(parentId);
+        if (!children) {
+          continue;
+        }
+        for (const childId of children) {
+          if (
+            childId === sessionId ||
+            !existingSessions.has(childId) ||
+            reachableFromLiveRoots.has(childId)
+          ) {
+            continue;
+          }
+          reachableFromLiveRoots.add(childId);
+          liveQueue.push(childId);
+        }
+      }
+
+      const toDelete = new Set<string>([sessionId]);
+      for (const childId of candidateSet) {
+        if (!reachableFromLiveRoots.has(childId)) {
+          toDelete.add(childId);
+        }
+      }
+
+      const deleteEventsStmt = conn.prepare(
+        'DELETE FROM events WHERE project_id = ? AND session_id = ?;',
+      );
+      const deleteSessionStmt = conn.prepare(
+        'DELETE FROM sessions WHERE id = ? AND project_id = ?;',
+      );
+      let deletedEvents = 0;
+      let removed = false;
+      for (const id of toDelete) {
+        const eventsRes = deleteEventsStmt.run(projectId, id);
+        deletedEvents += Number(eventsRes.changes);
+        const sessionRes = deleteSessionStmt.run(id, projectId);
+        if (id === sessionId) {
+          removed = Number(sessionRes.changes) > 0;
+        }
+      }
+      return { removed, deletedEvents };
     });
   }
 

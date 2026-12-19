@@ -5,6 +5,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
 } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/app/App';
@@ -3362,5 +3363,167 @@ describe('App shell da Fase 1', () => {
     fireEvent.keyDown(window, { key: 'b', ctrlKey: true });
     const rail = document.getElementById('workspace-left-rail');
     expect(rail?.classList.contains('projects-rail--resizing')).toBe(false);
+  });
+
+  it('M-24: preserva subagente inspecionado pelo Historico mesmo apos refresh do live-sync', async () => {
+    const parentSession = {
+      id: 'sess-parent',
+      projectId: 'proj-1',
+      harness: 'antigravity' as const,
+      title: 'Sessão principal',
+      status: 'completed' as const,
+      observedLate: false,
+      firstEventAt: '2026-12-19T10:00:00.000Z',
+      lastEventAt: '2026-12-19T10:01:00.000Z',
+      eventCount: 2,
+      createdAt: '2026-12-19T10:00:00.000Z',
+      updatedAt: '2026-12-19T10:01:00.000Z',
+    };
+    const subSession = {
+      ...parentSession,
+      id: 'sub-hidden',
+      title: 'Subagente oculto',
+    };
+    const getSessionGraphMock = vi
+      .fn()
+      .mockImplementation(async ({ sessionId }) => ({
+        ok: true,
+        data: {
+          projectId: 'proj-1',
+          session: sessionId === 'sub-hidden' ? subSession : parentSession,
+          state: 'completed',
+          incompleteDataReasons: [],
+          isTruncated: false,
+          actors: [
+            {
+              id: sessionId,
+              kind: 'agent',
+              label: sessionId === 'sub-hidden' ? 'Subagente oculto' : 'Main',
+              status: 'completed',
+              fidelity: 'native',
+              isActive: false,
+              observedLate: false,
+              firstSeenAt: '2026-12-19T10:00:00.000Z',
+              lastSeenAt: '2026-12-19T10:01:00.000Z',
+              messageSentCount: 0,
+              messageReceivedCount: 0,
+              toolInvocationCount: 0,
+              failedToolCount: 0,
+              touchedFileCount: 0,
+            },
+          ],
+          tools: [],
+          edges: [],
+          messages: [],
+          fileChanges: [],
+          timeline: [],
+        },
+      }));
+
+    setBridge(
+      createBridge({
+        listProjects: vi.fn().mockResolvedValue({
+          ok: true,
+          data: [
+            {
+              id: 'proj-1',
+              name: 'DemoRepo',
+              rootPath: '/workspace/demo',
+              memoryLocation: 'project',
+              createdAt: '2026-12-19T00:00:00.000Z',
+              updatedAt: '2026-12-19T00:00:00.000Z',
+            },
+          ],
+        }),
+        listSessions: vi.fn().mockResolvedValue({
+          ok: true,
+          data: [parentSession],
+        }),
+        getSessionGraph: getSessionGraphMock,
+        getHistoryOverview: vi.fn().mockResolvedValue({
+          ok: true,
+          data: {
+            projectId: 'proj-1',
+            projectName: 'DemoRepo',
+            generatedAt: '2026-12-19T10:02:00.000Z',
+            filter: { projectId: 'proj-1' },
+            totalSessionsInProject: 2,
+            matchingSessionCount: 1,
+            completedSessions: 1,
+            failedSessions: 0,
+            runningSessions: 0,
+            unknownSessions: 0,
+            terminalFailureRate: 0,
+            observedLateSessions: 0,
+            analyzedEventCount: 2,
+            unassignedEventCount: 0,
+            unassignedFileChangeCount: 0,
+            isTruncated: false,
+            avgDurationMs: 60_000,
+            medianDurationMs: 60_000,
+            maxDurationMs: 60_000,
+            totalToolInvocations: 0,
+            totalToolFailures: 0,
+            totalAgentFailures: 0,
+            totalDiagnostics: 0,
+            knownToolNames: [],
+            tools: [],
+            failures: [],
+            sessions: [
+              {
+                session: subSession,
+                durationMs: 60_000,
+                durationKind: 'native',
+                agentCount: 1,
+                subagentCount: 0,
+                delegationCount: 0,
+                messageCount: 0,
+                toolInvocationCount: 0,
+                toolSucceededCount: 0,
+                toolFailedCount: 0,
+                toolRunningCount: 0,
+                agentFailureCount: 0,
+                sessionFailureCount: 0,
+                diagnosticCount: 0,
+                totalFailureSignals: 0,
+                fileChangeCount: 0,
+                distinctFilesTouched: [],
+                inferredEventCount: 0,
+                toolsUsed: [],
+              },
+            ],
+            files: [],
+            harnessBreakdown: [],
+            fidelityBreakdown: [],
+            dailyActivity: [],
+            dataGaps: [],
+          },
+        }),
+      }),
+    );
+
+    render(<App />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Histórico' }));
+    const inspectBtn = await screen.findByRole('button', {
+      name: 'Ver grafo',
+    });
+    fireEvent.click(inspectBtn);
+
+    await waitFor(() => {
+      expect(getSessionGraphMock).toHaveBeenCalledWith({
+        projectId: 'proj-1',
+        sessionId: 'sub-hidden',
+      });
+    });
+
+    // Atualiza projetos/sessoes (como o live-sync faz) -> deve manter sub-hidden fixado.
+    getSessionGraphMock.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Atualizar' }));
+    await waitFor(() => {
+      expect(getSessionGraphMock).toHaveBeenCalledWith({
+        projectId: 'proj-1',
+        sessionId: 'sub-hidden',
+      });
+    });
   });
 });

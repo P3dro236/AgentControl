@@ -9,17 +9,23 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { CanonicalEvent } from '../../src/core/events/canonical-event';
+import {
+  CANONICAL_EVENT_TYPES,
+  type CanonicalEvent,
+} from '../../src/core/events/canonical-event';
 import {
   CompareSessionsUseCase,
   DeleteHistorySessionUseCase,
   GetProjectHistoryOverviewUseCase,
   SearchHistoryEventsUseCase,
 } from '../../src/core/use-cases/history-analytics';
+import { IngestEventsUseCase } from '../../src/core/use-cases/ingest-events';
+import { RegisterProjectUseCase } from '../../src/core/use-cases/manage-projects';
 import {
   exportProjectHistoryJsonToPath,
   inspectSqliteStorageBytes,
   SafeExportError,
+  sha256Hex,
   writeSafeExportFile,
 } from '../../src/infrastructure/filesystem';
 import {
@@ -314,6 +320,214 @@ describe('history analytics volume, search, streaming export, and deletion', () 
         limit: 1,
       });
       expect(unassignedAfter.totalMatching).toBe(300);
+    } finally {
+      persistence.close();
+    }
+  });
+
+  it('M-36: deleteSessionWithEvents apaga subagentes exclusivos em cascata preservando compartilhados e sessoes com prompt', () => {
+    const dir = createTempDir();
+    const persistence = new SqlitePersistence(join(dir, 'db.sqlite'));
+    persistence.migrate(ALL_MIGRATIONS);
+    try {
+      const { project } = new RegisterProjectUseCase(
+        persistence.projects,
+        sha256Hex,
+      ).execute({ name: 'cascade', rootPath: dir });
+      const ingest = new IngestEventsUseCase(persistence, sha256Hex);
+      const src = { harness: 'antigravity' as const, adapterVersion: '0.2.0' };
+      const t0 = '2026-12-19T10:00:00.000Z';
+
+      ingest.execute([
+        // Parent A (to be deleted) and Parent B (kept)
+        {
+          nativeId: 'c:pa-p',
+          source: src,
+          projectId: project.id,
+          sessionId: 'parent-a',
+          occurredAt: t0,
+          receivedAt: t0,
+          actor: { kind: 'user' },
+          type: CANONICAL_EVENT_TYPES.AGENT_MESSAGE_RECEIVED,
+          data: { direction: 'inbound', visibility: 'metadata-only' },
+          fidelity: 'native',
+        },
+        {
+          nativeId: 'c:pb-p',
+          source: src,
+          projectId: project.id,
+          sessionId: 'parent-b',
+          occurredAt: t0,
+          receivedAt: t0,
+          actor: { kind: 'user' },
+          type: CANONICAL_EVENT_TYPES.AGENT_MESSAGE_RECEIVED,
+          data: { direction: 'inbound', visibility: 'metadata-only' },
+          fidelity: 'native',
+        },
+        // Exclusive child + grandchild of parent-a
+        {
+          nativeId: 'c:del-excl',
+          source: src,
+          projectId: project.id,
+          sessionId: 'parent-a',
+          occurredAt: t0,
+          receivedAt: t0,
+          actor: { id: 'parent-a', kind: 'agent' },
+          type: CANONICAL_EVENT_TYPES.AGENT_DELEGATED,
+          data: { fromAgentId: 'parent-a', toAgentId: 'child-excl' },
+          fidelity: 'native',
+        },
+        {
+          nativeId: 'c:excl-start',
+          source: src,
+          projectId: project.id,
+          sessionId: 'child-excl',
+          occurredAt: t0,
+          receivedAt: t0,
+          actor: { id: 'child-excl', kind: 'agent' },
+          type: CANONICAL_EVENT_TYPES.SESSION_STARTED,
+          data: {},
+          fidelity: 'native',
+        },
+        {
+          nativeId: 'c:del-grand',
+          source: src,
+          projectId: project.id,
+          sessionId: 'child-excl',
+          occurredAt: t0,
+          receivedAt: t0,
+          actor: { id: 'child-excl', kind: 'agent' },
+          type: CANONICAL_EVENT_TYPES.AGENT_DELEGATED,
+          data: { fromAgentId: 'child-excl', toAgentId: 'grand-excl' },
+          fidelity: 'native',
+        },
+        {
+          nativeId: 'c:grand-start',
+          source: src,
+          projectId: project.id,
+          sessionId: 'grand-excl',
+          occurredAt: t0,
+          receivedAt: t0,
+          actor: { id: 'grand-excl', kind: 'agent' },
+          type: CANONICAL_EVENT_TYPES.SESSION_STARTED,
+          data: {},
+          fidelity: 'native',
+        },
+        // Shared child (parent-a AND parent-b) -> MUST survive!
+        {
+          nativeId: 'c:del-sh-a',
+          source: src,
+          projectId: project.id,
+          sessionId: 'parent-a',
+          occurredAt: t0,
+          receivedAt: t0,
+          actor: { id: 'parent-a', kind: 'agent' },
+          type: CANONICAL_EVENT_TYPES.AGENT_DELEGATED,
+          data: { fromAgentId: 'parent-a', toAgentId: 'child-shared' },
+          fidelity: 'native',
+        },
+        {
+          nativeId: 'c:del-sh-b',
+          source: src,
+          projectId: project.id,
+          sessionId: 'parent-b',
+          occurredAt: t0,
+          receivedAt: t0,
+          actor: { id: 'parent-b', kind: 'agent' },
+          type: CANONICAL_EVENT_TYPES.AGENT_DELEGATED,
+          data: { fromAgentId: 'parent-b', toAgentId: 'child-shared' },
+          fidelity: 'native',
+        },
+        {
+          nativeId: 'c:sh-start',
+          source: src,
+          projectId: project.id,
+          sessionId: 'child-shared',
+          occurredAt: t0,
+          receivedAt: t0,
+          actor: { id: 'child-shared', kind: 'agent' },
+          type: CANONICAL_EVENT_TYPES.SESSION_STARTED,
+          data: {},
+          fidelity: 'native',
+        },
+        // Child with own user prompt -> MUST survive!
+        {
+          nativeId: 'c:del-prompted',
+          source: src,
+          projectId: project.id,
+          sessionId: 'parent-a',
+          occurredAt: t0,
+          receivedAt: t0,
+          actor: { id: 'parent-a', kind: 'agent' },
+          type: CANONICAL_EVENT_TYPES.AGENT_DELEGATED,
+          data: { fromAgentId: 'parent-a', toAgentId: 'child-prompted' },
+          fidelity: 'native',
+        },
+        {
+          nativeId: 'c:prompted-p',
+          source: src,
+          projectId: project.id,
+          sessionId: 'child-prompted',
+          occurredAt: t0,
+          receivedAt: t0,
+          actor: { kind: 'user' },
+          type: CANONICAL_EVENT_TYPES.AGENT_MESSAGE_RECEIVED,
+          data: { direction: 'inbound', visibility: 'metadata-only' },
+          fidelity: 'native',
+        },
+        // Exclusive mutual cycle under parent-a (sub1 <-> sub2) -> BOTH must be deleted!
+        {
+          nativeId: 'c:del-cyc1',
+          source: src,
+          projectId: project.id,
+          sessionId: 'parent-a',
+          occurredAt: t0,
+          receivedAt: t0,
+          actor: { id: 'parent-a', kind: 'agent' },
+          type: CANONICAL_EVENT_TYPES.AGENT_DELEGATED,
+          data: { fromAgentId: 'parent-a', toAgentId: 'cyc-sub-1' },
+          fidelity: 'native',
+        },
+        {
+          nativeId: 'c:cyc1-to-2',
+          source: src,
+          projectId: project.id,
+          sessionId: 'cyc-sub-1',
+          occurredAt: t0,
+          receivedAt: t0,
+          actor: { id: 'cyc-sub-1', kind: 'agent' },
+          type: CANONICAL_EVENT_TYPES.AGENT_DELEGATED,
+          data: { fromAgentId: 'cyc-sub-1', toAgentId: 'cyc-sub-2' },
+          fidelity: 'native',
+        },
+        {
+          nativeId: 'c:cyc2-to-1',
+          source: src,
+          projectId: project.id,
+          sessionId: 'cyc-sub-2',
+          occurredAt: t0,
+          receivedAt: t0,
+          actor: { id: 'cyc-sub-2', kind: 'agent' },
+          type: CANONICAL_EVENT_TYPES.AGENT_DELEGATED,
+          data: { fromAgentId: 'cyc-sub-2', toAgentId: 'cyc-sub-1' },
+          fidelity: 'native',
+        },
+      ]);
+
+      const res = persistence.history.deleteSessionWithEvents(
+        project.id,
+        'parent-a',
+      );
+      expect(res.removed).toBe(true);
+      expect(res.deletedEvents).toBe(10);
+      expect(persistence.sessions.findById('parent-a')).toBeNull();
+      expect(persistence.sessions.findById('child-excl')).toBeNull();
+      expect(persistence.sessions.findById('grand-excl')).toBeNull();
+      expect(persistence.sessions.findById('cyc-sub-1')).toBeNull();
+      expect(persistence.sessions.findById('cyc-sub-2')).toBeNull();
+      expect(persistence.sessions.findById('parent-b')).not.toBeNull();
+      expect(persistence.sessions.findById('child-shared')).not.toBeNull();
+      expect(persistence.sessions.findById('child-prompted')).not.toBeNull();
     } finally {
       persistence.close();
     }
