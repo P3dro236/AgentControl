@@ -1,4 +1,3 @@
-import { randomBytes } from 'node:crypto';
 import {
   closeSync,
   type Dirent,
@@ -11,9 +10,7 @@ import {
   readdirSync,
   readSync,
   realpathSync,
-  renameSync,
   type Stats,
-  unlinkSync,
   writeFileSync,
 } from 'node:fs';
 import {
@@ -45,6 +42,7 @@ import {
   REQUIRED_PROJECT_MEMORY_FILES,
 } from '../../core/domain/context-memory';
 import type { ProjectRecord } from '../../core/domain/project';
+import { writeFileAtomicNoFollow } from './atomic-write';
 
 export const MAX_MARKDOWN_BYTES = 512 * 1024;
 const MAX_PACKAGE_JSON_BYTES = 256 * 1024;
@@ -941,38 +939,7 @@ export class MarkdownMemoryStore {
         closeSync(fd);
       }
     } else {
-      const tmpPath = join(
-        realParent,
-        `.${basename(fileAbs)}.tmp.${randomBytes(6).toString('hex')}`,
-      );
-      const fd = openNoFollow(
-        tmpPath,
-        fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL,
-      );
-      try {
-        writeFileSync(fd, content, 'utf8');
-        fsyncSync(fd);
-        stats = fstatSync(fd);
-      } catch (error) {
-        closeSync(fd);
-        try {
-          unlinkSync(tmpPath);
-        } catch {
-          // Ignora falha ao remover temporário.
-        }
-        throw error;
-      }
-      closeSync(fd);
-      try {
-        renameSync(tmpPath, fileAbs);
-      } catch (error) {
-        try {
-          unlinkSync(tmpPath);
-        } catch {
-          // Ignora falha ao remover temporário.
-        }
-        throw error;
-      }
+      stats = writeFileAtomicNoFollow(fileAbs, content);
     }
 
     const realFile = realpathSync.native(fileAbs);

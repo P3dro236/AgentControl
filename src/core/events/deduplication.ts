@@ -2,31 +2,46 @@ import type { ValidatedEventDraft } from './validator';
 
 export type HashFunction = (input: string) => string;
 
-function normalizeForCanonicalJson(value: unknown): unknown {
+const MAX_CANONICAL_JSON_DEPTH = 32;
+
+function normalizeForCanonicalJson(
+  value: unknown,
+  seen: WeakSet<object>,
+  depth: number,
+): unknown {
   if (value === null || typeof value !== 'object') {
     return value;
   }
-
-  if (Array.isArray(value)) {
-    return value.map((item) =>
-      item === undefined ? null : normalizeForCanonicalJson(item),
-    );
+  if (depth >= MAX_CANONICAL_JSON_DEPTH || seen.has(value)) {
+    return '[truncated]';
   }
-
-  const record = value as Record<string, unknown>;
-  const sortedKeys = Object.keys(record).sort();
-  const normalized: Record<string, unknown> = {};
-  for (const key of sortedKeys) {
-    const entry = record[key];
-    if (entry !== undefined) {
-      normalized[key] = normalizeForCanonicalJson(entry);
+  seen.add(value);
+  try {
+    if (Array.isArray(value)) {
+      return value.map((item) =>
+        item === undefined
+          ? null
+          : normalizeForCanonicalJson(item, seen, depth + 1),
+      );
     }
+
+    const record = value as Record<string, unknown>;
+    const sortedKeys = Object.keys(record).sort();
+    const normalized: Record<string, unknown> = {};
+    for (const key of sortedKeys) {
+      const entry = record[key];
+      if (entry !== undefined) {
+        normalized[key] = normalizeForCanonicalJson(entry, seen, depth + 1);
+      }
+    }
+    return normalized;
+  } finally {
+    seen.delete(value);
   }
-  return normalized;
 }
 
 export function canonicalJsonStringify(value: unknown): string {
-  return JSON.stringify(normalizeForCanonicalJson(value));
+  return JSON.stringify(normalizeForCanonicalJson(value, new WeakSet(), 0));
 }
 
 export function buildDeduplicationKey(

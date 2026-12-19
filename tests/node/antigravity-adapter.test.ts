@@ -1831,7 +1831,9 @@ describe('AntigravityAdapter (E2E e contrato)', () => {
       },
     );
     expect(hookTrim.events[0]?.data.toolName).toBe('write_file');
-    expect(hookTrim.events[0]?.data.invocationId).toBe('line-9');
+    expect(hookTrim.events[0]?.data.invocationId).toBe(
+      'line-9-2026-12-19T06:00:00.000Z',
+    );
 
     // A-08 + A-10: linha >4MB nao trava o cursor e emite OVERSIZED_RECORD_SKIPPED;
     // transcript com bytes pendentes nao encerra prematuramente.

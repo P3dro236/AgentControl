@@ -136,6 +136,14 @@ export function resolveSessionTurnSlice(
   return slices.find((slice) => slice.turnEventId === turnEventId) ?? null;
 }
 
+function normalizeIsoTimestamp(value: string | undefined): string | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  const ms = Date.parse(value);
+  return Number.isNaN(ms) ? value : new Date(ms).toISOString();
+}
+
 function intersectTimeBounds(
   filterFrom: string | undefined,
   filterTo: string | undefined,
@@ -146,35 +154,38 @@ function intersectTimeBounds(
   readonly fromOccurredAt?: string;
   readonly toOccurredAt?: string;
 } {
-  let effectiveFrom: string | undefined = windowFrom;
-  if (filterFrom !== undefined) {
-    const fMs = Date.parse(filterFrom);
-    const wMs = Date.parse(windowFrom);
-    effectiveFrom =
-      !Number.isNaN(fMs) && !Number.isNaN(wMs)
-        ? fMs >= wMs
-          ? filterFrom
-          : windowFrom
-        : filterFrom >= windowFrom
-          ? filterFrom
-          : windowFrom;
+  const normFilterFrom = normalizeIsoTimestamp(filterFrom);
+  const normFilterTo = normalizeIsoTimestamp(filterTo);
+  const normWindowFrom = normalizeIsoTimestamp(windowFrom) ?? windowFrom;
+  const normWindowTo = normalizeIsoTimestamp(windowTo);
+
+  let effectiveFrom: string | undefined = normWindowFrom;
+  if (normFilterFrom !== undefined) {
+    const fMs = Date.parse(normFilterFrom);
+    const wMs = Date.parse(normWindowFrom);
+    if (!Number.isNaN(fMs) && !Number.isNaN(wMs)) {
+      effectiveFrom = fMs >= wMs ? normFilterFrom : normWindowFrom;
+    } else if (normFilterFrom >= normWindowFrom) {
+      effectiveFrom = normFilterFrom;
+    } else {
+      effectiveFrom = normWindowFrom;
+    }
   }
 
-  let effectiveTo: string | undefined = windowTo;
-  if (filterTo !== undefined) {
-    if (windowTo === undefined) {
-      effectiveTo = filterTo;
+  let effectiveTo: string | undefined = normWindowTo;
+  if (normFilterTo !== undefined) {
+    if (normWindowTo === undefined) {
+      effectiveTo = normFilterTo;
     } else {
-      const fMs = Date.parse(filterTo);
-      const wMs = Date.parse(windowTo);
-      effectiveTo =
-        !Number.isNaN(fMs) && !Number.isNaN(wMs)
-          ? fMs <= wMs
-            ? filterTo
-            : windowTo
-          : filterTo <= windowTo
-            ? filterTo
-            : windowTo;
+      const fMs = Date.parse(normFilterTo);
+      const wMs = Date.parse(normWindowTo);
+      if (!Number.isNaN(fMs) && !Number.isNaN(wMs)) {
+        effectiveTo = fMs <= wMs ? normFilterTo : normWindowTo;
+      } else if (normFilterTo <= normWindowTo) {
+        effectiveTo = normFilterTo;
+      } else {
+        effectiveTo = normWindowTo;
+      }
     }
   }
 
@@ -218,13 +229,23 @@ export class QueryEventsUseCase {
       Math.max(MIN_LIMIT, Math.trunc(safeLimit)),
     );
 
+    const normalizedFrom = normalizeIsoTimestamp(filter.fromOccurredAt);
+    const normalizedTo = normalizeIsoTimestamp(filter.toOccurredAt);
+    const normalizedFilter: EventQueryFilter = {
+      ...filter,
+      ...(normalizedFrom !== undefined
+        ? { fromOccurredAt: normalizedFrom }
+        : {}),
+      ...(normalizedTo !== undefined ? { toOccurredAt: normalizedTo } : {}),
+    };
+
     const parsedTurn =
-      filter.sessionId !== undefined
-        ? parseTurnSessionId(filter.sessionId)
+      normalizedFilter.sessionId !== undefined
+        ? parseTurnSessionId(normalizedFilter.sessionId)
         : null;
     if (!parsedTurn) {
       return this.#events.query({
-        ...filter,
+        ...normalizedFilter,
         limit: clampedLimit,
       });
     }
@@ -232,7 +253,7 @@ export class QueryEventsUseCase {
     const { baseSessionId, turnEventId } = parsedTurn;
     const targetSlice = resolveSessionTurnSlice(
       this.#events,
-      filter.projectId,
+      normalizedFilter.projectId,
       baseSessionId,
       turnEventId,
     );
@@ -241,8 +262,8 @@ export class QueryEventsUseCase {
     }
 
     const bounds = intersectTimeBounds(
-      filter.fromOccurredAt,
-      filter.toOccurredAt,
+      normalizedFilter.fromOccurredAt,
+      normalizedFilter.toOccurredAt,
       targetSlice.fromOccurredAt,
       targetSlice.toOccurredAt,
     );
@@ -251,12 +272,12 @@ export class QueryEventsUseCase {
     }
 
     // Modo incremental por afterRowSeq: pagina em rowid_seq ASC ate preencher clampedLimit.
-    if (filter.afterRowSeq !== undefined) {
+    if (normalizedFilter.afterRowSeq !== undefined) {
       const matched: PersistedEvent[] = [];
-      let cursorAfterRowSeq = filter.afterRowSeq;
+      let cursorAfterRowSeq = normalizedFilter.afterRowSeq;
       while (matched.length < clampedLimit) {
         const batch = this.#events.query({
-          ...filter,
+          ...normalizedFilter,
           sessionId: baseSessionId,
           ...(bounds.fromOccurredAt !== undefined
             ? { fromOccurredAt: bounds.fromOccurredAt }
@@ -287,13 +308,84 @@ export class QueryEventsUseCase {
       return matched;
     }
 
+    // Caminho rapido para desc: evita perder eventos recentes em turnos com >25k registros.
+    // Usa clampedLimit + 1 para que limit === MAX_LIMIT (500) tambem ative o fast path.
+    if (normalizedFilter.order === 'desc') {
+      const descLimit = Math.max(SCAN_PAGE_SIZE, clampedLimit + 1);
+      const descBatch = this.#events.query({
+        ...normalizedFilter,
+        sessionId: baseSessionId,
+        ...(bounds.fromOccurredAt !== undefined
+          ? { fromOccurredAt: bounds.fromOccurredAt }
+          : {}),
+        ...(bounds.toOccurredAt !== undefined
+          ? { toOccurredAt: bounds.toOccurredAt }
+          : {}),
+        order: 'desc',
+        limit: descLimit,
+      });
+      const isNonIncreasing = descBatch.every((record, index) => {
+        if (index === 0) {
+          return true;
+        }
+        const prev = descBatch[index - 1];
+        if (!prev) {
+          return true;
+        }
+        const prevMs = Date.parse(prev.event.occurredAt);
+        const curMs = Date.parse(record.event.occurredAt);
+        if (!Number.isNaN(prevMs) && !Number.isNaN(curMs)) {
+          return prevMs >= curMs;
+        }
+        return prev.event.occurredAt >= record.event.occurredAt;
+      });
+      if (isNonIncreasing) {
+        if (descBatch.length < descLimit) {
+          const descMatched = descBatch
+            .filter((record) => eventBelongsToTurnWindow(record, targetSlice))
+            .sort(
+              (a, b) =>
+                -compareChronologicalRefs(
+                  toChronologicalRef(a),
+                  toChronologicalRef(b),
+                ),
+            );
+          return descMatched.slice(0, clampedLimit);
+        }
+        const oldest = descBatch.at(-1);
+        if (oldest) {
+          const oldestMs = Date.parse(oldest.event.occurredAt);
+          const strictlyNewer = descBatch.filter((record) => {
+            if (!eventBelongsToTurnWindow(record, targetSlice)) {
+              return false;
+            }
+            const curMs = Date.parse(record.event.occurredAt);
+            if (!Number.isNaN(curMs) && !Number.isNaN(oldestMs)) {
+              return curMs > oldestMs;
+            }
+            return record.event.occurredAt > oldest.event.occurredAt;
+          });
+          if (strictlyNewer.length >= clampedLimit) {
+            strictlyNewer.sort(
+              (a, b) =>
+                -compareChronologicalRefs(
+                  toChronologicalRef(a),
+                  toChronologicalRef(b),
+                ),
+            );
+            return strictlyNewer.slice(0, clampedLimit);
+          }
+        }
+      }
+    }
+
     // Modo ordenado (asc/desc) sobre a janela temporal do turno: coleta paginando por rowid_seq
     // sem truncamento nas fronteiras de segundo e aplica a ordenacao solicitada.
     const matched: PersistedEvent[] = [];
     let cursorAfterRowSeq = 0;
     while (matched.length < MAX_FALLBACK_SCAN_EVENTS) {
       const batch = this.#events.query({
-        ...filter,
+        ...normalizedFilter,
         sessionId: baseSessionId,
         ...(bounds.fromOccurredAt !== undefined
           ? { fromOccurredAt: bounds.fromOccurredAt }
@@ -324,7 +416,7 @@ export class QueryEventsUseCase {
         toChronologicalRef(a),
         toChronologicalRef(b),
       );
-      return filter.order === 'desc' ? -cmp : cmp;
+      return normalizedFilter.order === 'desc' ? -cmp : cmp;
     });
     return matched.slice(0, clampedLimit);
   }

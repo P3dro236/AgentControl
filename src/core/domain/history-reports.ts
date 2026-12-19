@@ -238,9 +238,9 @@ export function buildOverviewMarkdownReport(
   lines.push('', '## Plano de Melhoria Baseado em Evidências', '');
   for (const rec of overview.improvementRecommendations) {
     lines.push(
-      `### [${rec.priority.toUpperCase()}] ${rec.title}`,
-      `- **Evidência:** ${rec.evidence}`,
-      `- **Ação sugerida:** ${rec.action}`,
+      `### [${rec.priority.toUpperCase()}] ${sanitizeMarkdownInline(rec.title)}`,
+      `- **Evidência:** ${sanitizeMarkdownInline(rec.evidence)}`,
+      `- **Ação sugerida:** ${sanitizeMarkdownInline(rec.action)}`,
       '',
     );
   }
@@ -262,15 +262,15 @@ export function buildComparisonMarkdownReport(
     `# Comparação de Execuções — ${sanitizeMarkdownInline(report.projectName)}`,
     '',
     `- **Gerado em:** ${report.generatedAt}`,
-    `- **Sessão A (base):** ${baseLabel} (\`${report.base.session.id}\`, status \`${report.base.session.status}\`, duração ${formatDurationMs(report.base.durationMs)} — ${formatDurationKindLabel(report.base.durationKind)})`,
-    `- **Sessão B (comparada):** ${candLabel} (\`${report.candidate.session.id}\`, status \`${report.candidate.session.status}\`, duração ${formatDurationMs(report.candidate.durationMs)} — ${formatDurationKindLabel(report.candidate.durationKind)})`,
+    `- **Sessão A (base):** ${baseLabel} (\`${sanitizeMarkdownInline(report.base.session.id).replace(/`/g, '')}\`, status \`${report.base.session.status}\`, duração ${formatDurationMs(report.base.durationMs)} — ${formatDurationKindLabel(report.base.durationKind)})`,
+    `- **Sessão B (comparada):** ${candLabel} (\`${sanitizeMarkdownInline(report.candidate.session.id).replace(/`/g, '')}\`, status \`${report.candidate.session.status}\`, duração ${formatDurationMs(report.candidate.durationMs)} — ${formatDurationKindLabel(report.candidate.durationKind)})`,
     '',
   ];
 
   if (report.caveats.length > 0) {
     lines.push('## Ressalvas de Fidelidade', '');
     for (const caveat of report.caveats) {
-      lines.push(`- ${caveat}`);
+      lines.push(`- ${sanitizeMarkdownInline(caveat)}`);
     }
     lines.push('');
   }
@@ -320,9 +320,9 @@ export function buildComparisonMarkdownReport(
 
   for (const rec of report.recommendations) {
     lines.push(
-      `### [${rec.priority.toUpperCase()}] ${rec.title}`,
-      `- **Evidência:** ${rec.evidence}`,
-      `- **Ação sugerida:** ${rec.action}`,
+      `### [${rec.priority.toUpperCase()}] ${sanitizeMarkdownInline(rec.title)}`,
+      `- **Evidência:** ${sanitizeMarkdownInline(rec.evidence)}`,
+      `- **Ação sugerida:** ${sanitizeMarkdownInline(rec.action)}`,
       '',
     );
   }

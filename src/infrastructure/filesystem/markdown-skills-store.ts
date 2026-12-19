@@ -1,17 +1,14 @@
-import { randomBytes } from 'node:crypto';
 import {
   closeSync,
   type Dirent,
   constants as fsConstants,
   fstatSync,
-  fsyncSync,
   lstatSync,
   mkdirSync,
   openSync,
   readdirSync,
   readSync,
   realpathSync,
-  renameSync,
   rmdirSync,
   type Stats,
   unlinkSync,
@@ -42,6 +39,8 @@ import {
   slugifySkillSegment,
   UNCATEGORIZED_SKILL_LABEL,
 } from '../../core/domain/skills';
+
+import { writeFileAtomicNoFollow } from './atomic-write';
 
 export const MAX_SKILL_MARKDOWN_BYTES = 512 * 1024;
 const MAX_SKILLS_SCAN = 400;
@@ -809,39 +808,7 @@ export class MarkdownSkillsStore {
       );
     }
 
-    const tmpPath = join(
-      dirname(realFile),
-      `.${basename(realFile)}.tmp.${randomBytes(6).toString('hex')}`,
-    );
-    const fd = openNoFollow(
-      tmpPath,
-      fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL,
-    );
-    let stats: Stats;
-    try {
-      writeFileSync(fd, content, 'utf8');
-      fsyncSync(fd);
-      stats = fstatSync(fd);
-    } catch (error) {
-      closeSync(fd);
-      try {
-        unlinkSync(tmpPath);
-      } catch {
-        // Ignora falha ao remover temporário.
-      }
-      throw error;
-    }
-    closeSync(fd);
-    try {
-      renameSync(tmpPath, realFile);
-    } catch (error) {
-      try {
-        unlinkSync(tmpPath);
-      } catch {
-        // Ignora falha ao remover temporário.
-      }
-      throw error;
-    }
+    const stats = writeFileAtomicNoFollow(realFile, content);
     return this.#buildDocument(
       scope,
       project,
@@ -1092,37 +1059,7 @@ export class MarkdownSkillsStore {
         'O destino selecionado não é um arquivo regular.',
       );
     }
-    const tmpPath = join(
-      realParent,
-      `.${basename(resolvedDest)}.tmp.${randomBytes(6).toString('hex')}`,
-    );
-    const fd = openNoFollow(
-      tmpPath,
-      fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL,
-    );
-    try {
-      writeFileSync(fd, source.content, 'utf8');
-      fsyncSync(fd);
-    } catch (error) {
-      closeSync(fd);
-      try {
-        unlinkSync(tmpPath);
-      } catch {
-        // Ignora falha ao remover temporário.
-      }
-      throw error;
-    }
-    closeSync(fd);
-    try {
-      renameSync(tmpPath, targetFile);
-    } catch (error) {
-      try {
-        unlinkSync(tmpPath);
-      } catch {
-        // Ignora falha ao remover temporário.
-      }
-      throw error;
-    }
+    writeFileAtomicNoFollow(targetFile, source.content);
     return realpathSync.native(targetFile);
   }
 }

@@ -353,6 +353,25 @@ export function parseUnifiedGitDiff(
     currentHunk = null;
   };
 
+  const buildHunkFromMatch = (match: RegExpExecArray) => {
+    const oldStart = Number.parseInt(match[1] ?? '0', 10);
+    const oldLines = match[2] !== undefined ? Number.parseInt(match[2], 10) : 1;
+    const newStart = Number.parseInt(match[3] ?? '0', 10);
+    const newLines = match[4] !== undefined ? Number.parseInt(match[4], 10) : 1;
+    return {
+      header: `@@ -${oldStart},${oldLines} +${newStart},${newLines} @@`,
+      oldStart,
+      oldLines,
+      newStart,
+      newLines,
+      lines: [] as DiffLine[],
+      oldNum: oldStart,
+      newNum: newStart,
+      remOld: oldLines,
+      remNew: newLines,
+    };
+  };
+
   for (const rawLine of rawLines) {
     if (
       !currentHunk ||
@@ -361,24 +380,7 @@ export function parseUnifiedGitDiff(
       const match = UNIFIED_HUNK_HEADER_REGEX.exec(rawLine);
       if (match) {
         flushCurrent();
-        const oldStart = Number.parseInt(match[1] ?? '0', 10);
-        const oldLines =
-          match[2] !== undefined ? Number.parseInt(match[2], 10) : 1;
-        const newStart = Number.parseInt(match[3] ?? '0', 10);
-        const newLines =
-          match[4] !== undefined ? Number.parseInt(match[4], 10) : 1;
-        currentHunk = {
-          header: `@@ -${oldStart},${oldLines} +${newStart},${newLines} @@`,
-          oldStart,
-          oldLines,
-          newStart,
-          newLines,
-          lines: [],
-          oldNum: oldStart,
-          newNum: newStart,
-          remOld: oldLines,
-          remNew: newLines,
-        };
+        currentHunk = buildHunkFromMatch(match);
         continue;
       }
       if (rawLine.startsWith('\\')) {
@@ -444,6 +446,10 @@ export function parseUnifiedGitDiff(
       // Ignora marcador "\ No newline at end of file".
     } else {
       flushCurrent();
+      const nextHeader = UNIFIED_HUNK_HEADER_REGEX.exec(rawLine);
+      if (nextHeader) {
+        currentHunk = buildHunkFromMatch(nextHeader);
+      }
     }
   }
 

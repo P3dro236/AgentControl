@@ -39,7 +39,7 @@ const AI_CONFIG_PREF_KEY = 'ai.config';
 const AI_DISCOVERED_MODELS_PREF_KEY = 'ai.discovered_models';
 const MAX_ERROR_SNIPPET_BYTES = 4_096;
 const ANTHROPIC_API_VERSION = '2023-06-01';
-const ANTHROPIC_MAX_TOKENS = 4_096;
+const ANTHROPIC_MAX_TOKENS = 16_384;
 
 export class HttpAiGatewayError extends Error {
   readonly code: string;
@@ -176,6 +176,16 @@ function extractGeminiText(payload: unknown): string {
     );
   }
   const record = payload as Record<string, unknown>;
+  if (
+    record.status === 'incomplete' ||
+    record.finish_reason === 'MAX_TOKENS' ||
+    record.finishReason === 'MAX_TOKENS'
+  ) {
+    throw new HttpAiGatewayError(
+      'AI_OUTPUT_TRUNCATED',
+      'A resposta da API Google Gemini foi truncada pelo limite de tokens.',
+    );
+  }
   if (Array.isArray(record.steps)) {
     const trailingModelOutputs: Record<string, unknown>[] = [];
     for (let i = record.steps.length - 1; i >= 0; i -= 1) {
@@ -241,6 +251,12 @@ function extractOpenAiText(payload: unknown): string {
       'A API OpenAI não retornou mensagem válida.',
     );
   }
+  if ((first as Record<string, unknown>).finish_reason === 'length') {
+    throw new HttpAiGatewayError(
+      'AI_OUTPUT_TRUNCATED',
+      'A resposta da API OpenAI foi truncada pelo limite de tokens.',
+    );
+  }
   const message = (first as Record<string, unknown>).message;
   if (!message || typeof message !== 'object') {
     throw new HttpAiGatewayError(
@@ -280,7 +296,14 @@ function extractAnthropicText(payload: unknown): string {
       'Resposta inválida da API Anthropic.',
     );
   }
-  const content = (payload as Record<string, unknown>).content;
+  const record = payload as Record<string, unknown>;
+  if (record.stop_reason === 'max_tokens') {
+    throw new HttpAiGatewayError(
+      'AI_OUTPUT_TRUNCATED',
+      'A resposta da API Anthropic foi truncada pelo limite de tokens.',
+    );
+  }
+  const content = record.content;
   if (!Array.isArray(content)) {
     throw new HttpAiGatewayError(
       'AI_INVALID_RESPONSE',

@@ -994,7 +994,12 @@ export function SkillsWorkspacePanel({
               <button
                 type="submit"
                 className="rail-action-btn rail-action-btn--primary"
-                disabled={saving || newName.trim().length === 0}
+                disabled={
+                  saving ||
+                  newName.trim().length === 0 ||
+                  (newCategory === CUSTOM_CATEGORY_VALUE &&
+                    customCategory.trim().length === 0)
+                }
               >
                 Criar skill
               </button>

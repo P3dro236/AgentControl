@@ -413,6 +413,6 @@ export function replaceMarkdownBlockText(
   const nextLine = headingLevel
     ? `${'#'.repeat(headingLevel)} ${clean}`
     : clean;
-  lines.splice(startLine, endLine - startLine + 1, nextLine);
+  lines.splice(startLine, endLine - startLine + 1, ...nextLine.split('\n'));
   return lines.join(eol);
 }

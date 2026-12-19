@@ -78,7 +78,8 @@ export function parseAntigravityHookRecord(
   if (hookEventName === 'PreToolUse' && isPlainObject(envelope.toolCall)) {
     const toolName = trimNonEmpty(envelope.toolCall.name) ?? 'unknown_tool';
     const callId =
-      trimNonEmpty(envelope.toolCall.id) ?? `line-${ctx.lineNumber}`;
+      trimNonEmpty(envelope.toolCall.id) ??
+      `line-${ctx.lineNumber}-${occurredAt}`;
     const input = shapeToolArgs(envelope.toolCall.args, ctx.detailProfile);
 
     return {
@@ -115,7 +116,8 @@ export function parseAntigravityHookRecord(
   if (hookEventName === 'PostToolUse' && isPlainObject(envelope.toolCall)) {
     const toolName = trimNonEmpty(envelope.toolCall.name) ?? 'unknown_tool';
     const callId =
-      trimNonEmpty(envelope.toolCall.id) ?? `line-${ctx.lineNumber}`;
+      trimNonEmpty(envelope.toolCall.id) ??
+      `line-${ctx.lineNumber}-${occurredAt}`;
     const error = trimNonEmpty(envelope.error);
     const output = shapeToolOutput(error, ctx.detailProfile);
 
@@ -172,7 +174,7 @@ export function parseAntigravityHookRecord(
         conversationId,
         events: [
           {
-            nativeId: `ag-hook:${conversationId}:waiting:${executionNum}:${ctx.lineNumber}`,
+            nativeId: `ag-hook:${conversationId}:waiting:${executionNum}:${ctx.lineNumber}:${occurredAt}`,
             source: baseSource,
             projectId: ctx.projectId,
             sessionId: conversationId,
@@ -198,7 +200,7 @@ export function parseAntigravityHookRecord(
       conversationId,
       events: [
         {
-          nativeId: `ag-hook:${conversationId}:stop:${executionNum}:${ctx.lineNumber}`,
+          nativeId: `ag-hook:${conversationId}:stop:${executionNum}:${ctx.lineNumber}:${occurredAt}`,
           source: baseSource,
           projectId: ctx.projectId,
           sessionId: conversationId,
@@ -227,7 +229,7 @@ export function parseAntigravityHookRecord(
       discoveredTranscriptPath,
       events: [
         {
-          nativeId: `ag-hook:${conversationId ?? 'none'}:${hookEventName}:${ctx.lineNumber}`,
+          nativeId: `ag-hook:${conversationId ?? 'none'}:${hookEventName}:${ctx.lineNumber}:${occurredAt}`,
           source: baseSource,
           projectId: ctx.projectId,
           ...(conversationId ? { sessionId: conversationId } : {}),

@@ -117,15 +117,17 @@ function parseSingleLineTaggedBlock(
     return null;
   }
   const closeSuffix = `</${openTag.name}>`;
+  const lowerTrimmed = trimmed.toLowerCase();
+  const firstCloseIdx = lowerTrimmed.indexOf(closeSuffix, openEnd + 1);
   if (
-    trimmed.length < openEnd + 1 + closeSuffix.length ||
-    trimmed.slice(-closeSuffix.length).toLowerCase() !== closeSuffix
+    firstCloseIdx === -1 ||
+    firstCloseIdx + closeSuffix.length !== trimmed.length
   ) {
     return null;
   }
   return {
     name: openTag.name,
-    inner: trimmed.slice(openEnd + 1, trimmed.length - closeSuffix.length),
+    inner: trimmed.slice(openEnd + 1, firstCloseIdx),
   };
 }
 

@@ -84,26 +84,32 @@ export function isUserPromptEvent(event: CanonicalEvent): boolean {
 export function extractNormalizedPromptText(
   event: CanonicalEvent,
 ): string | undefined {
-  const rawContent =
+  const contentNorm =
     typeof event.data.content === 'string'
-      ? event.data.content
-      : typeof event.data.summary === 'string'
-        ? event.data.summary
-        : undefined;
-  return normalizePromptText(rawContent);
+      ? normalizePromptText(event.data.content)
+      : undefined;
+  if (contentNorm) {
+    return contentNorm;
+  }
+  return typeof event.data.summary === 'string'
+    ? normalizePromptText(event.data.summary)
+    : undefined;
 }
 
 export function extractPromptTitleFromEvent(
   event: CanonicalEvent,
   maxChars: number = DEFAULT_MAX_SESSION_TITLE_CHARS,
 ): string | undefined {
-  const rawContent =
+  const contentTitle =
     typeof event.data.content === 'string'
-      ? event.data.content
-      : typeof event.data.summary === 'string'
-        ? event.data.summary
-        : undefined;
-  return deriveSessionTitleFromPrompt(rawContent, maxChars);
+      ? deriveSessionTitleFromPrompt(event.data.content, maxChars)
+      : undefined;
+  if (contentTitle) {
+    return contentTitle;
+  }
+  return typeof event.data.summary === 'string'
+    ? deriveSessionTitleFromPrompt(event.data.summary, maxChars)
+    : undefined;
 }
 
 function eventOrderRank(type: string, actorKind?: string): number {
@@ -221,10 +227,12 @@ export function computeTurnSlices(
     promptById.set(record.event.id, record);
   }
 
-  const timeline: ChronologicalEventRef[] =
-    sessionEventMetas && sessionEventMetas.length > 0
-      ? [...sessionEventMetas].sort(compareChronologicalRefs)
-      : userPromptEvents.map(toChronologicalRef).sort(compareChronologicalRefs);
+  const hasFullTimeline = Boolean(
+    sessionEventMetas && sessionEventMetas.length > 0,
+  );
+  const timeline: ChronologicalEventRef[] = hasFullTimeline
+    ? [...(sessionEventMetas ?? [])].sort(compareChronologicalRefs)
+    : userPromptEvents.map(toChronologicalRef).sort(compareChronologicalRefs);
 
   const rawPromptIndices: number[] = [];
   for (let i = 0; i < timeline.length; i += 1) {
@@ -259,6 +267,7 @@ export function computeTurnSlices(
     }
 
     if (
+      hasFullTimeline &&
       prevPromptPos >= 0 &&
       !hasActivityBetween &&
       normalizedText !== undefined &&

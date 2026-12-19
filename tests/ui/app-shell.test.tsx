@@ -1836,6 +1836,12 @@ describe('App shell da Fase 1', () => {
     });
     expect(await screen.findByText('OpenAI')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Remover' }));
+    expect(deleteCredMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+    expect(deleteCredMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Remover' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar' }));
+    expect(deleteCredMock).toHaveBeenCalledTimes(1);
     expect(deleteCredMock).toHaveBeenCalledWith({ key: 'openai-api-key' });
   });
 

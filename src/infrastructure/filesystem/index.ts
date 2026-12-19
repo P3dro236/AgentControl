@@ -1,3 +1,4 @@
+export { writeFileAtomicNoFollow } from './atomic-write';
 export { LocalFileObserver } from './file-observer';
 export {
   computeFileSha256,

@@ -54,9 +54,9 @@ function readStoredWidth({
 }: UseResizableWidthOptions): number {
   try {
     const raw = window.localStorage.getItem(storageKey);
-    if (raw !== null) {
+    if (raw !== null && raw.trim().length > 0) {
       const parsed = Number(raw);
-      if (Number.isFinite(parsed)) {
+      if (Number.isFinite(parsed) && parsed > 0) {
         return clampPanelWidth(parsed, minWidth, maxWidth, reservedWidth);
       }
     }
@@ -254,6 +254,11 @@ export function PanelResizeHandle({
       hasCapture = false;
     }
 
+    const handleWindowBlur = () => {
+      cleanupDrag(target, true);
+    };
+
+    window.addEventListener('blur', handleWindowBlur);
     if (!hasCapture) {
       window.addEventListener('pointermove', handleWindowMove);
       window.addEventListener('pointerup', handleWindowEnd);
@@ -268,6 +273,7 @@ export function PanelResizeHandle({
       prevCursor: document.body.style.cursor,
       prevUserSelect: document.body.style.userSelect,
       removeWindowListeners: () => {
+        window.removeEventListener('blur', handleWindowBlur);
         if (!hasCapture) {
           window.removeEventListener('pointermove', handleWindowMove);
           window.removeEventListener('pointerup', handleWindowEnd);

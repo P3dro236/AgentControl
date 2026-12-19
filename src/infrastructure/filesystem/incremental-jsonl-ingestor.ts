@@ -1,4 +1,11 @@
-import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
+import {
+  closeSync,
+  constants as fsConstants,
+  fstatSync,
+  lstatSync,
+  openSync,
+  readSync,
+} from 'node:fs';
 import {
   CANONICAL_EVENT_TYPES,
   type HarnessSourceId,
@@ -17,6 +24,7 @@ import type {
 import { sha256Hex } from './hash';
 
 const CHUNK_SIZE_BYTES = 64 * 1024;
+const MAX_BATCH_BYTES = 4 * 1024 * 1024;
 const HEADER_FINGERPRINT_BYTES = 512;
 const ADAPTER_VERSION = '0.1.0';
 const NEWLINE_BYTE = 0x0a;
@@ -56,15 +64,16 @@ function readBytesFromFd(
   startOffset: number,
   fileSize: number,
 ): Buffer {
-  const remaining = fileSize - startOffset;
+  const endOffset = Math.min(fileSize, startOffset + MAX_BATCH_BYTES);
+  const remaining = endOffset - startOffset;
   if (remaining <= 0) {
     return Buffer.alloc(0);
   }
 
   const chunks: Buffer[] = [];
   let position = startOffset;
-  while (position < fileSize) {
-    const toRead = Math.min(CHUNK_SIZE_BYTES, fileSize - position);
+  while (position < endOffset) {
+    const toRead = Math.min(CHUNK_SIZE_BYTES, endOffset - position);
     const buffer = Buffer.allocUnsafe(toRead);
     const read = readSync(fd, buffer, 0, toRead, position);
     if (read <= 0) {
@@ -97,6 +106,8 @@ export class IncrementalJsonlIngestor {
     const existingCursor = this.#cursors.findByKey(target.sourceKey);
 
     let fileSize = 0;
+    let skippedOversizedBytes = 0;
+    let skippedOversizedPartial = false;
     let currentFingerprint: string | undefined;
     let rawChunk: Buffer;
     let byteOffset = existingCursor?.byteOffset ?? 0;
@@ -105,13 +116,27 @@ export class IncrementalJsonlIngestor {
 
     const eventsToIngest: unknown[] = [];
 
-    const fd = openSync(target.sourcePath, 'r');
+    const lstats = lstatSync(target.sourcePath);
+    if (lstats.isSymbolicLink() || !lstats.isFile()) {
+      throw new Error('A fonte de ingestão deve ser um arquivo regular.');
+    }
+    const noFollowFlag =
+      process.platform !== 'win32' && typeof fsConstants.O_NOFOLLOW === 'number'
+        ? fsConstants.O_NOFOLLOW
+        : 0;
+    const fd = openSync(target.sourcePath, fsConstants.O_RDONLY | noFollowFlag);
     try {
       const stats = fstatSync(fd);
       if (!stats.isFile()) {
         throw new Error('A fonte de ingestão deve ser um arquivo regular.');
       }
-      fileSize = stats.size;
+      if (
+        process.platform !== 'win32' &&
+        (stats.ino !== lstats.ino || stats.dev !== lstats.dev)
+      ) {
+        throw new Error('Fonte de ingestão alterada durante abertura.');
+      }
+      fileSize = Number(stats.size);
 
       if (existingCursor) {
         const wasTruncated =
@@ -163,19 +188,65 @@ export class IncrementalJsonlIngestor {
             )
           : undefined;
       rawChunk = readBytesFromFd(fd, byteOffset, fileSize);
+      if (
+        rawChunk.length === MAX_BATCH_BYTES &&
+        rawChunk.lastIndexOf(NEWLINE_BYTE) === -1
+      ) {
+        let scanPos = byteOffset + rawChunk.length;
+        let foundEnd = fileSize;
+        let foundNewline = false;
+        while (scanPos < fileSize) {
+          const toRead = Math.min(CHUNK_SIZE_BYTES, fileSize - scanPos);
+          const scanBuf = Buffer.allocUnsafe(toRead);
+          const read = readSync(fd, scanBuf, 0, toRead, scanPos);
+          if (read <= 0) {
+            break;
+          }
+          const nlIdx = scanBuf.subarray(0, read).indexOf(NEWLINE_BYTE);
+          if (nlIdx >= 0) {
+            foundEnd = scanPos + nlIdx + 1;
+            foundNewline = true;
+            break;
+          }
+          scanPos += read;
+        }
+        // Trade-off intencional: mesmo sem '\n' no EOF, avança até fileSize para não
+        // travar/reler arquivos gigantes malformados; sinaliza `partial: true` no diagnóstico.
+        skippedOversizedBytes = foundEnd - byteOffset;
+        skippedOversizedPartial = !foundNewline;
+      }
     } finally {
       closeSync(fd);
     }
 
     const lastNewlineIndex = rawChunk.lastIndexOf(NEWLINE_BYTE);
     const completeSlice =
-      lastNewlineIndex >= 0
+      skippedOversizedBytes === 0 && lastNewlineIndex >= 0
         ? rawChunk.subarray(0, lastNewlineIndex + 1)
         : Buffer.alloc(0);
 
-    const bytesConsumed = completeSlice.length;
+    const bytesConsumed =
+      skippedOversizedBytes > 0 ? skippedOversizedBytes : completeSlice.length;
     let linesProcessed = 0;
     const rejected: RejectedEventRecord[] = [];
+
+    if (skippedOversizedBytes > 0) {
+      lineNumber += 1;
+      linesProcessed = 1;
+      eventsToIngest.push(
+        this.#buildDiagnostic(
+          target,
+          lineNumber,
+          nowIso,
+          'OVERSIZED_SOURCE_RECORD',
+          {
+            lineNumber,
+            skippedBytes: skippedOversizedBytes,
+            partial: skippedOversizedPartial,
+          },
+        ),
+      );
+    }
 
     if (
       bytesConsumed === 0 &&
@@ -196,7 +267,7 @@ export class IncrementalJsonlIngestor {
       };
     }
 
-    if (bytesConsumed > 0) {
+    if (completeSlice.length > 0) {
       const text = completeSlice.toString('utf8');
       const lines = text.split('\n');
       lines.pop();

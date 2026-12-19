@@ -317,13 +317,21 @@ export function uninstallAntigravityConfiguration(
   if (existsSync(paths.hooksJsonPath)) {
     const existing = readExistingHooksObject(paths.hooksJsonPath);
     if (HOOK_ENTRY_KEY in existing) {
-      backupHooksIfOriginal(paths, existing);
       delete existing[HOOK_ENTRY_KEY];
-      writeFileSync(
-        paths.hooksJsonPath,
-        `${JSON.stringify(existing, null, 2)}\n`,
-        'utf8',
-      );
+      const hasThirdPartyKeys = Object.keys(existing).length > 0;
+      if (hasThirdPartyKeys) {
+        if (!existsSync(paths.hooksBackupPath)) {
+          assertNotSymlinkIfExists(paths.hooksBackupPath);
+          copyFileSync(paths.hooksJsonPath, paths.hooksBackupPath);
+        }
+        writeFileSync(
+          paths.hooksJsonPath,
+          `${JSON.stringify(existing, null, 2)}\n`,
+          'utf8',
+        );
+      } else {
+        unlinkSync(paths.hooksJsonPath);
+      }
     }
   }
 

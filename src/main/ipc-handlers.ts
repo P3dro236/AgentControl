@@ -1155,7 +1155,23 @@ export function registerIpcHandlers(
               'Arquivo Markdown não encontrado na memória.',
             );
           }
-          if (code === 'INVALID_PATH' || code === 'SYMLINK_BLOCKED') {
+          if (code === 'MEMORY_NOT_INITIALIZED') {
+            return errorResult(
+              'MEMORY_NOT_INITIALIZED',
+              'Diretório de memória ainda não foi inicializado.',
+            );
+          }
+          if (code === 'NOT_A_FILE') {
+            return errorResult(
+              'NOT_A_FILE',
+              'O destino informado não é um arquivo regular.',
+            );
+          }
+          if (
+            code === 'INVALID_PATH' ||
+            code === 'SYMLINK_BLOCKED' ||
+            code === 'PATH_OUTSIDE_ROOT'
+          ) {
             return invalidArgsResult(
               'Caminho de arquivo Markdown inválido ou bloqueado.',
             );
@@ -1226,7 +1242,23 @@ export function registerIpcHandlers(
               'Já existe um arquivo com esse caminho na memória.',
             );
           }
-          if (code === 'INVALID_PATH' || code === 'SYMLINK_BLOCKED') {
+          if (code === 'MEMORY_NOT_INITIALIZED') {
+            return errorResult(
+              'MEMORY_NOT_INITIALIZED',
+              'Diretório de memória ainda não foi inicializado.',
+            );
+          }
+          if (code === 'NOT_A_FILE') {
+            return errorResult(
+              'NOT_A_FILE',
+              'O destino informado não é um arquivo regular.',
+            );
+          }
+          if (
+            code === 'INVALID_PATH' ||
+            code === 'SYMLINK_BLOCKED' ||
+            code === 'PATH_OUTSIDE_ROOT'
+          ) {
             return invalidArgsResult(
               'Caminho de arquivo Markdown inválido ou bloqueado.',
             );
@@ -1617,6 +1649,18 @@ export function registerIpcHandlers(
             'Payload inválido para transferir skill entre escopos.',
           );
         }
+        if (
+          payload.targetCategory !== undefined &&
+          !isBoundedNonEmptyString(payload.targetCategory, 120)
+        ) {
+          return invalidArgsResult('Campo targetCategory inválido.');
+        }
+        if (
+          payload.targetSlug !== undefined &&
+          !isBoundedNonEmptyString(payload.targetSlug, 120)
+        ) {
+          return invalidArgsResult('Campo targetSlug inválido.');
+        }
         const project = findProjectById(payload.projectId);
         if (!project) {
           return errorResult(
@@ -1633,10 +1677,10 @@ export function registerIpcHandlers(
               project,
               relativePath: payload.relativePath,
               mode: payload.mode as SkillTransferMode,
-              ...(isBoundedNonEmptyString(payload.targetCategory, 120)
+              ...(typeof payload.targetCategory === 'string'
                 ? { targetCategory: payload.targetCategory }
                 : {}),
-              ...(isBoundedNonEmptyString(payload.targetSlug, 120)
+              ...(typeof payload.targetSlug === 'string'
                 ? { targetSlug: payload.targetSlug }
                 : {}),
             }),
@@ -1662,6 +1706,18 @@ export function registerIpcHandlers(
         if (args.length !== 1 || !isPlainObject(payload)) {
           return invalidArgsResult('Payload inválido para importar skill.');
         }
+        if (
+          payload.category !== undefined &&
+          !isBoundedNonEmptyString(payload.category, 120)
+        ) {
+          return invalidArgsResult('Campo category inválido.');
+        }
+        if (
+          payload.targetSlug !== undefined &&
+          !isBoundedNonEmptyString(payload.targetSlug, 120)
+        ) {
+          return invalidArgsResult('Campo targetSlug inválido.');
+        }
         const resolved = resolveSkillScope(payload, findProjectById);
         if ('ok' in resolved) {
           return resolved;
@@ -1685,10 +1741,10 @@ export function registerIpcHandlers(
             resolved.scope,
             resolved.project,
             {
-              ...(isBoundedNonEmptyString(payload.category, 120)
+              ...(typeof payload.category === 'string'
                 ? { category: payload.category }
                 : {}),
-              ...(isBoundedNonEmptyString(payload.targetSlug, 120)
+              ...(typeof payload.targetSlug === 'string'
                 ? { targetSlug: payload.targetSlug }
                 : {}),
             },
@@ -2104,6 +2160,7 @@ export function registerIpcHandlers(
         'AI_PROVIDER_HTTP_ERROR',
         'AI_RESPONSE_TOO_LARGE',
         'AI_INVALID_RESPONSE',
+        'AI_OUTPUT_TRUNCATED',
         'AI_CANCELED',
         'AI_TIMEOUT',
         'AI_NETWORK_ERROR',
@@ -2729,7 +2786,7 @@ export function registerIpcHandlers(
         if (
           payload.limit !== undefined &&
           (typeof payload.limit !== 'number' ||
-            !Number.isFinite(payload.limit) ||
+            !Number.isSafeInteger(payload.limit) ||
             payload.limit < 1 ||
             payload.limit > MAX_EVENT_SEARCH_LIMIT)
         ) {
@@ -2740,10 +2797,13 @@ export function registerIpcHandlers(
         if (
           payload.offset !== undefined &&
           (typeof payload.offset !== 'number' ||
-            !Number.isFinite(payload.offset) ||
-            payload.offset < 0)
+            !Number.isSafeInteger(payload.offset) ||
+            payload.offset < 0 ||
+            payload.offset > 1_000_000_000)
         ) {
-          return invalidArgsResult('offset deve ser um número >= 0.');
+          return invalidArgsResult(
+            'offset deve ser um inteiro entre 0 e 1000000000.',
+          );
         }
         try {
           return {

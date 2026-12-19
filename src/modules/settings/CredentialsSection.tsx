@@ -20,6 +20,8 @@ export function CredentialsSection({
   const [labelInput, setLabelInput] = useState('');
   const [secretInput, setSecretInput] = useState('');
   const [saving, setSaving] = useState(false);
+  const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
+  const [deletingKey, setDeletingKey] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const reqIdRef = useRef(0);
@@ -58,10 +60,16 @@ export function CredentialsSection({
 
   useEffect(() => {
     if (open) {
+      setErrorMessage(null);
+      setFeedback(null);
+      setConfirmDeleteKey(null);
       void loadCredentials();
     } else {
       reqIdRef.current += 1;
       setSecretInput('');
+      setConfirmDeleteKey(null);
+      setErrorMessage(null);
+      setFeedback(null);
     }
   }, [open, loadCredentials]);
 
@@ -104,6 +112,7 @@ export function CredentialsSection({
     if (!bridge) {
       return;
     }
+    setDeletingKey(key);
     setErrorMessage(null);
     setFeedback(null);
     try {
@@ -112,11 +121,14 @@ export function CredentialsSection({
         setErrorMessage(res.error.message);
         return;
       }
+      setConfirmDeleteKey(null);
       setFeedback(`Credencial "${key}" removida.`);
       void loadCredentials();
       onChanged?.();
     } catch {
       setErrorMessage('Erro ao remover credencial.');
+    } finally {
+      setDeletingKey(null);
     }
   };
 
@@ -213,13 +225,35 @@ export function CredentialsSection({
             <li key={ref.key} className="drawer-item credentials-row">
               <div className="drawer-item-top">
                 <span className="drawer-item-label">{ref.label}</span>
-                <button
-                  type="button"
-                  className="rail-action-btn"
-                  onClick={() => void handleDelete(ref.key)}
-                >
-                  Remover
-                </button>
+                {confirmDeleteKey === ref.key ? (
+                  <div className="history-row-actions">
+                    <button
+                      type="button"
+                      className="rail-action-btn rail-action-btn--primary"
+                      disabled={deletingKey === ref.key}
+                      onClick={() => void handleDelete(ref.key)}
+                    >
+                      {deletingKey === ref.key ? 'Removendo…' : 'Confirmar'}
+                    </button>
+                    <button
+                      type="button"
+                      className="rail-action-btn"
+                      disabled={deletingKey === ref.key}
+                      onClick={() => setConfirmDeleteKey(null)}
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    className="rail-action-btn"
+                    disabled={deletingKey !== null}
+                    onClick={() => setConfirmDeleteKey(ref.key)}
+                  >
+                    Remover
+                  </button>
+                )}
               </div>
               <span className="tree-file-meta tabular">{ref.key}</span>
             </li>

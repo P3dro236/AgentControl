@@ -360,30 +360,42 @@ export function detectSkillConflicts(
 
   // 2. Duplicidade provável entre escopo Global e Projeto.
   if (otherScopeSkills.length > 0) {
-    const otherBySlug = new Map<string, SkillSummary>();
-    const otherByName = new Map<string, SkillSummary>();
+    const otherBySlug = new Map<string, SkillSummary[]>();
+    const otherByName = new Map<string, SkillSummary[]>();
     for (const other of otherScopeSkills) {
-      otherBySlug.set(other.slug.toLowerCase(), other);
+      const slugKey = other.slug.toLowerCase();
+      const slugBucket = otherBySlug.get(slugKey);
+      if (slugBucket) {
+        slugBucket.push(other);
+      } else {
+        otherBySlug.set(slugKey, [other]);
+      }
       const normName = other.displayName.trim().toLowerCase();
       if (normName.length > 0) {
-        otherByName.set(normName, other);
+        const nameBucket = otherByName.get(normName);
+        if (nameBucket) {
+          nameBucket.push(other);
+        } else {
+          otherByName.set(normName, [other]);
+        }
       }
     }
-    const reported = new Set<string>();
     const otherLabel = currentScope === 'global' ? 'Projeto' : 'Global';
+    const otherPrefix = otherLabel.toLowerCase();
     for (const skill of currentSkills) {
       const slugKey = skill.slug.toLowerCase();
-      const matched =
-        otherBySlug.get(slugKey) ??
-        otherByName.get(skill.displayName.trim().toLowerCase());
-      if (!matched) {
+      const nameKey = skill.displayName.trim().toLowerCase();
+      const matchedMap = new Map<string, SkillSummary>();
+      for (const candidate of otherBySlug.get(slugKey) ?? []) {
+        matchedMap.set(candidate.relativePath, candidate);
+      }
+      for (const candidate of otherByName.get(nameKey) ?? []) {
+        matchedMap.set(candidate.relativePath, candidate);
+      }
+      if (matchedMap.size === 0) {
         continue;
       }
-      const dedupKey = `${skill.relativePath}|${matched.relativePath}`;
-      if (reported.has(dedupKey)) {
-        continue;
-      }
-      reported.add(dedupKey);
+      const matchedPaths = [...matchedMap.keys()].sort();
       seq += 1;
       conflicts.push({
         id: `sc-${seq}`,
@@ -392,7 +404,7 @@ export function detectSkillConflicts(
         message: `Duplicidade provável: "${skill.slug}" também existe no escopo ${otherLabel}.`,
         paths: [
           skill.relativePath,
-          `${otherLabel.toLowerCase()}:${matched.relativePath}`,
+          ...matchedPaths.map((relPath) => `${otherPrefix}:${relPath}`),
         ],
       });
     }

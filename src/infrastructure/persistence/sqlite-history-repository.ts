@@ -311,8 +311,14 @@ export class SqliteHistoryRepository implements HistoryRepositoryPort {
       .get(...params);
     const totalMatching = readCount(countRow);
 
-    const limit = filter.limit ?? 100;
-    const offset = filter.offset ?? 0;
+    const rawLimit = filter.limit ?? 100;
+    const limit = Number.isSafeInteger(rawLimit)
+      ? Math.max(1, Math.min(1_000, rawLimit))
+      : 100;
+    const rawOffset = filter.offset ?? 0;
+    const offset = Number.isSafeInteger(rawOffset)
+      ? Math.max(0, Math.min(1_000_000_000, rawOffset))
+      : 0;
     const rows = this.#db.connection
       .prepare(
         `SELECT rowid_seq, id, dedup_key, schema_version, project_id, session_id,

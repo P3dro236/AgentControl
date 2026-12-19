@@ -1180,4 +1180,149 @@ describe('IPC handlers (seguranca e validacao)', () => {
       error: { code: 'PROJECT_NOT_FOUND' },
     });
   });
+
+  it('B-16/B-19: valida limit/offset inteiros, mapeia erros de memoria e rejeita parametros opcionais invalidos em skills', async () => {
+    const project = {
+      id: 'p1',
+      name: 'Demo',
+      rootPath: '/repos/demo',
+      memoryLocation: 'project' as const,
+      createdAt: '2026-12-19T00:00:00.000Z',
+      updatedAt: '2026-12-19T00:00:00.000Z',
+    };
+    const makeCodedError = (code: string) =>
+      Object.assign(new Error(code), { code });
+    const memoryReadMock = vi
+      .fn()
+      .mockImplementationOnce(() => {
+        throw makeCodedError('MEMORY_NOT_INITIALIZED');
+      })
+      .mockImplementationOnce(() => {
+        throw makeCodedError('NOT_A_FILE');
+      })
+      .mockImplementationOnce(() => {
+        throw makeCodedError('PATH_OUTSIDE_ROOT');
+      });
+    const memoryWriteMock = vi
+      .fn()
+      .mockImplementationOnce(() => {
+        throw makeCodedError('MEMORY_NOT_INITIALIZED');
+      })
+      .mockImplementationOnce(() => {
+        throw makeCodedError('PATH_OUTSIDE_ROOT');
+      });
+
+    showOpenDialogMock.mockClear();
+
+    registerIpcHandlers(
+      {
+        getSystemHealth: createUseCase(),
+        findProjectById: (id) => (id === 'p1' ? project : null),
+        memoryStore: {
+          readDocument: memoryReadMock,
+          writeDocument: memoryWriteMock,
+        } as never,
+        skillsStore: {
+          transferSkill: vi.fn(),
+          importSkillFromPath: vi.fn(),
+        } as never,
+        history: {
+          getOverview: { execute: vi.fn() } as never,
+          compareSessions: { execute: vi.fn() } as never,
+          searchEvents: { execute: vi.fn() } as never,
+          deleteSession: { execute: vi.fn() } as never,
+          getStorageInfo: vi.fn(),
+          exportReportToPath: vi.fn(),
+          exportProjectJsonToPath: vi.fn(),
+        },
+      },
+      { allowedFileUrl: ALLOWED_FILE_URL, platform: 'win32' },
+    );
+
+    const byChannel = new Map(
+      handleMock.mock.calls.map((c) => [
+        c[0] as string,
+        c[1] as (
+          event: { senderFrame: { url: string; parent: unknown } | null },
+          ...args: unknown[]
+        ) => unknown,
+      ]),
+    );
+    const frame = { senderFrame: { url: ALLOWED_FILE_URL, parent: null } };
+
+    // B-16: limit nao inteiro e offset acima do teto
+    expect(
+      byChannel.get(IPC_CHANNELS.HISTORY_SEARCH_EVENTS)?.(frame, {
+        projectId: 'p1',
+        limit: 12.5,
+      }),
+    ).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENTS' } });
+    expect(
+      byChannel.get(IPC_CHANNELS.HISTORY_SEARCH_EVENTS)?.(frame, {
+        projectId: 'p1',
+        offset: 1_000_000_001,
+      }),
+    ).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENTS' } });
+
+    // B-19: mapeamento de erros de memoria
+    expect(
+      byChannel.get(IPC_CHANNELS.CONTEXT_READ_FILE)?.(frame, {
+        scope: 'project',
+        projectId: 'p1',
+        relativePath: 'MEMORY.md',
+      }),
+    ).toMatchObject({ ok: false, error: { code: 'MEMORY_NOT_INITIALIZED' } });
+    expect(
+      byChannel.get(IPC_CHANNELS.CONTEXT_READ_FILE)?.(frame, {
+        scope: 'project',
+        projectId: 'p1',
+        relativePath: 'dir',
+      }),
+    ).toMatchObject({ ok: false, error: { code: 'NOT_A_FILE' } });
+    expect(
+      byChannel.get(IPC_CHANNELS.CONTEXT_READ_FILE)?.(frame, {
+        scope: 'project',
+        projectId: 'p1',
+        relativePath: '../escape.md',
+      }),
+    ).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENTS' } });
+    expect(
+      byChannel.get(IPC_CHANNELS.CONTEXT_WRITE_FILE)?.(frame, {
+        scope: 'project',
+        projectId: 'p1',
+        relativePath: 'MEMORY.md',
+        content: '# oi',
+      }),
+    ).toMatchObject({ ok: false, error: { code: 'MEMORY_NOT_INITIALIZED' } });
+    expect(
+      byChannel.get(IPC_CHANNELS.CONTEXT_WRITE_FILE)?.(frame, {
+        scope: 'project',
+        projectId: 'p1',
+        relativePath: '../escape.md',
+        content: '# oi',
+      }),
+    ).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENTS' } });
+
+    // B-19: skills:transfer e skills:import rejeitam campos opcionais invalidos (antes do dialog)
+    expect(
+      byChannel.get(IPC_CHANNELS.SKILLS_TRANSFER)?.(frame, {
+        sourceScope: 'project',
+        targetScope: 'global',
+        projectId: 'p1',
+        relativePath: 'ops/deploy/SKILL.md',
+        mode: 'copy',
+        targetCategory: '   ',
+      }),
+    ).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENTS' } });
+    await expect(
+      byChannel.get(IPC_CHANNELS.SKILLS_IMPORT)?.(frame, {
+        scope: 'global',
+        category: '',
+      }),
+    ).resolves.toMatchObject({
+      ok: false,
+      error: { code: 'INVALID_ARGUMENTS' },
+    });
+    expect(showOpenDialogMock).not.toHaveBeenCalled();
+  });
 });

@@ -428,7 +428,11 @@ export class SkillsTerminalRunner {
     });
 
     this.#activeTimer = setTimeout(() => {
-      if (this.#activeChild === child && this.#snapshot.status === 'running') {
+      if (
+        this.#activeChild === child &&
+        this.#snapshot.status === 'running' &&
+        this.#stopSessionId !== sessionId
+      ) {
         this.#stopSessionId = sessionId;
         this.#stopReason = 'timeout';
         this.#appendChunk(
@@ -485,6 +489,10 @@ export class SkillsTerminalRunner {
     ) {
       if (this.#stopSessionId === sessionId) {
         return this.#snapshot;
+      }
+      if (this.#activeTimer) {
+        clearTimeout(this.#activeTimer);
+        this.#activeTimer = null;
       }
       if (this.#killTimer) {
         clearTimeout(this.#killTimer);

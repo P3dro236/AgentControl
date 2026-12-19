@@ -9,7 +9,10 @@ import {
   SqliteDatabase,
   SqlitePersistence,
 } from '../../src/infrastructure/persistence';
-import { computeMigrationChecksum } from '../../src/infrastructure/persistence/migration-runner';
+import {
+  computeMigrationChecksum,
+  MigrationRunner,
+} from '../../src/infrastructure/persistence/migration-runner';
 
 const tempDirs: string[] = [];
 
@@ -301,6 +304,56 @@ describe('SqlitePersistence e MigrationRunner', () => {
       ).toBeNull();
     } finally {
       persistence.close();
+    }
+  });
+
+  it('usa todos os indices da migracao 0004 em EXPLAIN QUERY PLAN', () => {
+    const db = new SqliteDatabase(':memory:');
+    new MigrationRunner(db).run(ALL_MIGRATIONS);
+
+    const readPlan = (sql: string, ...params: (string | number)[]): string => {
+      const rows = db.connection
+        .prepare(`EXPLAIN QUERY PLAN ${sql}`)
+        .all(...params) as { detail?: unknown }[];
+      return rows
+        .map((row) => (typeof row.detail === 'string' ? row.detail : ''))
+        .join(' | ');
+    };
+
+    try {
+      const planRowSeq = readPlan(
+        `SELECT rowid_seq FROM events
+         WHERE project_id = ? AND rowid_seq > ?
+         ORDER BY rowid_seq ASC LIMIT ?`,
+        'proj-1',
+        0,
+        50,
+      );
+      expect(planRowSeq).toContain('idx_events_project_rowseq');
+
+      const planTypeOcc = readPlan(
+        `SELECT rowid_seq FROM events
+         WHERE project_id = ? AND type = ? AND occurred_at >= ?
+         ORDER BY occurred_at ASC, rowid_seq ASC LIMIT ?`,
+        'proj-1',
+        'tool.started',
+        '2026-12-19T00:00:00.000Z',
+        50,
+      );
+      expect(planTypeOcc).toContain('idx_events_project_type_occ');
+
+      const planSessionOcc = readPlan(
+        `SELECT rowid_seq FROM events
+         WHERE project_id = ? AND session_id = ? AND occurred_at >= ?
+         ORDER BY occurred_at ASC, rowid_seq ASC LIMIT ?`,
+        'proj-1',
+        'sess-1',
+        '2026-12-19T00:00:00.000Z',
+        50,
+      );
+      expect(planSessionOcc).toContain('idx_events_project_session_occ');
+    } finally {
+      db.close();
     }
   });
 });

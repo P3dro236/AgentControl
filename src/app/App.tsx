@@ -203,17 +203,17 @@ export function App() {
         !event.shiftKey
       ) {
         const key = event.key.toLowerCase();
-        if (key === 'b') {
-          event.preventDefault();
-          toggleRail();
-          return;
-        }
         if (key === '.' || key === ',') {
           event.preventDefault();
           toggleOptions();
           return;
         }
         if (optionsOpen) {
+          return;
+        }
+        if (key === 'b') {
+          event.preventDefault();
+          toggleRail();
           return;
         }
         const tabIndex = Number(event.key) - 1;
@@ -227,6 +227,9 @@ export function App() {
           const nextTab = TAB_ORDER[tabIndex];
           if (nextTab) {
             setActiveTab(nextTab);
+            if (nextTab !== 'files') {
+              setFocusedDiffPath(null);
+            }
           }
         }
       }
@@ -468,7 +471,15 @@ export function App() {
   const handleSelectSession = useCallback((sessionId: string | null) => {
     manualEmptySessionRef.current = sessionId === null;
     pinnedHistorySessionIdRef.current = null;
+    setFocusedDiffPath(null);
     setSelectedSessionId(sessionId);
+  }, []);
+
+  const handleChangeTab = useCallback((tab: WorkspaceTab) => {
+    setActiveTab(tab);
+    if (tab !== 'files') {
+      setFocusedDiffPath(null);
+    }
   }, []);
 
   const handleChangeGraphLayout = useCallback(async (layout: GraphLayoutId) => {
@@ -724,7 +735,7 @@ export function App() {
           onToggleRail={toggleRail}
           onRightSidebarWidthChange={setRightSidebarWidth}
           onLiveSyncClick={handleLiveSyncClick}
-          onChangeTab={setActiveTab}
+          onChangeTab={handleChangeTab}
           onChangeGraphLayout={(layout) => void handleChangeGraphLayout(layout)}
           onOpenFileDiff={handleOpenFileDiff}
           onRefreshEvents={handleRefresh}

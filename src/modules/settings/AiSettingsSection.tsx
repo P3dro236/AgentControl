@@ -99,11 +99,15 @@ export function AiSettingsSection({
 
   useEffect(() => {
     if (open) {
+      setErrorMessage(null);
+      setFeedback(null);
       void loadSettings();
     } else {
       reqSeqRef.current += 1;
       cancelListModels();
       setConfirmingListModels(false);
+      setErrorMessage(null);
+      setFeedback(null);
     }
   }, [open, loadSettings, cancelListModels]);
 
@@ -191,6 +195,7 @@ export function AiSettingsSection({
         return;
       }
       setSnapshot((prev) => (prev ? { ...prev, config: res.data } : prev));
+      setModelInput(res.data.model);
       setFeedback('Configuração de IA salva localmente.');
     } catch {
       setErrorMessage('Erro inesperado ao salvar configuração de IA.');
