@@ -2027,6 +2027,10 @@ describe('ProjectFilesPanel', () => {
     const filterInput = screen.getByLabelText(
       'Filtrar histórico lateral de sessões',
     );
+    fireEvent.change(filterInput, { target: { value: 'Sessão 3' } });
+    const session3Btn = screen.getByRole('button', { name: /Sessão 3/ });
+    expect(session3Btn.getAttribute('title')).toBe('Sessão 3');
+    expect(screen.queryByRole('button', { name: /Sessão 1/ })).toBeNull();
     fireEvent.change(filterInput, { target: { value: 'inexistente' } });
     expect(screen.getByText('Nenhum resultado.')).toBeTruthy();
   });

@@ -18,6 +18,10 @@ import type {
 } from '../../../core/domain/integration';
 import type { ProjectRecord } from '../../../core/domain/project';
 import {
+  extractPromptTitleFromEvent,
+  isUserPromptEvent,
+} from '../../../core/domain/session-turns';
+import {
   CANONICAL_EVENT_TYPES,
   type IngestEventInput,
 } from '../../../core/events';
@@ -428,6 +432,7 @@ export class AntigravityAdapter implements HarnessAdapterPort {
   readonly #now: () => Date;
   readonly #platform: string;
   readonly #transcriptStates = new Map<string, TranscriptCorrelationState>();
+  readonly #backfillCheckedCounts = new Map<string, number>();
 
   constructor(options: AntigravityAdapterOptions) {
     this.#persistence = options.persistence;
@@ -699,6 +704,9 @@ export class AntigravityAdapter implements HarnessAdapterPort {
     duplicatesSkipped += reconciled.duplicateCount;
     diagnosticsEmitted += reconciled.diagnosticsEmitted;
 
+    // 4. Preencher títulos ausentes em sessões históricas a partir do primeiro prompt do usuário.
+    this.#backfillMissingSessionTitles(project.id, detailProfile, nowIso);
+
     return {
       sessionsDiscovered: linkedTranscripts.size,
       eventsAccepted,
@@ -852,6 +860,54 @@ export class AntigravityAdapter implements HarnessAdapterPort {
       duplicateCount: res.duplicateCount,
       diagnosticsEmitted,
     };
+  }
+
+  #backfillMissingSessionTitles(
+    projectId: string,
+    detailProfile: DetailProfile,
+    nowIso: string,
+  ): void {
+    // Perfil `essential` garante "Sem texto de mensagens" — nunca persiste texto de prompt em `sessions.title`.
+    if (detailProfile === 'essential') {
+      return;
+    }
+    const untitled = this.#persistence.sessions
+      .listByProject(projectId)
+      .filter(
+        (session) =>
+          session.harness === 'antigravity' &&
+          (!session.title || session.title.trim().length === 0),
+      );
+    for (const session of untitled) {
+      if (this.#backfillCheckedCounts.get(session.id) === session.eventCount) {
+        continue;
+      }
+      const promptEvents = this.#persistence.events.listUserPromptEvents
+        ? this.#persistence.events.listUserPromptEvents(projectId, session.id)
+        : this.#persistence.events
+            .query({
+              projectId,
+              sessionId: session.id,
+              type: CANONICAL_EVENT_TYPES.AGENT_MESSAGE_RECEIVED,
+              order: 'asc',
+              limit: 20,
+            })
+            .filter((record) => isUserPromptEvent(record.event));
+      const firstPrompt = promptEvents[0];
+      const derivedTitle = firstPrompt
+        ? extractPromptTitleFromEvent(firstPrompt.event)
+        : undefined;
+      if (!derivedTitle) {
+        this.#backfillCheckedCounts.set(session.id, session.eventCount);
+        continue;
+      }
+      this.#backfillCheckedCounts.delete(session.id);
+      this.#persistence.sessions.save({
+        ...session,
+        title: derivedTitle,
+        updatedAt: nowIso,
+      });
+    }
   }
 
   #hasPersistedHookToolEvents(projectId: string, sessionId: string): boolean {

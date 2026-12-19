@@ -137,7 +137,10 @@ export function bootstrapMainRuntime(
     credentialStore,
   });
   const ingestEvents = new IngestEventsUseCase(persistence, sha256Hex);
-  const listSessions = new ListSessionsUseCase(persistence.sessions);
+  const listSessions = new ListSessionsUseCase(
+    persistence.sessions,
+    persistence.events,
+  );
   const queryEvents = new QueryEventsUseCase(persistence.events);
   const getSessionGraph = new GetSessionGraphUseCase(persistence);
   const getHistoryOverview = new GetProjectHistoryOverviewUseCase(

@@ -1,5 +1,16 @@
 import type { EventQueryFilter, PersistedEvent } from '../domain/event-query';
 import type { SessionRecord } from '../domain/session';
+import {
+  buildTurnWindows,
+  compareChronologicalRefs,
+  computeTurnSlices,
+  eventBelongsToTurnWindow,
+  isUserPromptEvent,
+  parseTurnSessionId,
+  type TurnSlice,
+  toChronologicalRef,
+} from '../domain/session-turns';
+import { CANONICAL_EVENT_TYPES } from '../events/canonical-event';
 import type {
   EventRepositoryPort,
   SessionRepositoryPort,
@@ -8,6 +19,141 @@ import type {
 const DEFAULT_LIMIT = 100;
 const MIN_LIMIT = 1;
 const MAX_LIMIT = 500;
+const SCAN_PAGE_SIZE = 500;
+const MAX_FALLBACK_SCAN_EVENTS = 25_000;
+const EMPTY_STUB_MAX_EVENTS = 10;
+
+const LIFECYCLE_OR_DIAGNOSTIC_TYPES = new Set<string>([
+  CANONICAL_EVENT_TYPES.ADAPTER_DIAGNOSTIC,
+  CANONICAL_EVENT_TYPES.SESSION_STARTED,
+  CANONICAL_EVENT_TYPES.SESSION_COMPLETED,
+  CANONICAL_EVENT_TYPES.SESSION_FAILED,
+]);
+
+export function queryAllEventsByType(
+  events: EventRepositoryPort,
+  projectId: string,
+  type: string,
+  sessionId?: string,
+): PersistedEvent[] {
+  const collected: PersistedEvent[] = [];
+  let afterRowSeq = 0;
+
+  while (collected.length < MAX_FALLBACK_SCAN_EVENTS) {
+    const remaining = MAX_FALLBACK_SCAN_EVENTS - collected.length;
+    const limit = Math.min(SCAN_PAGE_SIZE, remaining);
+    const batch = events.query({
+      projectId,
+      ...(sessionId !== undefined ? { sessionId } : {}),
+      type,
+      afterRowSeq,
+      limit,
+    });
+    if (batch.length === 0) {
+      break;
+    }
+    collected.push(...batch);
+    const last = batch.at(-1);
+    if (!last || batch.length < limit) {
+      break;
+    }
+    afterRowSeq = last.rowSeq;
+  }
+
+  return collected;
+}
+
+export function loadUserPromptEvents(
+  events: EventRepositoryPort,
+  projectId: string,
+  sessionId?: string,
+): readonly PersistedEvent[] {
+  if (events.listUserPromptEvents) {
+    return events.listUserPromptEvents(projectId, sessionId);
+  }
+  return queryAllEventsByType(
+    events,
+    projectId,
+    CANONICAL_EVENT_TYPES.AGENT_MESSAGE_RECEIVED,
+    sessionId,
+  ).filter((record) => isUserPromptEvent(record.event));
+}
+
+export function resolveSessionTurnSlice(
+  events: EventRepositoryPort,
+  projectId: string,
+  baseSessionId: string,
+  turnEventId: string,
+): TurnSlice | null {
+  const userPrompts = loadUserPromptEvents(events, projectId, baseSessionId);
+  if (userPrompts.length === 0) {
+    return null;
+  }
+  const metas = events.listSessionEventMetas?.(projectId, baseSessionId);
+  const slices = computeTurnSlices(userPrompts, metas);
+  return slices.find((slice) => slice.turnEventId === turnEventId) ?? null;
+}
+
+function intersectTimeBounds(
+  filterFrom: string | undefined,
+  filterTo: string | undefined,
+  windowFrom: string,
+  windowTo: string | undefined,
+): {
+  readonly empty: boolean;
+  readonly fromOccurredAt?: string;
+  readonly toOccurredAt?: string;
+} {
+  let effectiveFrom: string | undefined = windowFrom;
+  if (filterFrom !== undefined) {
+    const fMs = Date.parse(filterFrom);
+    const wMs = Date.parse(windowFrom);
+    effectiveFrom =
+      !Number.isNaN(fMs) && !Number.isNaN(wMs)
+        ? fMs >= wMs
+          ? filterFrom
+          : windowFrom
+        : filterFrom >= windowFrom
+          ? filterFrom
+          : windowFrom;
+  }
+
+  let effectiveTo: string | undefined = windowTo;
+  if (filterTo !== undefined) {
+    if (windowTo === undefined) {
+      effectiveTo = filterTo;
+    } else {
+      const fMs = Date.parse(filterTo);
+      const wMs = Date.parse(windowTo);
+      effectiveTo =
+        !Number.isNaN(fMs) && !Number.isNaN(wMs)
+          ? fMs <= wMs
+            ? filterTo
+            : windowTo
+          : filterTo <= windowTo
+            ? filterTo
+            : windowTo;
+    }
+  }
+
+  if (effectiveFrom !== undefined && effectiveTo !== undefined) {
+    const startMs = Date.parse(effectiveFrom);
+    const endMs = Date.parse(effectiveTo);
+    const isEmpty =
+      !Number.isNaN(startMs) && !Number.isNaN(endMs)
+        ? startMs > endMs
+        : effectiveFrom > effectiveTo;
+    if (isEmpty) {
+      return { empty: true };
+    }
+  }
+
+  return {
+    empty: false,
+    ...(effectiveFrom !== undefined ? { fromOccurredAt: effectiveFrom } : {}),
+    ...(effectiveTo !== undefined ? { toOccurredAt: effectiveTo } : {}),
+  };
+}
 
 export class QueryEventsUseCase {
   readonly #events: EventRepositoryPort;
@@ -30,24 +176,286 @@ export class QueryEventsUseCase {
       Math.max(MIN_LIMIT, Math.trunc(safeLimit)),
     );
 
-    return this.#events.query({
-      ...filter,
-      limit: clampedLimit,
+    const parsedTurn =
+      filter.sessionId !== undefined
+        ? parseTurnSessionId(filter.sessionId)
+        : null;
+    if (!parsedTurn) {
+      return this.#events.query({
+        ...filter,
+        limit: clampedLimit,
+      });
+    }
+
+    const { baseSessionId, turnEventId } = parsedTurn;
+    const targetSlice = resolveSessionTurnSlice(
+      this.#events,
+      filter.projectId,
+      baseSessionId,
+      turnEventId,
+    );
+    if (!targetSlice) {
+      return [];
+    }
+
+    const bounds = intersectTimeBounds(
+      filter.fromOccurredAt,
+      filter.toOccurredAt,
+      targetSlice.fromOccurredAt,
+      targetSlice.toOccurredAt,
+    );
+    if (bounds.empty) {
+      return [];
+    }
+
+    // Modo incremental por afterRowSeq: pagina em rowid_seq ASC ate preencher clampedLimit.
+    if (filter.afterRowSeq !== undefined) {
+      const matched: PersistedEvent[] = [];
+      let cursorAfterRowSeq = filter.afterRowSeq;
+      while (matched.length < clampedLimit) {
+        const batch = this.#events.query({
+          ...filter,
+          sessionId: baseSessionId,
+          ...(bounds.fromOccurredAt !== undefined
+            ? { fromOccurredAt: bounds.fromOccurredAt }
+            : {}),
+          ...(bounds.toOccurredAt !== undefined
+            ? { toOccurredAt: bounds.toOccurredAt }
+            : {}),
+          afterRowSeq: cursorAfterRowSeq,
+          limit: SCAN_PAGE_SIZE,
+        });
+        if (batch.length === 0) {
+          break;
+        }
+        for (const record of batch) {
+          if (eventBelongsToTurnWindow(record, targetSlice)) {
+            matched.push(record);
+            if (matched.length >= clampedLimit) {
+              break;
+            }
+          }
+        }
+        const last = batch.at(-1);
+        if (!last || batch.length < SCAN_PAGE_SIZE) {
+          break;
+        }
+        cursorAfterRowSeq = last.rowSeq;
+      }
+      return matched;
+    }
+
+    // Modo ordenado (asc/desc) sobre a janela temporal do turno: coleta paginando por rowid_seq
+    // sem truncamento nas fronteiras de segundo e aplica a ordenacao solicitada.
+    const matched: PersistedEvent[] = [];
+    let cursorAfterRowSeq = 0;
+    while (matched.length < MAX_FALLBACK_SCAN_EVENTS) {
+      const batch = this.#events.query({
+        ...filter,
+        sessionId: baseSessionId,
+        ...(bounds.fromOccurredAt !== undefined
+          ? { fromOccurredAt: bounds.fromOccurredAt }
+          : {}),
+        ...(bounds.toOccurredAt !== undefined
+          ? { toOccurredAt: bounds.toOccurredAt }
+          : {}),
+        afterRowSeq: cursorAfterRowSeq,
+        limit: SCAN_PAGE_SIZE,
+      });
+      if (batch.length === 0) {
+        break;
+      }
+      for (const record of batch) {
+        if (eventBelongsToTurnWindow(record, targetSlice)) {
+          matched.push(record);
+        }
+      }
+      const last = batch.at(-1);
+      if (!last || batch.length < SCAN_PAGE_SIZE) {
+        break;
+      }
+      cursorAfterRowSeq = last.rowSeq;
+    }
+
+    matched.sort((a, b) => {
+      const cmp = compareChronologicalRefs(
+        toChronologicalRef(a),
+        toChronologicalRef(b),
+      );
+      return filter.order === 'desc' ? -cmp : cmp;
     });
+    return matched.slice(0, clampedLimit);
   }
 }
 
 export class ListSessionsUseCase {
   readonly #sessions: SessionRepositoryPort;
+  readonly #events?: EventRepositoryPort;
 
-  constructor(sessions: SessionRepositoryPort) {
+  constructor(sessions: SessionRepositoryPort, events?: EventRepositoryPort) {
     this.#sessions = sessions;
+    this.#events = events;
   }
 
   execute(projectId: string): readonly SessionRecord[] {
     if (projectId.trim().length === 0) {
       throw new Error('O campo projectId é obrigatório para listar sessões.');
     }
-    return this.#sessions.listByProject(projectId);
+    const rawSessions = this.#sessions.listByProject(projectId);
+    if (!this.#events || rawSessions.length === 0) {
+      return rawSessions;
+    }
+
+    // 1. Subagentes delegados (query SQL distinta sem teto ou fallback por tipo).
+    const delegatedSubagentIds = this.#loadDelegatedSubagentIds(projectId);
+
+    // 2. Apenas prompts reais do usuario (actor_kind = 'user') sem carregar mensagens de sistema/subagente.
+    const userPromptEvents = loadUserPromptEvents(this.#events, projectId);
+    const userPromptsBySession = new Map<string, PersistedEvent[]>();
+    for (const record of userPromptEvents) {
+      const sid = record.event.sessionId;
+      if (!sid) {
+        continue;
+      }
+      const list = userPromptsBySession.get(sid) ?? [];
+      list.push(record);
+      userPromptsBySession.set(sid, list);
+    }
+
+    // 3. Estatisticas leves por sessao para identificar subagentes orfaos e stubs apenas diagnosticos
+    // sem acoplar a strings internas de adaptador e sem ocultar sessoes tardias com atividade propria.
+    const visibilityStats =
+      this.#events.listSessionVisibilityStats?.(projectId);
+
+    const expanded: SessionRecord[] = [];
+    for (const session of rawSessions) {
+      if (delegatedSubagentIds.has(session.id)) {
+        continue;
+      }
+
+      const userPrompts = userPromptsBySession.get(session.id) ?? [];
+      if (userPrompts.length === 0) {
+        if (
+          this.#shouldHidePromptlessSession(projectId, session, visibilityStats)
+        ) {
+          continue;
+        }
+        expanded.push(session);
+        continue;
+      }
+
+      const metas =
+        userPrompts.length >= 2
+          ? this.#events.listSessionEventMetas?.(projectId, session.id)
+          : undefined;
+      const windows = buildTurnWindows(session, userPrompts, metas);
+      if (windows.length === 0) {
+        expanded.push(session);
+        continue;
+      }
+      for (const window of windows) {
+        expanded.push(window.session);
+      }
+    }
+
+    expanded.sort((a, b) => {
+      const cmp = b.lastEventAt.localeCompare(a.lastEventAt);
+      return cmp !== 0 ? cmp : a.id.localeCompare(b.id);
+    });
+    return expanded;
+  }
+
+  #loadDelegatedSubagentIds(projectId: string): ReadonlySet<string> {
+    if (!this.#events) {
+      return new Set<string>();
+    }
+    if (this.#events.listDelegatedSubagentIds) {
+      return this.#events.listDelegatedSubagentIds(projectId);
+    }
+    const delegatedEvents = queryAllEventsByType(
+      this.#events,
+      projectId,
+      CANONICAL_EVENT_TYPES.AGENT_DELEGATED,
+    );
+    const ids = new Set<string>();
+    for (const record of delegatedEvents) {
+      const toId = record.event.data.toAgentId;
+      if (typeof toId === 'string' && toId.trim().length > 0) {
+        ids.add(toId.trim());
+      }
+    }
+    return ids;
+  }
+
+  #shouldHidePromptlessSession(
+    projectId: string,
+    session: SessionRecord,
+    visibilityStats?: ReadonlyMap<
+      string,
+      {
+        readonly hasNonDiagnosticActivity: boolean;
+        readonly hasSessionStarted: boolean;
+        readonly hasDiagnostic: boolean;
+        readonly firstEventType?: string;
+        readonly firstEventActorKind?: string;
+      }
+    >,
+  ): boolean {
+    const stats = visibilityStats?.get(session.id);
+    if (stats) {
+      // Subagente orfao: primeiro evento cronologico da sessao e uma mensagem inbound de subagent/pai.
+      if (
+        stats.firstEventType === CANONICAL_EVENT_TYPES.AGENT_MESSAGE_RECEIVED &&
+        stats.firstEventActorKind === 'subagent'
+      ) {
+        return true;
+      }
+      // Stub vazio apenas de diagnostico + encerramento (sem session.started nem atividade de ferramenta/mensagem).
+      if (
+        session.eventCount <= EMPTY_STUB_MAX_EVENTS &&
+        stats.hasDiagnostic &&
+        !stats.hasSessionStarted &&
+        !stats.hasNonDiagnosticActivity
+      ) {
+        return true;
+      }
+      return false;
+    }
+
+    if (!this.#events) {
+      return false;
+    }
+    const sample = this.#events.query({
+      projectId,
+      sessionId: session.id,
+      order: 'asc',
+      limit: EMPTY_STUB_MAX_EVENTS + 1,
+    });
+    if (sample.length === 0) {
+      return false;
+    }
+    const first = sample[0]?.event;
+    if (
+      first?.type === CANONICAL_EVENT_TYPES.AGENT_MESSAGE_RECEIVED &&
+      first.actor?.kind === 'subagent'
+    ) {
+      return true;
+    }
+    const hasDiagnostic = sample.some(
+      (record) =>
+        record.event.type === CANONICAL_EVENT_TYPES.ADAPTER_DIAGNOSTIC,
+    );
+    const hasSessionStarted = sample.some(
+      (record) => record.event.type === CANONICAL_EVENT_TYPES.SESSION_STARTED,
+    );
+    const hasNonDiagnosticActivity = sample.some(
+      (record) => !LIFECYCLE_OR_DIAGNOSTIC_TYPES.has(record.event.type),
+    );
+    return (
+      session.eventCount <= EMPTY_STUB_MAX_EVENTS &&
+      hasDiagnostic &&
+      !hasSessionStarted &&
+      !hasNonDiagnosticActivity
+    );
   }
 }

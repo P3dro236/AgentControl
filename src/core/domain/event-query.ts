@@ -6,12 +6,31 @@ export interface PersistedEvent {
   readonly event: CanonicalEvent;
 }
 
+export interface SessionEventMeta {
+  readonly rowSeq: number;
+  readonly id: string;
+  readonly occurredAt: string;
+  readonly sequence?: number;
+  readonly type: string;
+  readonly actorKind?: string;
+}
+
+export interface SessionVisibilityStats {
+  readonly hasNonDiagnosticActivity: boolean;
+  readonly hasSessionStarted: boolean;
+  readonly hasDiagnostic: boolean;
+  readonly firstEventType?: string;
+  readonly firstEventActorKind?: string;
+}
+
 export interface EventQueryFilter {
   readonly projectId: string;
   readonly sessionId?: string;
   readonly type?: string;
   readonly fidelity?: EventFidelity;
   readonly afterRowSeq?: number;
+  readonly fromOccurredAt?: string;
+  readonly toOccurredAt?: string;
   readonly order?: 'asc' | 'desc';
   readonly limit?: number;
 }

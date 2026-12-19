@@ -1,5 +1,6 @@
 import type { DetailProfile } from '../../../core/domain/integration';
 import { cleanAgentMessageText } from '../../../core/domain/message-text';
+import { deriveSessionTitleFromPrompt } from '../../../core/domain/session-turns';
 import {
   CANONICAL_EVENT_TYPES,
   type IngestEventInput,
@@ -183,6 +184,10 @@ export function parseAntigravityTranscriptRecord(
 
   if (source === 'USER_EXPLICIT' && type === 'USER_INPUT') {
     if (stepIndex === 0) {
+      const derivedTitle =
+        ctx.detailProfile === 'essential'
+          ? undefined
+          : deriveSessionTitleFromPrompt(content);
       events.push({
         nativeId: `ag:${ctx.conversationId}:session.started`,
         source: baseSource,
@@ -193,7 +198,7 @@ export function parseAntigravityTranscriptRecord(
         sequence: stepIndex,
         actor: { kind: 'user' },
         type: CANONICAL_EVENT_TYPES.SESSION_STARTED,
-        data: {},
+        data: derivedTitle ? { title: derivedTitle } : {},
         fidelity: 'native',
       });
     }

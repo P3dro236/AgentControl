@@ -1,4 +1,9 @@
-import type { EventQueryFilter, PersistedEvent } from '../domain/event-query';
+import type {
+  EventQueryFilter,
+  PersistedEvent,
+  SessionEventMeta,
+  SessionVisibilityStats,
+} from '../domain/event-query';
 import type {
   IntegrationHarnessId,
   ProjectIntegrationRecord,
@@ -8,7 +13,13 @@ import type { SessionRecord } from '../domain/session';
 import type { DatabaseHealth } from '../domain/system-status';
 import type { CanonicalEvent } from '../events/canonical-event';
 
-export type { DatabaseHealth, EventQueryFilter, PersistedEvent };
+export type {
+  DatabaseHealth,
+  EventQueryFilter,
+  PersistedEvent,
+  SessionEventMeta,
+  SessionVisibilityStats,
+};
 
 export interface MigrationDefinition {
   readonly version: number;
@@ -55,6 +66,18 @@ export interface SessionRepositoryPort {
 export interface EventRepositoryPort {
   insertIfAbsent(event: CanonicalEvent, dedupKey: string): boolean;
   query(filter: EventQueryFilter): readonly PersistedEvent[];
+  listSessionEventMetas?(
+    projectId: string,
+    sessionId: string,
+  ): readonly SessionEventMeta[];
+  listDelegatedSubagentIds?(projectId: string): ReadonlySet<string>;
+  listUserPromptEvents?(
+    projectId: string,
+    sessionId?: string,
+  ): readonly PersistedEvent[];
+  listSessionVisibilityStats?(
+    projectId: string,
+  ): ReadonlyMap<string, SessionVisibilityStats>;
 }
 
 export interface CursorRepositoryPort {

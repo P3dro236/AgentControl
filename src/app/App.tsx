@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { parseTurnSessionId } from '../core/domain/session-turns';
 import {
   MonitoringStage,
   type StatusLoadState,
@@ -477,17 +478,26 @@ export function App() {
 
   const handleInspectSessionInGraph = useCallback(
     (sessionId: string) => {
-      handleSelectSession(sessionId);
+      const resolvedId =
+        sessions.find(
+          (item) =>
+            item.id === sessionId ||
+            parseTurnSessionId(item.id)?.baseSessionId === sessionId,
+        )?.id ?? sessionId;
+      handleSelectSession(resolvedId);
       setActiveTab('graph');
     },
-    [handleSelectSession],
+    [sessions, handleSelectSession],
   );
 
   const handleSessionDeleted = useCallback(
     (sessionId: string) => {
-      setSessions((prev) => prev.filter((s) => s.id !== sessionId));
+      const matchesDeleted = (candidateId: string): boolean =>
+        candidateId === sessionId ||
+        parseTurnSessionId(candidateId)?.baseSessionId === sessionId;
+      setSessions((prev) => prev.filter((s) => !matchesDeleted(s.id)));
       setSelectedSessionId((current) =>
-        current === sessionId ? null : current,
+        current && matchesDeleted(current) ? null : current,
       );
       if (selectedProjectId) {
         void loadProjectDetails(selectedProjectId);

@@ -11,6 +11,7 @@ import {
 import type { PersistedEvent } from './event-query';
 import { cleanOptionalMessageText } from './message-text';
 import type { SessionRecord } from './session';
+import { compareChronologicalRefs, toChronologicalRef } from './session-turns';
 
 export const GRAPH_LAYOUT_IDS = ['hierarchy', 'radial'] as const;
 
@@ -170,10 +171,17 @@ export interface SessionGraphModel {
   readonly timeline: readonly GraphTimelineItem[];
 }
 
+export interface KnownSubagentMetadata {
+  readonly label?: string;
+  readonly sublabel?: string;
+}
+
 export interface ProjectSessionGraphInput {
   readonly projectId: string;
   readonly projectRootPath?: string;
   readonly session: SessionRecord | null;
+  readonly rootActorId?: string;
+  readonly knownSubagentLabels?: ReadonlyMap<string, KnownSubagentMetadata>;
   readonly sessionEvents: readonly PersistedEvent[];
   readonly projectFileEvents?: readonly PersistedEvent[];
   readonly isTruncated?: boolean;
@@ -250,17 +258,7 @@ export function normalizeProjectRelativePath(
 }
 
 function comparePersistedEvents(a: PersistedEvent, b: PersistedEvent): number {
-  const ta = Date.parse(a.event.occurredAt);
-  const tb = Date.parse(b.event.occurredAt);
-  if (!Number.isNaN(ta) && !Number.isNaN(tb) && ta !== tb) {
-    return ta - tb;
-  }
-  const sa = a.event.sequence ?? Number.MAX_SAFE_INTEGER;
-  const sb = b.event.sequence ?? Number.MAX_SAFE_INTEGER;
-  if (sa !== sb) {
-    return sa - sb;
-  }
-  return a.rowSeq - b.rowSeq;
+  return compareChronologicalRefs(toChronologicalRef(a), toChronologicalRef(b));
 }
 
 function mapFileChangeEvent(
@@ -448,6 +446,8 @@ export function projectSessionGraph(
     };
   }
 
+  const rootActorId = input.rootActorId ?? session.id;
+  const knownSubagentLabels = input.knownSubagentLabels;
   const sortedEvents = [...input.sessionEvents].sort(comparePersistedEvents);
   const sessionRunning = session.status === 'running';
   const state: SessionGraphState = sessionRunning
@@ -505,18 +505,24 @@ export function projectSessionGraph(
       return existing;
     }
 
+    const knownSub =
+      kind === 'subagent' ? knownSubagentLabels?.get(id) : undefined;
     const fallbackLabel =
       kind === 'user'
         ? 'Usuário'
         : kind === 'agent'
-          ? (session.title ?? 'Agente principal')
-          : shortId(id);
+          ? 'Agente principal'
+          : (knownSub?.label ?? shortId(id));
+
+    const resolvedSublabel =
+      defaults.sublabel ??
+      (kind === 'subagent' ? knownSub?.sublabel : undefined);
 
     const created: MutableActor = {
       id,
       kind,
       label: defaults.label ?? fallbackLabel,
-      ...(defaults.sublabel ? { sublabel: defaults.sublabel } : {}),
+      ...(resolvedSublabel ? { sublabel: resolvedSublabel } : {}),
       ...(defaults.parentAgentId
         ? { parentAgentId: defaults.parentAgentId }
         : {}),
@@ -543,9 +549,9 @@ export function projectSessionGraph(
   };
 
   // Garante nó central do agente raiz da sessão.
-  ensureActor(session.id, 'agent', session.firstEventAt, {
-    label: session.title ?? 'Agente principal',
-    sublabel: shortId(session.id),
+  ensureActor(rootActorId, 'agent', session.firstEventAt, {
+    label: 'Agente principal',
+    sublabel: shortId(rootActorId),
     observedLate: session.observedLate,
   });
 
@@ -585,7 +591,7 @@ export function projectSessionGraph(
     });
 
     if (event.type === CANONICAL_EVENT_TYPES.PHASE_CHANGED) {
-      const targetId = actorId ?? session.id;
+      const targetId = actorId ?? rootActorId;
       const target = ensureActor(targetId, 'agent', event.occurredAt);
       const phase = trimNonEmpty(event.data.phase);
       if (phase) {
@@ -630,7 +636,7 @@ export function projectSessionGraph(
     }
 
     if (event.type === CANONICAL_EVENT_TYPES.AGENT_DELEGATED) {
-      const fromId = trimNonEmpty(event.data.fromAgentId) ?? session.id;
+      const fromId = trimNonEmpty(event.data.fromAgentId) ?? rootActorId;
       const toId = trimNonEmpty(event.data.toAgentId);
       if (!toId) {
         continue;
@@ -639,7 +645,7 @@ export function projectSessionGraph(
       const typeName = trimNonEmpty(event.data.typeName);
       const fromNode = ensureActor(
         fromId,
-        fromId === session.id ? 'agent' : 'subagent',
+        fromId === rootActorId ? 'agent' : 'subagent',
         event.occurredAt,
       );
       const toNode = ensureActor(toId, 'subagent', event.occurredAt, {
@@ -690,48 +696,54 @@ export function projectSessionGraph(
         (actorKind === 'user'
           ? USER_NODE_ID
           : direction === 'outbound'
-            ? (actorId ?? session.id)
+            ? (actorId ?? rootActorId)
             : USER_NODE_ID);
       const toId =
         rawTo ??
         (direction === 'inbound'
-          ? session.id
-          : fromId === session.id
+          ? rootActorId
+          : fromId === rootActorId
             ? USER_NODE_ID
-            : session.id);
+            : rootActorId);
 
       const fromKind: GraphActorKind =
         fromId === USER_NODE_ID
           ? 'user'
-          : fromId === session.id
+          : fromId === rootActorId
             ? 'agent'
             : 'subagent';
       const toKind: GraphActorKind =
         toId === USER_NODE_ID
           ? 'user'
-          : toId === session.id
+          : toId === rootActorId
             ? 'agent'
             : 'subagent';
 
       const fromWasKnown = actors.has(fromId);
       const toWasKnown = actors.has(toId);
+      const fromKnownSub =
+        fromKind === 'subagent' ? knownSubagentLabels?.get(fromId) : undefined;
+      const toKnownSub =
+        toKind === 'subagent' ? knownSubagentLabels?.get(toId) : undefined;
       const fromNode = ensureActor(fromId, fromKind, event.occurredAt, {
         ...(!fromWasKnown && fromKind === 'subagent'
           ? {
-              parentAgentId: session.id,
+              parentAgentId: rootActorId,
               fidelity: 'inferred',
               observedLate: true,
-              sublabel: shortId(fromId),
+              ...(fromKnownSub?.label ? { label: fromKnownSub.label } : {}),
+              sublabel: fromKnownSub?.sublabel ?? shortId(fromId),
             }
           : {}),
       });
       const toNode = ensureActor(toId, toKind, event.occurredAt, {
         ...(!toWasKnown && toKind === 'subagent'
           ? {
-              parentAgentId: session.id,
+              parentAgentId: rootActorId,
               fidelity: 'inferred',
               observedLate: true,
-              sublabel: shortId(toId),
+              ...(toKnownSub?.label ? { label: toKnownSub.label } : {}),
+              sublabel: toKnownSub?.sublabel ?? shortId(toId),
             }
           : {}),
       });
@@ -780,10 +792,10 @@ export function projectSessionGraph(
       const ownerId =
         actorId && (actorKind === 'agent' || actorKind === 'subagent')
           ? actorId
-          : session.id;
+          : rootActorId;
       ensureActor(
         ownerId,
-        ownerId === session.id ? 'agent' : 'subagent',
+        ownerId === rootActorId ? 'agent' : 'subagent',
         event.occurredAt,
       );
       const toolName = trimNonEmpty(event.data.toolName) ?? 'unknown_tool';

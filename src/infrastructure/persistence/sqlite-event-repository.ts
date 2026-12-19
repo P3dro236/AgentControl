@@ -4,6 +4,8 @@ import type {
   EventQueryFilter,
   EventRepositoryPort,
   PersistedEvent,
+  SessionEventMeta,
+  SessionVisibilityStats,
 } from '../../core/ports/persistence-port';
 import { mapPersistedEventRow, type RawEventRow } from './event-row-mapper';
 import type { SqliteDatabase } from './sqlite-database';
@@ -72,6 +74,14 @@ export class SqliteEventRepository implements EventRepositoryPort {
       clauses.push('rowid_seq > ?');
       params.push(filter.afterRowSeq);
     }
+    if (filter.fromOccurredAt !== undefined) {
+      clauses.push('occurred_at >= ?');
+      params.push(filter.fromOccurredAt);
+    }
+    if (filter.toOccurredAt !== undefined) {
+      clauses.push('occurred_at <= ?');
+      params.push(filter.toOccurredAt);
+    }
 
     const limit = filter.limit ?? 100;
     params.push(limit);
@@ -97,5 +107,179 @@ export class SqliteEventRepository implements EventRepositoryPort {
       .all(...params) as RawEventRow[];
 
     return rows.map((row) => mapPersistedEventRow(row));
+  }
+
+  listSessionEventMetas(
+    projectId: string,
+    sessionId: string,
+  ): readonly SessionEventMeta[] {
+    interface RawMetaRow {
+      readonly rowid_seq?: unknown;
+      readonly id?: unknown;
+      readonly occurred_at?: unknown;
+      readonly sequence?: unknown;
+      readonly type?: unknown;
+      readonly actor_kind?: unknown;
+    }
+
+    const rows = this.#db.connection
+      .prepare(
+        `SELECT rowid_seq, id, occurred_at, sequence, type, actor_kind
+         FROM events
+         WHERE project_id = ? AND session_id = ?
+         ORDER BY occurred_at ASC, rowid_seq ASC;`,
+      )
+      .all(projectId, sessionId) as RawMetaRow[];
+
+    const metas: SessionEventMeta[] = [];
+    for (const row of rows) {
+      if (
+        typeof row.rowid_seq !== 'number' ||
+        typeof row.id !== 'string' ||
+        typeof row.occurred_at !== 'string' ||
+        typeof row.type !== 'string'
+      ) {
+        continue;
+      }
+      metas.push({
+        rowSeq: row.rowid_seq,
+        id: row.id,
+        occurredAt: row.occurred_at,
+        ...(typeof row.sequence === 'number' ? { sequence: row.sequence } : {}),
+        type: row.type,
+        ...(typeof row.actor_kind === 'string'
+          ? { actorKind: row.actor_kind }
+          : {}),
+      });
+    }
+    return metas;
+  }
+
+  listDelegatedSubagentIds(projectId: string): ReadonlySet<string> {
+    interface RawDelegatedRow {
+      readonly to_agent_id?: unknown;
+    }
+
+    const rows = this.#db.connection
+      .prepare(
+        `SELECT DISTINCT json_extract(data_json, '$.toAgentId') AS to_agent_id
+         FROM events
+         WHERE project_id = ?
+           AND type = 'agent.delegated'
+           AND json_extract(data_json, '$.toAgentId') IS NOT NULL;`,
+      )
+      .all(projectId) as RawDelegatedRow[];
+
+    const ids = new Set<string>();
+    for (const row of rows) {
+      if (
+        typeof row.to_agent_id === 'string' &&
+        row.to_agent_id.trim().length > 0
+      ) {
+        ids.add(row.to_agent_id.trim());
+      }
+    }
+    return ids;
+  }
+
+  listUserPromptEvents(
+    projectId: string,
+    sessionId?: string,
+  ): readonly PersistedEvent[] {
+    const clauses: string[] = [
+      'project_id = ?',
+      "type = 'agent.message.received'",
+      "actor_kind = 'user'",
+    ];
+    const params: SQLInputValue[] = [projectId];
+    if (sessionId !== undefined) {
+      clauses.push('session_id = ?');
+      params.push(sessionId);
+    }
+
+    const rows = this.#db.connection
+      .prepare(
+        `SELECT rowid_seq, id, dedup_key, schema_version, project_id, session_id,
+                harness, adapter_version, original_event_type, source_path,
+                occurred_at, received_at, sequence, correlation_id, causation_id,
+                actor_id, actor_label, actor_kind, type, data_json, fidelity
+         FROM events
+         WHERE ${clauses.join(' AND ')}
+         ORDER BY occurred_at ASC, rowid_seq ASC;`,
+      )
+      .all(...params) as RawEventRow[];
+
+    return rows.map((row) => mapPersistedEventRow(row));
+  }
+
+  listSessionVisibilityStats(
+    projectId: string,
+  ): ReadonlyMap<string, SessionVisibilityStats> {
+    interface RawStatsRow {
+      readonly session_id?: unknown;
+      readonly has_non_diagnostic?: unknown;
+      readonly has_session_started?: unknown;
+      readonly has_diagnostic?: unknown;
+      readonly first_type?: unknown;
+      readonly first_actor_kind?: unknown;
+    }
+
+    const rows = this.#db.connection
+      .prepare(
+        `WITH agg AS (
+           SELECT
+             session_id,
+             MAX(CASE
+               WHEN type NOT IN ('adapter.diagnostic', 'session.started', 'session.completed', 'session.failed')
+               THEN 1 ELSE 0
+             END) AS has_non_diagnostic,
+             MAX(CASE WHEN type = 'session.started' THEN 1 ELSE 0 END) AS has_session_started,
+             MAX(CASE WHEN type = 'adapter.diagnostic' THEN 1 ELSE 0 END) AS has_diagnostic
+           FROM events
+           WHERE project_id = ? AND session_id IS NOT NULL
+           GROUP BY session_id
+         ),
+         first_ev AS (
+           SELECT
+             session_id,
+             type AS first_type,
+             actor_kind AS first_actor_kind,
+             ROW_NUMBER() OVER (
+               PARTITION BY session_id
+               ORDER BY occurred_at ASC, COALESCE(sequence, 9223372036854775807) ASC, rowid_seq ASC
+             ) AS rn
+           FROM events
+           WHERE project_id = ? AND session_id IS NOT NULL
+         )
+         SELECT
+           agg.session_id,
+           agg.has_non_diagnostic,
+           agg.has_session_started,
+           agg.has_diagnostic,
+           first_ev.first_type,
+           first_ev.first_actor_kind
+         FROM agg
+         LEFT JOIN first_ev ON first_ev.session_id = agg.session_id AND first_ev.rn = 1;`,
+      )
+      .all(projectId, projectId) as RawStatsRow[];
+
+    const result = new Map<string, SessionVisibilityStats>();
+    for (const row of rows) {
+      if (typeof row.session_id !== 'string') {
+        continue;
+      }
+      result.set(row.session_id, {
+        hasNonDiagnosticActivity: row.has_non_diagnostic === 1,
+        hasSessionStarted: row.has_session_started === 1,
+        hasDiagnostic: row.has_diagnostic === 1,
+        ...(typeof row.first_type === 'string'
+          ? { firstEventType: row.first_type }
+          : {}),
+        ...(typeof row.first_actor_kind === 'string'
+          ? { firstEventActorKind: row.first_actor_kind }
+          : {}),
+      });
+    }
+    return result;
   }
 }

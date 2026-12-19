@@ -182,6 +182,7 @@ export function ProjectsRail({
                           <button
                             type="button"
                             aria-current={selected ? 'true' : undefined}
+                            title={session.title ?? session.id}
                             className={
                               selected
                                 ? 'session-item-btn session-item-btn--active'
