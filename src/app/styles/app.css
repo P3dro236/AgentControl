@@ -4060,6 +4060,20 @@ body,
   outline-offset: -2px;
 }
 
+.graph-canvas--space-pan,
+.graph-canvas--space-pan .graph-actor,
+.graph-canvas--space-pan .graph-tool,
+.graph-canvas--space-pan .graph-edge {
+  cursor: grab;
+}
+
+.graph-canvas--space-pan.graph-canvas--panning,
+.graph-canvas--space-pan.graph-canvas--panning .graph-actor,
+.graph-canvas--space-pan.graph-canvas--panning .graph-tool,
+.graph-canvas--space-pan.graph-canvas--panning .graph-edge {
+  cursor: grabbing;
+}
+
 @media (max-width: 768px) {
   .workspace-body {
     flex-direction: column;

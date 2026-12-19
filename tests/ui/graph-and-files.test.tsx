@@ -1747,6 +1747,459 @@ describe('SessionGraphCanvas', () => {
       env.restore();
     }
   });
+
+  it('aplica inercia de pan com decaimento suave, para ao segurar e nao desliza apos pausa longa', () => {
+    const env = setupInteractiveMotionEnv(10_000);
+    try {
+      const graph = createGraphFixture();
+      render(
+        <SessionGraphCanvas
+          graph={graph}
+          loading={false}
+          layout="hierarchy"
+          selection={null}
+          onSelect={vi.fn()}
+          onChangeLayout={vi.fn()}
+          onRefresh={vi.fn()}
+        />,
+      );
+      const canvas = screen.getByTestId('graph-active-canvas');
+      const worldGroup = canvas.querySelector('svg > g');
+      const readPan = () => {
+        const match = /translate\(([-\d.]+),\s*([-\d.]+)\)/.exec(
+          worldGroup?.getAttribute('transform') ?? '',
+        );
+        return {
+          x: Number(match?.[1] ?? '0'),
+          y: Number(match?.[2] ?? '0'),
+        };
+      };
+
+      // 1. Flick rapido -> continua deslizando via rAF e hiberna ao parar.
+      fireEvent.pointerDown(canvas, {
+        button: 0,
+        pointerId: 80,
+        clientX: 100,
+        clientY: 100,
+      });
+      env.advanceTime(16);
+      fireEvent.pointerMove(canvas, {
+        pointerId: 80,
+        clientX: 130,
+        clientY: 100,
+      });
+      env.advanceTime(16);
+      fireEvent.pointerMove(canvas, {
+        pointerId: 80,
+        clientX: 165,
+        clientY: 100,
+      });
+      fireEvent.pointerUp(canvas, {
+        pointerId: 80,
+        clientX: 165,
+        clientY: 100,
+      });
+      const releasePan = readPan();
+      expect(releasePan.x).toBe(65);
+      expect(env.pendingFrames()).toBe(1);
+
+      env.flushRaf(2);
+      const glidingPan = readPan();
+      expect(glidingPan.x).toBeGreaterThan(releasePan.x);
+
+      // Segurar no meio do glide para imediatamente o momentum.
+      fireEvent.pointerDown(canvas, {
+        button: 0,
+        pointerId: 81,
+        clientX: 200,
+        clientY: 200,
+      });
+      const caughtPan = readPan();
+      env.flushRaf(30);
+      expect(readPan().x).toBe(caughtPan.x);
+      fireEvent.pointerUp(canvas, {
+        pointerId: 81,
+        clientX: 200,
+        clientY: 200,
+      });
+
+      // 1b. Segurar um card no meio do glide tambem interrompe imediatamente o momentum.
+      fireEvent.pointerDown(canvas, {
+        button: 0,
+        pointerId: 84,
+        clientX: 100,
+        clientY: 100,
+      });
+      env.advanceTime(16);
+      fireEvent.pointerMove(canvas, {
+        pointerId: 84,
+        clientX: 145,
+        clientY: 100,
+      });
+      fireEvent.pointerUp(canvas, {
+        pointerId: 84,
+        clientX: 145,
+        clientY: 100,
+      });
+      env.flushRaf(1);
+      const agentNode = screen.getByRole('button', {
+        name: 'Agente Coordinator',
+      });
+      fireEvent.pointerDown(agentNode, {
+        button: 0,
+        pointerId: 85,
+        clientX: 120,
+        clientY: 120,
+      });
+      const caughtByCard = readPan();
+      env.flushRaf(30);
+      expect(readPan().x).toBe(caughtByCard.x);
+      fireEvent.pointerUp(agentNode, {
+        pointerId: 85,
+        clientX: 120,
+        clientY: 120,
+      });
+
+      // 2. Segundo flick que hiberna naturalmente.
+      fireEvent.pointerDown(canvas, {
+        button: 0,
+        pointerId: 82,
+        clientX: 100,
+        clientY: 100,
+      });
+      env.advanceTime(16);
+      fireEvent.pointerMove(canvas, {
+        pointerId: 82,
+        clientX: 140,
+        clientY: 100,
+      });
+      fireEvent.pointerUp(canvas, {
+        pointerId: 82,
+        clientX: 140,
+        clientY: 100,
+      });
+      env.flushRaf(200);
+      expect(env.pendingFrames()).toBe(0);
+
+      // 3. Pausa > STALE_THROW_MS (110ms) antes de soltar -> sem inercia fantasma.
+      const beforeStale = readPan();
+      fireEvent.pointerDown(canvas, {
+        button: 0,
+        pointerId: 83,
+        clientX: 100,
+        clientY: 100,
+      });
+      env.advanceTime(16);
+      fireEvent.pointerMove(canvas, {
+        pointerId: 83,
+        clientX: 150,
+        clientY: 100,
+      });
+      env.advanceTime(180);
+      fireEvent.pointerUp(canvas, {
+        pointerId: 83,
+        clientX: 150,
+        clientY: 100,
+      });
+      expect(env.pendingFrames()).toBe(0);
+      expect(readPan().x).toBeCloseTo(beforeStale.x + 50, 1);
+    } finally {
+      env.restore();
+    }
+  });
+
+  it('acelera wheel em entalhes rapidos, trava ancora no espaco log e suporta Shift+Wheel/horizontal pan', () => {
+    const env = setupInteractiveMotionEnv(12_000);
+    try {
+      const graph = createGraphFixture();
+      render(
+        <SessionGraphCanvas
+          graph={graph}
+          loading={false}
+          layout="hierarchy"
+          selection={null}
+          onSelect={vi.fn()}
+          onChangeLayout={vi.fn()}
+          onRefresh={vi.fn()}
+        />,
+      );
+      const canvas = screen.getByTestId('graph-active-canvas');
+      Object.defineProperty(canvas, 'getBoundingClientRect', {
+        configurable: true,
+        value: () => ({
+          left: 0,
+          top: 0,
+          width: 800,
+          height: 600,
+          right: 800,
+          bottom: 600,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        }),
+      });
+      const worldGroup = canvas.querySelector('svg > g');
+      const parseTransform = () => {
+        const tf = worldGroup?.getAttribute('transform') ?? '';
+        const t = /translate\(([-\d.]+),\s*([-\d.]+)\)/.exec(tf);
+        const s = /scale\(([\d.]+)\)/.exec(tf);
+        return {
+          x: Number(t?.[1] ?? '0'),
+          y: Number(t?.[2] ?? '0'),
+          zoom: Number(s?.[1] ?? '1'),
+        };
+      };
+
+      const anchorX = 300;
+      const anchorY = 200;
+      // 1. Entalhe unico exato (1.15x/100px) e trava da ancora partindo de pan/zoom nao nulo.
+      act(() => {
+        canvas.dispatchEvent(
+          new WheelEvent('wheel', {
+            deltaY: -100,
+            clientX: anchorX,
+            clientY: anchorY,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      });
+      env.flushRaf(120);
+      const singleNotch = parseTransform();
+      expect(singleNotch.zoom).toBeCloseTo(1.15, 3);
+
+      // Reset streak (avanca > 180ms), aplica micro-scroll linear (< 40px) e verifica ancora nao nula.
+      env.advanceTime(300);
+      const worldBeforeMicro = {
+        wx: (anchorX - singleNotch.x) / singleNotch.zoom,
+        wy: (anchorY - singleNotch.y) / singleNotch.zoom,
+      };
+      act(() => {
+        canvas.dispatchEvent(
+          new WheelEvent('wheel', {
+            deltaY: -20,
+            clientX: anchorX,
+            clientY: anchorY,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      });
+      env.flushRaf(1);
+      const midMicro = parseTransform();
+      expect((anchorX - midMicro.x) / midMicro.zoom).toBeCloseTo(
+        worldBeforeMicro.wx,
+        0,
+      );
+      expect((anchorY - midMicro.y) / midMicro.zoom).toBeCloseTo(
+        worldBeforeMicro.wy,
+        0,
+      );
+      env.flushRaf(120);
+      const afterMicro = parseTransform();
+
+      // Dois entalhes rapidos consecutivos (dentro de 180ms) devem ir alem de afterMicro.zoom * 1.15^2.
+      env.advanceTime(300);
+      act(() => {
+        canvas.dispatchEvent(
+          new WheelEvent('wheel', {
+            deltaY: -100,
+            clientX: anchorX,
+            clientY: anchorY,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      });
+      env.advanceTime(40);
+      act(() => {
+        canvas.dispatchEvent(
+          new WheelEvent('wheel', {
+            deltaY: -100,
+            clientX: anchorX,
+            clientY: anchorY,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      });
+
+      // No frame intermediario, ponto do mundo sob (anchorX, anchorY) permanece travado.
+      env.flushRaf(1);
+      const mid = parseTransform();
+      expect((anchorX - mid.x) / mid.zoom).toBeCloseTo(worldBeforeMicro.wx, 0);
+      expect((anchorY - mid.y) / mid.zoom).toBeCloseTo(worldBeforeMicro.wy, 0);
+
+      env.flushRaf(120);
+      const zoomed = parseTransform();
+      expect(zoomed.zoom).toBeGreaterThan(afterMicro.zoom * 1.15 * 1.15);
+
+      // Shift+Wheel faz pan horizontal sem alterar zoom.
+      const beforeShift = parseTransform();
+      act(() => {
+        canvas.dispatchEvent(
+          new WheelEvent('wheel', {
+            deltaY: 80,
+            shiftKey: true,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      });
+      env.flushRaf(120);
+      const afterShift = parseTransform();
+      expect(afterShift.zoom).toBeCloseTo(beforeShift.zoom, 3);
+      expect(afterShift.x).toBeCloseTo(beforeShift.x - 80, 1);
+
+      // Scroll horizontal puro faz pan X sem alterar zoom.
+      const beforeHoriz = parseTransform();
+      act(() => {
+        canvas.dispatchEvent(
+          new WheelEvent('wheel', {
+            deltaX: 50,
+            deltaY: 0,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      });
+      env.flushRaf(120);
+      const afterHoriz = parseTransform();
+      expect(afterHoriz.zoom).toBeCloseTo(beforeHoriz.zoom, 3);
+      expect(afterHoriz.x).toBeCloseTo(beforeHoriz.x - 50, 1);
+    } finally {
+      env.restore();
+    }
+  });
+
+  it('permite pan com botao do meio e Espaco sobre cards, limpa Espaco no blur e faz fit no duplo clique', () => {
+    const graph = createGraphFixture();
+    const onSelectMock = vi.fn();
+    render(
+      <SessionGraphCanvas
+        graph={graph}
+        loading={false}
+        layout="hierarchy"
+        selection={null}
+        onSelect={onSelectMock}
+        onChangeLayout={vi.fn()}
+        onRefresh={vi.fn()}
+      />,
+    );
+    const canvas = screen.getByTestId('graph-active-canvas');
+    const agentNode = screen.getByRole('button', {
+      name: 'Agente Coordinator',
+    });
+    const worldGroup = canvas.querySelector('svg > g');
+    const readPanX = () =>
+      Number(
+        /translate\(([-\d.]+),/.exec(
+          worldGroup?.getAttribute('transform') ?? '',
+        )?.[1] ?? '0',
+      );
+    const readAgentX = () =>
+      Number(agentNode.querySelector('rect')?.getAttribute('x'));
+    const initialAgentX = readAgentX();
+
+    // Botao do meio sobre card faz pan REAL (pointerType: 'mouse', buttons: 4) sem mover o card nem limpar selecao.
+    fireEvent.pointerDown(agentNode, {
+      button: 1,
+      pointerId: 90,
+      pointerType: 'mouse',
+      buttons: 4,
+      clientX: 100,
+      clientY: 100,
+    });
+    fireEvent.pointerMove(canvas, {
+      pointerId: 90,
+      pointerType: 'mouse',
+      buttons: 4,
+      clientX: 160,
+      clientY: 100,
+    });
+    fireEvent.pointerUp(canvas, {
+      pointerId: 90,
+      pointerType: 'mouse',
+      buttons: 0,
+      clientX: 160,
+      clientY: 100,
+    });
+    expect(readPanX()).toBe(60);
+    expect(readAgentX()).toBe(initialAgentX);
+    expect(onSelectMock).not.toHaveBeenCalled();
+
+    // Clique simples do botao do meio no fundo nao limpa selecao.
+    fireEvent.pointerDown(canvas, {
+      button: 1,
+      pointerId: 92,
+      pointerType: 'mouse',
+      buttons: 4,
+      clientX: 10,
+      clientY: 10,
+    });
+    fireEvent.pointerUp(canvas, {
+      pointerId: 92,
+      pointerType: 'mouse',
+      buttons: 0,
+      clientX: 10,
+      clientY: 10,
+    });
+    expect(onSelectMock).not.toHaveBeenCalled();
+
+    // Foco em <g role="button"> ou Ctrl+Space NAO ativa modo space-pan.
+    agentNode.focus();
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' }));
+    });
+    expect(canvas.classList.contains('graph-canvas--space-pan')).toBe(false);
+    canvas.focus();
+    act(() => {
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', { code: 'Space', ctrlKey: true }),
+      );
+    });
+    expect(canvas.classList.contains('graph-canvas--space-pan')).toBe(false);
+
+    // Espaco + arraste esquerdo (buttons: 1) sobre card faz pan sem mover o card.
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' }));
+    });
+    expect(canvas.classList.contains('graph-canvas--space-pan')).toBe(true);
+    fireEvent.pointerDown(agentNode, {
+      button: 0,
+      pointerId: 91,
+      pointerType: 'mouse',
+      buttons: 1,
+      clientX: 100,
+      clientY: 100,
+    });
+    fireEvent.pointerMove(canvas, {
+      pointerId: 91,
+      pointerType: 'mouse',
+      buttons: 1,
+      clientX: 140,
+      clientY: 100,
+    });
+    fireEvent.pointerUp(canvas, {
+      pointerId: 91,
+      pointerType: 'mouse',
+      buttons: 0,
+      clientX: 140,
+      clientY: 100,
+    });
+    expect(readPanX()).toBe(100);
+    expect(readAgentX()).toBe(initialAgentX);
+
+    // Blur limpa modo Espaco.
+    act(() => {
+      window.dispatchEvent(new Event('blur'));
+    });
+    expect(canvas.classList.contains('graph-canvas--space-pan')).toBe(false);
+
+    // Duplo clique no fundo chama fitToView (reseta pan deslocado).
+    fireEvent.doubleClick(canvas);
+    expect(readPanX()).not.toBe(100);
+  });
 });
 
 describe('GraphInspectorPanel', () => {

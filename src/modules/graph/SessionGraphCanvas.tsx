@@ -64,8 +64,8 @@ interface CanvasViewState {
   readonly pan: Point2D;
 }
 
-const MIN_ZOOM = 0.4;
-const MAX_ZOOM = 1.8;
+const MIN_ZOOM = 0.25;
+const MAX_ZOOM = 2.6;
 const ZOOM_STEP = 0.15;
 const PAN_STEP = 40;
 const FIT_PADDING = 36;
@@ -118,6 +118,35 @@ function resolveHoverFromTarget(target: EventTarget | null): HoverState {
     return { actorId, toolId: null, edgeId: null };
   }
   return EMPTY_HOVER;
+}
+
+function isExpectedPointerCaptureError(error: unknown): boolean {
+  return (
+    (error instanceof DOMException || error instanceof Error) &&
+    (error.name === 'NotFoundError' || error.name === 'InvalidStateError')
+  );
+}
+
+function tryCapturePointer(element: Element | null, pointerId: number): void {
+  try {
+    element?.setPointerCapture?.(pointerId);
+  } catch (error) {
+    if (!isExpectedPointerCaptureError(error)) {
+      throw error;
+    }
+  }
+}
+
+function tryReleasePointer(element: Element | null, pointerId: number): void {
+  try {
+    if (element?.hasPointerCapture?.(pointerId)) {
+      element.releasePointerCapture(pointerId);
+    }
+  } catch (error) {
+    if (!isExpectedPointerCaptureError(error)) {
+      throw error;
+    }
+  }
 }
 
 function clampZoom(value: number): number {
@@ -232,6 +261,7 @@ export function SessionGraphCanvas({
 }: SessionGraphCanvasProps) {
   const [view, setView] = useState<CanvasViewState>(DEFAULT_VIEW);
   const [isPanning, setIsPanning] = useState(false);
+  const [isSpacePanning, setIsSpacePanning] = useState(false);
   const [connectorMode, setConnectorMode] =
     useState<ConnectorDisplayMode>('clean');
   const [snapEnabled, setSnapEnabled] = useState(false);
@@ -296,6 +326,12 @@ export function SessionGraphCanvas({
   const canvasRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<CanvasViewState>(DEFAULT_VIEW);
   const targetViewRef = useRef<CanvasViewState>(DEFAULT_VIEW);
+  const zoomAnchorRef = useRef<Point2D | null>(null);
+  const panVelocityRef = useRef<{ vx: number; vy: number }>({ vx: 0, vy: 0 });
+  const wheelStreakRef = useRef<{ dir: number; count: number; lastTs: number }>(
+    { dir: 0, count: 0, lastTs: 0 },
+  );
+  const spacePanRef = useRef(false);
   const overridesRef = useRef<StoredPositionsMap>(overridesByScope);
   const physicsRef = useRef<GraphPhysicsEngine | null>(null);
   const rafIdRef = useRef<number | null>(null);
@@ -304,10 +340,17 @@ export function SessionGraphCanvas({
   const tickRef = useRef<(nowMs: number) => void>(() => {});
   const panDragRef = useRef<{
     readonly pointerId: number;
+    readonly buttonMask: 1 | 4;
+    readonly isMiddlePan: boolean;
     readonly startX: number;
     readonly startY: number;
     readonly originX: number;
     readonly originY: number;
+    lastX: number;
+    lastY: number;
+    lastTs: number;
+    emaVx: number;
+    emaVy: number;
     moved: boolean;
   } | null>(null);
   const cardDragRef = useRef<{
@@ -365,12 +408,18 @@ export function SessionGraphCanvas({
     lastRafTsRef.current = null;
   }, []);
 
+  const stopCameraMomentum = useCallback(() => {
+    panVelocityRef.current = { vx: 0, vy: 0 };
+    zoomAnchorRef.current = null;
+  }, []);
+
   const commitViewImmediate = useCallback(
     (
       nextOrUpdater:
         | CanvasViewState
         | ((prev: CanvasViewState) => CanvasViewState),
     ) => {
+      stopCameraMomentum();
       const next =
         typeof nextOrUpdater === 'function'
           ? nextOrUpdater(viewRef.current)
@@ -379,7 +428,7 @@ export function SessionGraphCanvas({
       targetViewRef.current = next;
       setView(next);
     },
-    [],
+    [stopCameraMomentum],
   );
 
   const scheduleRaf = useCallback(() => {
@@ -394,6 +443,68 @@ export function SessionGraphCanvas({
     });
   }, []);
 
+  const animateViewTo = useCallback(
+    (
+      nextOrUpdater:
+        | CanvasViewState
+        | ((prev: CanvasViewState) => CanvasViewState),
+      options?: { readonly anchor?: Point2D | null },
+    ) => {
+      const next =
+        typeof nextOrUpdater === 'function'
+          ? nextOrUpdater(targetViewRef.current)
+          : nextOrUpdater;
+      panVelocityRef.current = { vx: 0, vy: 0 };
+      if (!isInteractiveMotionEnabled()) {
+        zoomAnchorRef.current = null;
+        viewRef.current = next;
+        targetViewRef.current = next;
+        setView(next);
+        return;
+      }
+      zoomAnchorRef.current = options?.anchor ?? null;
+      targetViewRef.current = next;
+      scheduleRaf();
+    },
+    [scheduleRaf],
+  );
+
+  const zoomAroundCenter = useCallback(
+    (targetZoomOrDelta: number, isAbsolute = false) => {
+      const container = canvasRef.current;
+      const rect = container?.getBoundingClientRect();
+      const width =
+        rect && rect.width > 0 ? rect.width : (container?.clientWidth ?? 0);
+      const height =
+        rect && rect.height > 0 ? rect.height : (container?.clientHeight ?? 0);
+      const hasCenter = width > 0 && height > 0;
+      const cx = width / 2;
+      const cy = height / 2;
+      animateViewTo(
+        (base) => {
+          const nextZoom = clampZoom(
+            isAbsolute ? targetZoomOrDelta : base.zoom + targetZoomOrDelta,
+          );
+          if (nextZoom === base.zoom) {
+            return base;
+          }
+          if (!hasCenter) {
+            return { zoom: nextZoom, pan: base.pan };
+          }
+          return {
+            zoom: nextZoom,
+            pan: {
+              x: roundPan(cx - (cx - base.pan.x) * (nextZoom / base.zoom)),
+              y: roundPan(cy - (cy - base.pan.y) * (nextZoom / base.zoom)),
+            },
+          };
+        },
+        { anchor: hasCenter ? { x: cx, y: cy } : null },
+      );
+    },
+    [animateViewTo],
+  );
+
   tickRef.current = (nowMs: number) => {
     rafIdRef.current = null;
     const dtMs =
@@ -401,29 +512,92 @@ export function SessionGraphCanvas({
         ? Math.max(0, nowMs - lastRafTsRef.current)
         : GRAPH_PHYSICS_CONFIG.FIXED_STEP_MS;
     lastRafTsRef.current = nowMs;
+    const dtSec = dtMs / 1000;
 
-    const curView = viewRef.current;
-    const targetView = targetViewRef.current;
-    const dz = targetView.zoom - curView.zoom;
-    const dx = targetView.pan.x - curView.pan.x;
-    const dy = targetView.pan.y - curView.pan.y;
     let cameraMoving = false;
-    if (Math.abs(dz) > 0.0005 || Math.abs(dx) > 0.05 || Math.abs(dy) > 0.05) {
-      const t =
-        1 - Math.exp(-(dtMs / 1000) * GRAPH_PHYSICS_CONFIG.CAMERA_LERP_RATE);
+    const panVel = panVelocityRef.current;
+    const panSpeed = Math.hypot(panVel.vx, panVel.vy);
+    if (
+      !panDragRef.current &&
+      panSpeed >= GRAPH_PHYSICS_CONFIG.CAMERA_STOP_SPEED
+    ) {
+      // Decaimento exponencial analítico (independente da taxa de quadros) para flick suave.
+      const k = GRAPH_PHYSICS_CONFIG.CAMERA_PAN_FRICTION;
+      const decay = Math.exp(-k * dtSec);
+      const factorMs = ((1 - decay) / k) * 1000;
+      const curView = viewRef.current;
+      const nextVx = panVel.vx * decay;
+      const nextVy = panVel.vy * decay;
+      const rawPanX = curView.pan.x + panVel.vx * factorMs;
+      const rawPanY = curView.pan.y + panVel.vy * factorMs;
+      const stopped =
+        Math.hypot(nextVx, nextVy) < GRAPH_PHYSICS_CONFIG.CAMERA_STOP_SPEED;
       const nextView: CanvasViewState = {
-        zoom: curView.zoom + dz * t,
-        pan: {
-          x: curView.pan.x + dx * t,
-          y: curView.pan.y + dy * t,
-        },
+        zoom: curView.zoom,
+        pan: stopped
+          ? { x: roundPan(rawPanX), y: roundPan(rawPanY) }
+          : { x: rawPanX, y: rawPanY },
       };
+      panVelocityRef.current = stopped
+        ? { vx: 0, vy: 0 }
+        : { vx: nextVx, vy: nextVy };
       viewRef.current = nextView;
+      targetViewRef.current = nextView;
       setView(nextView);
-      cameraMoving = true;
-    } else if (dz !== 0 || dx !== 0 || dy !== 0) {
-      viewRef.current = targetView;
-      setView(targetView);
+      cameraMoving = !stopped;
+    } else {
+      const curView = viewRef.current;
+      const targetView = targetViewRef.current;
+      const dz = targetView.zoom - curView.zoom;
+      const dx = targetView.pan.x - curView.pan.x;
+      const dy = targetView.pan.y - curView.pan.y;
+      if (Math.abs(dz) > 0.0005) {
+        const tZoom =
+          1 - Math.exp(-dtSec * GRAPH_PHYSICS_CONFIG.CAMERA_ZOOM_LERP_RATE);
+        const safeCur = Math.max(MIN_ZOOM, curView.zoom);
+        const safeTarget = Math.max(MIN_ZOOM, targetView.zoom);
+        const nextZoom =
+          safeCur * Math.exp(Math.log(safeTarget / safeCur) * tZoom);
+        const anchor = zoomAnchorRef.current;
+        const tPan =
+          1 - Math.exp(-dtSec * GRAPH_PHYSICS_CONFIG.CAMERA_PAN_LERP_RATE);
+        const nextPan = anchor
+          ? {
+              x:
+                anchor.x -
+                (anchor.x - targetView.pan.x) * (nextZoom / targetView.zoom),
+              y:
+                anchor.y -
+                (anchor.y - targetView.pan.y) * (nextZoom / targetView.zoom),
+            }
+          : {
+              x: curView.pan.x + dx * tPan,
+              y: curView.pan.y + dy * tPan,
+            };
+        const nextView: CanvasViewState = { zoom: nextZoom, pan: nextPan };
+        viewRef.current = nextView;
+        setView(nextView);
+        cameraMoving = true;
+      } else if (Math.abs(dx) > 0.05 || Math.abs(dy) > 0.05) {
+        const tPan =
+          1 - Math.exp(-dtSec * GRAPH_PHYSICS_CONFIG.CAMERA_PAN_LERP_RATE);
+        const nextView: CanvasViewState = {
+          zoom: targetView.zoom,
+          pan: {
+            x: curView.pan.x + dx * tPan,
+            y: curView.pan.y + dy * tPan,
+          },
+        };
+        viewRef.current = nextView;
+        setView(nextView);
+        cameraMoving = true;
+      } else if (dz !== 0 || dx !== 0 || dy !== 0) {
+        zoomAnchorRef.current = null;
+        viewRef.current = targetView;
+        setView(targetView);
+      } else {
+        zoomAnchorRef.current = null;
+      }
     }
 
     let physicsSleeping = true;
@@ -525,14 +699,22 @@ export function SessionGraphCanvas({
   );
 
   const fitToView = useCallback(
-    (targetScene?: PositionedGraphScene | null) => {
+    (
+      targetScene?: PositionedGraphScene | null,
+      options?: { readonly animate?: boolean },
+    ) => {
       const activeScene = targetScene ?? scene;
       if (!activeScene) {
         return;
       }
-      commitViewImmediate(computeFitView(activeScene, canvasRef.current));
+      const nextView = computeFitView(activeScene, canvasRef.current);
+      if (options?.animate) {
+        animateViewTo(nextView, { anchor: null });
+      } else {
+        commitViewImmediate(nextView);
+      }
     },
-    [scene, commitViewImmediate],
+    [scene, commitViewImmediate, animateViewTo],
   );
 
   // Detecta mudança de sessão/layout e cancela interações em andamento.
@@ -585,17 +767,72 @@ export function SessionGraphCanvas({
     }
     const onWheel = (event: globalThis.WheelEvent) => {
       event.preventDefault();
-      const normDeltaY =
+      panVelocityRef.current = { vx: 0, vy: 0 };
+      const scaleFactor =
         event.deltaMode === 1
-          ? event.deltaY * GRAPH_PHYSICS_CONFIG.WHEEL_LINE_HEIGHT_PX
+          ? GRAPH_PHYSICS_CONFIG.WHEEL_LINE_HEIGHT_PX
           : event.deltaMode === 2
-            ? event.deltaY * GRAPH_PHYSICS_CONFIG.WHEEL_PAGE_HEIGHT_PX
-            : event.deltaY;
-      if (normDeltaY === 0) {
+            ? GRAPH_PHYSICS_CONFIG.WHEEL_PAGE_HEIGHT_PX
+            : 1;
+      const normDeltaX = event.deltaX * scaleFactor;
+      const normDeltaY = event.deltaY * scaleFactor;
+      if (normDeltaX === 0 && normDeltaY === 0) {
         return;
       }
+      lastPointerRef.current = {
+        clientX: event.clientX,
+        clientY: event.clientY,
+      };
+
+      // Shift+Wheel ou scroll horizontal de trackpad faz pan suave no canvas.
+      if (
+        !event.ctrlKey &&
+        (event.shiftKey || Math.abs(normDeltaX) > Math.abs(normDeltaY))
+      ) {
+        const panDx =
+          normDeltaX !== 0
+            ? normDeltaX * GRAPH_PHYSICS_CONFIG.WHEEL_PAN_MULTIPLIER
+            : normDeltaY * GRAPH_PHYSICS_CONFIG.WHEEL_PAN_MULTIPLIER;
+        const panDy =
+          normDeltaX !== 0
+            ? normDeltaY * GRAPH_PHYSICS_CONFIG.WHEEL_PAN_MULTIPLIER
+            : 0;
+        animateViewTo(
+          (base) => ({
+            zoom: base.zoom,
+            pan: {
+              x: roundPan(base.pan.x - panDx),
+              y: roundPan(base.pan.y - panDy),
+            },
+          }),
+          { anchor: null },
+        );
+        return;
+      }
+
+      // Aceleração sutil apenas em entalhes rápidos consecutivos; entalhe único permanece exato (1.15x/100px).
+      const nowMs = getTimestampMs();
+      const absDeltaY = Math.abs(normDeltaY);
+      const dir = normDeltaY > 0 ? 1 : -1;
+      let boost = 1;
+      if (absDeltaY >= GRAPH_PHYSICS_CONFIG.WHEEL_STREAK_MIN_DELTA_PX) {
+        const prev = wheelStreakRef.current;
+        const nextCount =
+          prev.dir === dir &&
+          nowMs - prev.lastTs <= GRAPH_PHYSICS_CONFIG.WHEEL_STREAK_WINDOW_MS
+            ? prev.count + 1
+            : 1;
+        wheelStreakRef.current = { dir, count: nextCount, lastTs: nowMs };
+        boost = Math.min(
+          GRAPH_PHYSICS_CONFIG.WHEEL_STREAK_MAX_BOOST,
+          1 + (nextCount - 1) * GRAPH_PHYSICS_CONFIG.WHEEL_STREAK_BOOST_STEP,
+        );
+      } else {
+        wheelStreakRef.current = { dir: 0, count: 0, lastTs: nowMs };
+      }
+
       const factor = Math.exp(
-        -normDeltaY * GRAPH_PHYSICS_CONFIG.WHEEL_ZOOM_SENSITIVITY,
+        -normDeltaY * GRAPH_PHYSICS_CONFIG.WHEEL_ZOOM_SENSITIVITY * boost,
       );
       const rect = container.getBoundingClientRect();
       const hasRect = rect.width > 0 && rect.height > 0;
@@ -621,23 +858,13 @@ export function SessionGraphCanvas({
           }
         : { zoom: nextZoom, pan: base.pan };
 
-      lastPointerRef.current = {
-        clientX: event.clientX,
-        clientY: event.clientY,
-      };
-      targetViewRef.current = nextView;
-      if (isInteractiveMotionEnabled()) {
-        scheduleRaf();
-      } else {
-        viewRef.current = nextView;
-        setView(nextView);
-      }
+      animateViewTo(nextView, { anchor: hasRect ? { x: mx, y: my } : null });
     };
     container.addEventListener('wheel', onWheel, { passive: false });
     return () => {
       container.removeEventListener('wheel', onWheel);
     };
-  }, [loading, isEmpty, scheduleRaf]);
+  }, [loading, isEmpty, animateViewTo]);
 
   // Reconcilia hover após o commit do SVG transform (wheel lerp, zoom e pan por teclado).
   useEffect(() => {
@@ -657,6 +884,75 @@ export function SessionGraphCanvas({
     }
     syncHoverFromTarget(document.elementFromPoint(pos.clientX, pos.clientY));
   }, [view, syncHoverFromTarget]);
+
+  const clearSpacePan = useCallback(() => {
+    if (spacePanRef.current) {
+      spacePanRef.current = false;
+      setIsSpacePanning(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const handleKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (
+        event.code !== 'Space' ||
+        event.repeat ||
+        event.defaultPrevented ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey ||
+        !canvasRef.current
+      ) {
+        return;
+      }
+      const active = document.activeElement;
+      if (
+        active &&
+        (active.tagName === 'INPUT' ||
+          active.tagName === 'TEXTAREA' ||
+          active.tagName === 'SELECT' ||
+          active.tagName === 'BUTTON' ||
+          active.tagName === 'A' ||
+          active.tagName === 'SUMMARY' ||
+          (active as HTMLElement).isContentEditable ||
+          Boolean(
+            active.closest(
+              '[role="dialog"], [role="button"], [role="tab"], [role="menuitem"], [role="checkbox"], [role="switch"], [role="option"], [role="radio"]',
+            ),
+          ))
+      ) {
+        return;
+      }
+      if (
+        active &&
+        active !== document.body &&
+        active !== document.documentElement &&
+        !canvasRef.current.contains(active)
+      ) {
+        return;
+      }
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) {
+        return;
+      }
+      event.preventDefault();
+      spacePanRef.current = true;
+      setIsSpacePanning(true);
+    };
+    const handleKeyUp = (event: globalThis.KeyboardEvent) => {
+      if (event.code === 'Space') {
+        clearSpacePan();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
+    window.addEventListener('blur', clearSpacePan);
+    return () => {
+      clearSpacePan();
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keyup', handleKeyUp);
+      window.removeEventListener('blur', clearSpacePan);
+    };
+  }, [clearSpacePan]);
 
   useEffect(() => {
     const handleVisibilityChange = () => {
@@ -746,6 +1042,8 @@ export function SessionGraphCanvas({
       persistStoredPositions(overridesRef.current);
       setOverridesByScope(overridesRef.current);
     }
+    stopCameraMomentum();
+    clearSpacePan();
     setDraggingKey(null);
     setIsPanning(false);
     setAlignmentGuides([]);
@@ -753,7 +1051,13 @@ export function SessionGraphCanvas({
     clearHover();
     commitCollidedKeys([]);
     physicsRef.current = new GraphPhysicsEngine();
-  }, [clearPendingDragListeners, clearHover, commitCollidedKeys]);
+  }, [
+    clearPendingDragListeners,
+    stopCameraMomentum,
+    clearSpacePan,
+    clearHover,
+    commitCollidedKeys,
+  ]);
 
   useEffect(() => {
     if (loading || isEmpty) {
@@ -773,10 +1077,12 @@ export function SessionGraphCanvas({
     originX: number,
     originY: number,
   ) => {
-    if (event.button !== 0) {
+    if (event.button !== 0 || spacePanRef.current) {
       return;
     }
     event.stopPropagation();
+    stopCameraMomentum();
+    targetViewRef.current = viewRef.current;
     if (hoverRef.current.edgeId !== null) {
       clearHover();
     }
@@ -833,24 +1139,40 @@ export function SessionGraphCanvas({
   };
 
   const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0) {
+    const isMiddlePan = event.button === 1;
+    const isSpacePan = spacePanRef.current && event.button === 0;
+    if (!isMiddlePan && !isSpacePan && event.button !== 0) {
       return;
     }
-    const target = event.target as Element | null;
-    if (target?.closest('.graph-actor, .graph-tool, .graph-edge')) {
-      return;
+    if (!isMiddlePan && !isSpacePan) {
+      const target = event.target as Element | null;
+      if (target?.closest('.graph-actor, .graph-tool, .graph-edge')) {
+        return;
+      }
+    } else {
+      event.preventDefault();
     }
+    stopCameraMomentum();
+    targetViewRef.current = viewRef.current;
     clearHover();
+    const nowMs = getTimestampMs();
     panDragRef.current = {
       pointerId: event.pointerId,
+      buttonMask: isMiddlePan ? 4 : 1,
+      isMiddlePan,
       startX: event.clientX,
       startY: event.clientY,
       originX: viewRef.current.pan.x,
       originY: viewRef.current.pan.y,
+      lastX: event.clientX,
+      lastY: event.clientY,
+      lastTs: nowMs,
+      emaVx: 0,
+      emaVy: 0,
       moved: false,
     };
     setIsPanning(true);
-    event.currentTarget.setPointerCapture?.(event.pointerId);
+    tryCapturePointer(event.currentTarget, event.pointerId);
   };
 
   const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
@@ -858,7 +1180,8 @@ export function SessionGraphCanvas({
       clientX: event.clientX,
       clientY: event.clientY,
     };
-    if (event.pointerType === 'mouse' && (event.buttons & 1) === 0) {
+    const requiredMask = panDragRef.current?.buttonMask ?? 1;
+    if (event.pointerType === 'mouse' && (event.buttons & requiredMask) === 0) {
       if (cardDragRef.current || panDragRef.current) {
         endPointerInteraction(event);
       } else {
@@ -879,7 +1202,7 @@ export function SessionGraphCanvas({
       if (!cardDrag.captured) {
         cardDrag.captured = true;
         clearPendingDragListeners();
-        canvasRef.current?.setPointerCapture?.(event.pointerId);
+        tryCapturePointer(canvasRef.current, event.pointerId);
       }
 
       const prev = overridesRef.current;
@@ -1060,6 +1383,23 @@ export function SessionGraphCanvas({
     if (!drag.moved && Math.hypot(dx, dy) >= DRAG_THRESHOLD) {
       drag.moved = true;
     }
+    const nowMs = getTimestampMs();
+    const dtMs = Math.max(1, nowMs - drag.lastTs);
+    const maxV = GRAPH_PHYSICS_CONFIG.CAMERA_MAX_FLICK_SPEED;
+    const rawVx = Math.max(
+      -maxV,
+      Math.min(maxV, (event.clientX - drag.lastX) / dtMs),
+    );
+    const rawVy = Math.max(
+      -maxV,
+      Math.min(maxV, (event.clientY - drag.lastY) / dtMs),
+    );
+    const w = GRAPH_PHYSICS_CONFIG.CAMERA_PAN_EMA_WEIGHT;
+    drag.emaVx = drag.emaVx * (1 - w) + rawVx * w;
+    drag.emaVy = drag.emaVy * (1 - w) + rawVy * w;
+    drag.lastX = event.clientX;
+    drag.lastY = event.clientY;
+    drag.lastTs = nowMs;
     commitViewImmediate((prev) => ({
       zoom: prev.zoom,
       pan: { x: drag.originX + dx, y: drag.originY + dy },
@@ -1080,11 +1420,8 @@ export function SessionGraphCanvas({
       if (!usedPhysics) {
         commitCollidedKeys([]);
       }
-      if (
-        wasCaptured &&
-        event.currentTarget.hasPointerCapture?.(event.pointerId)
-      ) {
-        event.currentTarget.releasePointerCapture(event.pointerId);
+      if (wasCaptured) {
+        tryReleasePointer(event.currentTarget, event.pointerId);
       }
       if (didMove) {
         suppressClickKeyRef.current = draggedKey;
@@ -1126,15 +1463,32 @@ export function SessionGraphCanvas({
       return;
     }
     const didPan = drag.moved;
+    const wasMiddlePan = drag.isMiddlePan;
     panDragRef.current = null;
     setIsPanning(false);
-    if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
+    tryReleasePointer(event.currentTarget, event.pointerId);
     if (event.type === 'pointerup') {
       syncHoverAtPoint(event.clientX, event.clientY, event.target);
       if (!didPan) {
-        onSelect(null);
+        if (!wasMiddlePan) {
+          onSelect(null);
+        }
+      } else if (isInteractiveMotionEnabled()) {
+        const nowMs = getTimestampMs();
+        const ageMs = nowMs - drag.lastTs;
+        const speed = Math.hypot(drag.emaVx, drag.emaVy);
+        if (
+          ageMs <= GRAPH_PHYSICS_CONFIG.STALE_THROW_MS &&
+          speed >= GRAPH_PHYSICS_CONFIG.CAMERA_MIN_FLICK_SPEED
+        ) {
+          const cap = GRAPH_PHYSICS_CONFIG.CAMERA_MAX_FLICK_SPEED;
+          const scale = speed > cap ? cap / speed : 1;
+          panVelocityRef.current = {
+            vx: drag.emaVx * scale,
+            vy: drag.emaVy * scale,
+          };
+          scheduleRaf();
+        }
       }
     } else {
       clearHover();
@@ -1147,43 +1501,37 @@ export function SessionGraphCanvas({
     }
     if (event.key === 'ArrowLeft') {
       event.preventDefault();
-      commitViewImmediate((v) => ({
+      animateViewTo((v) => ({
         ...v,
         pan: { x: v.pan.x + PAN_STEP, y: v.pan.y },
       }));
     } else if (event.key === 'ArrowRight') {
       event.preventDefault();
-      commitViewImmediate((v) => ({
+      animateViewTo((v) => ({
         ...v,
         pan: { x: v.pan.x - PAN_STEP, y: v.pan.y },
       }));
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
-      commitViewImmediate((v) => ({
+      animateViewTo((v) => ({
         ...v,
         pan: { x: v.pan.x, y: v.pan.y + PAN_STEP },
       }));
     } else if (event.key === 'ArrowDown') {
       event.preventDefault();
-      commitViewImmediate((v) => ({
+      animateViewTo((v) => ({
         ...v,
         pan: { x: v.pan.x, y: v.pan.y - PAN_STEP },
       }));
     } else if (event.key === '0' || event.key === 'r' || event.key === 'R') {
       event.preventDefault();
-      fitToView();
+      fitToView(undefined, { animate: true });
     } else if (event.key === '+' || event.key === '=') {
       event.preventDefault();
-      commitViewImmediate((v) => ({
-        ...v,
-        zoom: clampZoom(v.zoom + ZOOM_STEP),
-      }));
+      zoomAroundCenter(ZOOM_STEP);
     } else if (event.key === '-') {
       event.preventDefault();
-      commitViewImmediate((v) => ({
-        ...v,
-        zoom: clampZoom(v.zoom - ZOOM_STEP),
-      }));
+      zoomAroundCenter(-ZOOM_STEP);
     }
   };
 
@@ -1335,7 +1683,8 @@ export function SessionGraphCanvas({
   }, [scene, draggingKey]);
 
   const isLodCompact = view.zoom < GRAPH_PHYSICS_CONFIG.LOD_COMPACT_ZOOM;
-  const gridStep = GRAPH_GRID_SNAP * view.zoom;
+  const gridPitch = view.zoom < 0.5 ? GRAPH_GRID_SNAP * 2 : GRAPH_GRID_SNAP;
+  const gridStep = gridPitch * view.zoom;
   const dotRadius = Math.max(0.85, Math.min(1.5, 1.2 * view.zoom));
   const dotOpacity = Math.max(0.28, Math.min(0.6, view.zoom * 0.58));
 
@@ -1358,20 +1707,10 @@ export function SessionGraphCanvas({
           onChangeConnectorMode={setConnectorMode}
           onToggleSnap={() => setSnapEnabled((s) => !s)}
           onResetLayout={handleResetLayout}
-          onZoomIn={() =>
-            commitViewImmediate((v) => ({
-              ...v,
-              zoom: clampZoom(v.zoom + ZOOM_STEP),
-            }))
-          }
-          onZoomOut={() =>
-            commitViewImmediate((v) => ({
-              ...v,
-              zoom: clampZoom(v.zoom - ZOOM_STEP),
-            }))
-          }
-          onResetZoom={() => commitViewImmediate(DEFAULT_VIEW)}
-          onFitToView={() => fitToView()}
+          onZoomIn={() => zoomAroundCenter(ZOOM_STEP)}
+          onZoomOut={() => zoomAroundCenter(-ZOOM_STEP)}
+          onResetZoom={() => animateViewTo(DEFAULT_VIEW, { anchor: null })}
+          onFitToView={() => fitToView(undefined, { animate: true })}
           onRefresh={onRefresh}
           onClearSession={onClearSession}
         />
@@ -1423,11 +1762,14 @@ export function SessionGraphCanvas({
         <div
           ref={canvasRef}
           role="application"
-          className={
-            isPanning || draggingKey
-              ? 'graph-canvas graph-canvas--pannable graph-canvas--panning'
-              : 'graph-canvas graph-canvas--pannable'
-          }
+          className={[
+            'graph-canvas',
+            'graph-canvas--pannable',
+            isPanning || draggingKey ? 'graph-canvas--panning' : '',
+            isSpacePanning ? 'graph-canvas--space-pan' : '',
+          ]
+            .filter(Boolean)
+            .join(' ')}
           data-testid="graph-active-canvas"
           // biome-ignore lint/a11y/noNoninteractiveTabindex: canvas interativo de pan/zoom por teclado
           tabIndex={0}
@@ -1438,6 +1780,13 @@ export function SessionGraphCanvas({
           onPointerCancel={endPointerInteraction}
           onPointerLeave={clearHoverAndPointer}
           onLostPointerCapture={endPointerInteraction}
+          onDoubleClick={(event) => {
+            const target = event.target as Element | null;
+            if (target?.closest('.graph-actor, .graph-tool, .graph-edge')) {
+              return;
+            }
+            fitToView(undefined, { animate: true });
+          }}
           onKeyDown={handleCanvasKeyDown}
         >
           <svg
