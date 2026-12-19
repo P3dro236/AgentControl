@@ -254,7 +254,12 @@ export function ProjectFilesPanel({
             <button
               type="button"
               className="rail-action-btn"
-              onClick={() => void loadTree(project.id)}
+              onClick={() => {
+                void loadTree(project.id);
+                if (selectedPath) {
+                  void loadDiff(project.id, selectedPath);
+                }
+              }}
             >
               Atualizar
             </button>

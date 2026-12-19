@@ -104,6 +104,8 @@ describe('project-files-inspector (arvore e diffs honestos)', () => {
       '-option',
       '/etc/passwd',
       'a\0b',
+      'a\nb',
+      'a\rb',
       'file.txt:stream',
       '',
     ]) {
@@ -187,8 +189,15 @@ describe('project-files-inspector (arvore e diffs honestos)', () => {
     expect(unchanged.status).toBe('unchanged');
 
     const untracked = inspectProjectFileDiff(subProject, 'src/new.ts');
-    expect(untracked.status).toBe('unavailable');
-    expect(untracked.reason).toBe('NO_PREVIOUS_VERSION');
+    expect(untracked.status).toBe('available');
+    expect(untracked.baseLabel).toBe('Novo arquivo');
+    expect(untracked.targetLabel).toBe('Working Tree');
+    expect(untracked.addedLines).toBe(1);
+    expect(untracked.removedLines).toBe(0);
+
+    const missing = inspectProjectFileDiff(subProject, 'src/does-not-exist.ts');
+    expect(missing.status).toBe('unavailable');
+    expect(missing.reason).toBe('NO_PREVIOUS_VERSION');
 
     const binary = inspectProjectFileDiff(subProject, 'src/bin.dat');
     expect(binary.status).toBe('binary');
@@ -238,5 +247,304 @@ describe('project-files-inspector (arvore e diffs honestos)', () => {
     expect(slugDiff.status).toBe('available');
     expect(slugDiff.addedLines).toBe(1);
     expect(slugDiff.removedLines).toBe(1);
-  });
+  }, 15_000);
+
+  it('mostra diff do ultimo commit para alteracoes ja commitadas (modificado, criado, renomeado, removido e grande porte)', () => {
+    const repo = makeTempDir('ac-git-committed-');
+    mkdirSync(join(repo, 'packages', 'app', 'src'), { recursive: true });
+    const largeInitial = Array.from(
+      { length: 1_200 },
+      (_, i) => `export const line_${i} = ${i};`,
+    ).join('\n');
+
+    writeFileSync(
+      join(repo, 'packages', 'app', 'src', 'root-only.ts'),
+      'export const rootOnly = true;\n',
+      'utf8',
+    );
+    writeFileSync(
+      join(repo, 'packages', 'app', 'src', 'app.ts'),
+      'export const version = 1;\n',
+      'utf8',
+    );
+    writeFileSync(
+      join(repo, 'packages', 'app', 'src', 'legacy.ts'),
+      'export const legacy = 1;\n',
+      'utf8',
+    );
+    writeFileSync(
+      join(repo, 'packages', 'app', 'src', 'old-name.ts'),
+      'export const label = "before";\nexport const keep = 1;\nexport const keep2 = 2;\nexport const keep3 = 3;\n',
+      'utf8',
+    );
+    writeFileSync(
+      join(repo, 'packages', 'app', 'src', 'large.ts'),
+      `${largeInitial}\n`,
+      'utf8',
+    );
+
+    git(repo, ['init']);
+    git(repo, ['add', '.']);
+    git(repo, [
+      '-c',
+      'user.name=Test',
+      '-c',
+      'user.email=test@example.com',
+      '-c',
+      'commit.gpgsign=false',
+      'commit',
+      '-m',
+      'init',
+    ]);
+
+    // Segundo commit: modifica app.ts, cria added.ts, remove legacy.ts, renomeia old-name.ts -> renamed.ts,
+    // e altera topo + fim de large.ts (1200 linhas -> excede 600k celulas da matriz LCS).
+    writeFileSync(
+      join(repo, 'packages', 'app', 'src', 'app.ts'),
+      'export const version = 2;\nexport const extra = true;\n',
+      'utf8',
+    );
+    writeFileSync(
+      join(repo, 'packages', 'app', 'src', 'added.ts'),
+      'export const added = 1;\nexport const added2 = 2;\n',
+      'utf8',
+    );
+    unlinkSync(join(repo, 'packages', 'app', 'src', 'legacy.ts'));
+    unlinkSync(join(repo, 'packages', 'app', 'src', 'old-name.ts'));
+    writeFileSync(
+      join(repo, 'packages', 'app', 'src', 'renamed.ts'),
+      'export const label = "after";\nexport const keep = 1;\nexport const keep2 = 2;\nexport const keep3 = 3;\n',
+      'utf8',
+    );
+    const largeUpdated = largeInitial
+      .replace('export const line_0 = 0;', 'export const line_0 = 999;')
+      .replace(
+        'export const line_1199 = 1199;',
+        'export const line_1199 = 2000;',
+      );
+    writeFileSync(
+      join(repo, 'packages', 'app', 'src', 'large.ts'),
+      `${largeUpdated}\n`,
+      'utf8',
+    );
+
+    git(repo, ['add', '-A']);
+    git(repo, [
+      '-c',
+      'user.name=Test',
+      '-c',
+      'user.email=test@example.com',
+      '-c',
+      'commit.gpgsign=false',
+      'commit',
+      '-m',
+      'second commit',
+    ]);
+
+    const subProject = makeProject(join(repo, 'packages', 'app'));
+
+    // Arquivo intocado desde o commit inicial segue unchanged.
+    const rootOnly = inspectProjectFileDiff(subProject, 'src/root-only.ts');
+    expect(rootOnly.status).toBe('unchanged');
+
+    // Modificado e commitado: fallback para o ultimo commit que tocou o arquivo.
+    const committedMod = inspectProjectFileDiff(subProject, 'src/app.ts');
+    expect(committedMod.status).toBe('available');
+    expect(committedMod.baseLabel).toMatch(/^Commit [0-9a-f]{7}$/);
+    expect(committedMod.targetLabel).toMatch(/^Commit [0-9a-f]{7}$/);
+    expect(committedMod.addedLines).toBe(2);
+    expect(committedMod.removedLines).toBe(1);
+
+    // Criado em commit posterior a raiz: mostra linhas adicionadas.
+    const committedAdd = inspectProjectFileDiff(subProject, 'src/added.ts');
+    expect(committedAdd.status).toBe('available');
+    expect(committedAdd.baseLabel).toBe('Novo arquivo');
+    expect(committedAdd.targetLabel).toMatch(/^Commit [0-9a-f]{7}$/);
+    expect(committedAdd.addedLines).toBe(2);
+    expect(committedAdd.removedLines).toBe(0);
+
+    // Removido e commitado: mostra linhas removidas do commit pai.
+    const committedDel = inspectProjectFileDiff(subProject, 'src/legacy.ts');
+    expect(committedDel.status).toBe('available');
+    expect(committedDel.isDeleted).toBe(true);
+    expect(committedDel.targetLabel).toContain('(removido)');
+    expect(committedDel.removedLines).toBe(1);
+
+    // Renomeado + modificado e commitado: resolve caminho anterior e exibe diff real.
+    const committedRen = inspectProjectFileDiff(subProject, 'src/renamed.ts');
+    expect(committedRen.status).toBe('available');
+    expect(committedRen.baseLabel).toContain('old-name.ts');
+    expect(committedRen.addedLines).toBe(1);
+    expect(committedRen.removedLines).toBe(1);
+
+    // Arquivo grande com edicoes no inicio e no fim (>600k celulas LCS): fallback git diff.
+    const committedLarge = inspectProjectFileDiff(subProject, 'src/large.ts');
+    expect(committedLarge.status).toBe('available');
+    expect(committedLarge.hunks).toHaveLength(2);
+    expect(committedLarge.addedLines).toBe(2);
+    expect(committedLarge.removedLines).toBe(2);
+
+    // Edicao nao commitada no Working Tree tem prioridade sobre o ultimo commit.
+    writeFileSync(
+      join(repo, 'packages', 'app', 'src', 'app.ts'),
+      'export const version = 3;\nexport const extra = true;\n',
+      'utf8',
+    );
+    const workingTreeMod = inspectProjectFileDiff(subProject, 'src/app.ts');
+    expect(workingTreeMod.status).toBe('available');
+    expect(workingTreeMod.baseLabel).toBe('HEAD');
+    expect(workingTreeMod.targetLabel).toBe('Working Tree');
+    expect(workingTreeMod.addedLines).toBe(1);
+    expect(workingTreeMod.removedLines).toBe(1);
+
+    // Fallback git diff tambem funciona para edicao extensa nao commitada no Working Tree.
+    const workingLarge = largeUpdated
+      .replace('export const line_0 = 999;', 'export const line_0 = 1000;')
+      .replace(
+        'export const line_1199 = 2000;',
+        'export const line_1199 = 2001;',
+      );
+    writeFileSync(
+      join(repo, 'packages', 'app', 'src', 'large.ts'),
+      `${workingLarge}\n`,
+      'utf8',
+    );
+    const workingLargeDiff = inspectProjectFileDiff(subProject, 'src/large.ts');
+    expect(workingLargeDiff.status).toBe('available');
+    expect(workingLargeDiff.baseLabel).toBe('HEAD');
+    expect(workingLargeDiff.targetLabel).toBe('Working Tree');
+    expect(workingLargeDiff.hunks).toHaveLength(2);
+  }, 15_000);
+
+  it('suporta caminhos com espacos, colisao de prefixo, case canonico no Windows, merge --no-ff e HEAD sem commits', () => {
+    // 1. Repositorio com HEAD sem commits (unborn HEAD) e arquivo vazio (0 bytes).
+    const unbornRepo = makeTempDir('ac-git-unborn-');
+    git(unbornRepo, ['init']);
+    writeFileSync(
+      join(unbornRepo, 'draft.ts'),
+      'export const x = 1;\n',
+      'utf8',
+    );
+    writeFileSync(join(unbornRepo, 'empty.ts'), '', 'utf8');
+    const unbornProject = makeProject(unbornRepo);
+
+    const unbornDraft = inspectProjectFileDiff(unbornProject, 'draft.ts');
+    expect(unbornDraft.status).toBe('available');
+    expect(unbornDraft.baseLabel).toBe('Novo arquivo');
+    expect(unbornDraft.targetLabel).toBe('Working Tree');
+    expect(unbornDraft.addedLines).toBe(1);
+
+    const emptyUntracked = inspectProjectFileDiff(unbornProject, 'empty.ts');
+    expect(emptyUntracked.status).toBe('unchanged');
+
+    // 2. Monorepo e nomes de arquivos com espacos + colisao de prefixo + merge --no-ff.
+    const repo = makeTempDir('ac-git-spaces-');
+    const subRoot = join(repo, 'packages', 'my app');
+    mkdirSync(join(subRoot, 'docs'), { recursive: true });
+    writeFileSync(join(subRoot, 'docs', 'meu'), 'pequeno\n', 'utf8');
+    writeFileSync(
+      join(subRoot, 'docs', 'meu relatorio.txt'),
+      'a'.repeat(300 * 1024),
+      'utf8',
+    );
+    writeFileSync(
+      join(subRoot, 'docs', 'Meu Guia.md'),
+      '# Guia\nlinha 1\nlinha 2\nlinha 3\n',
+      'utf8',
+    );
+    writeFileSync(
+      join(subRoot, 'docs', 'Antigo Nome.md'),
+      'conteudo A\nlinha B\nlinha C\nlinha D\n',
+      'utf8',
+    );
+
+    const gitCommit = (msg: string) =>
+      git(repo, [
+        '-c',
+        'user.name=Test',
+        '-c',
+        'user.email=test@example.com',
+        '-c',
+        'commit.gpgsign=false',
+        'commit',
+        '-m',
+        msg,
+      ]);
+
+    git(repo, ['init']);
+    git(repo, ['add', '.']);
+    gitCommit('init');
+
+    const subProject = makeProject(subRoot);
+
+    // Arquivo rastreado com espaco no caminho e sem alteracoes desde a raiz -> unchanged (nunca Novo arquivo).
+    const unchangedWithSpace = inspectProjectFileDiff(
+      subProject,
+      'docs/Meu Guia.md',
+    );
+    expect(unchangedWithSpace.status).toBe('unchanged');
+
+    // Colisao de prefixo ("docs/meu" pequeno vs "docs/meu relatorio.txt" > 256 KB) deve retornar too-large.
+    const prefixCollision = inspectProjectFileDiff(
+      subProject,
+      'docs/meu relatorio.txt',
+    );
+    expect(prefixCollision.status).toBe('too-large');
+    expect(prefixCollision.reason).toBe('FILE_TOO_LARGE');
+
+    // Cria branch de feature, modifica arquivo com espaco e renomeia outro arquivo com espaco, depois faz merge --no-ff.
+    git(repo, ['checkout', '-b', 'feat-space']);
+    writeFileSync(
+      join(subRoot, 'docs', 'Meu Guia.md'),
+      '# Guia Atualizado\nlinha 1\nlinha 2\nlinha 3\n',
+      'utf8',
+    );
+    unlinkSync(join(subRoot, 'docs', 'Antigo Nome.md'));
+    writeFileSync(
+      join(subRoot, 'docs', 'Novo Nome.md'),
+      'conteudo A editado\nlinha B\nlinha C\nlinha D\n',
+      'utf8',
+    );
+    git(repo, ['add', '-A']);
+    gitCommit('edit and rename spaced files');
+
+    git(repo, ['checkout', '-']);
+    git(repo, [
+      '-c',
+      'user.name=Test',
+      '-c',
+      'user.email=test@example.com',
+      '-c',
+      'commit.gpgsign=false',
+      'merge',
+      '--no-ff',
+      'feat-space',
+      '-m',
+      'merge feat-space',
+    ]);
+
+    const mergedMod = inspectProjectFileDiff(subProject, 'docs/Meu Guia.md');
+    expect(mergedMod.status).toBe('available');
+    expect(mergedMod.baseLabel).toMatch(/^Commit [0-9a-f]{7}$/);
+    expect(mergedMod.addedLines).toBe(1);
+    expect(mergedMod.removedLines).toBe(1);
+
+    const mergedRename = inspectProjectFileDiff(
+      subProject,
+      'docs/Novo Nome.md',
+    );
+    expect(mergedRename.status).toBe('available');
+    expect(mergedRename.baseLabel).toContain('Antigo Nome.md');
+    expect(mergedRename.addedLines).toBe(1);
+    expect(mergedRename.removedLines).toBe(1);
+
+    // No Windows (FS case-insensitive), entrada com case divergente resolve o caminho canonico no Git.
+    if (process.platform === 'win32') {
+      const wrongCase = inspectProjectFileDiff(subProject, 'DOCS/MEU GUIA.MD');
+      expect(wrongCase.status).toBe('available');
+      expect(wrongCase.baseLabel).toMatch(/^Commit [0-9a-f]{7}$/);
+      expect(wrongCase.addedLines).toBe(1);
+      expect(wrongCase.removedLines).toBe(1);
+    }
+  }, 15_000);
 });

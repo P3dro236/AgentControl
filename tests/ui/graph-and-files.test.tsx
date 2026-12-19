@@ -1960,6 +1960,22 @@ describe('ProjectFilesPanel', () => {
     fireEvent.click(treeFileBtn);
     expect(await screen.findByText('Sem alterações pendentes')).toBeTruthy();
     expect(screen.queryByText('Sem alterações.')).toBeNull();
+
+    // Clicar em Atualizar recarrega arvore e tambem o diff do arquivo selecionado.
+    const bridge = (
+      window as {
+        agentControl?: {
+          listProjectFiles: ReturnType<typeof vi.fn>;
+          getProjectFileDiff: ReturnType<typeof vi.fn>;
+        };
+      }
+    ).agentControl;
+    expect(bridge?.getProjectFileDiff).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Atualizar' }));
+    await waitFor(() => {
+      expect(bridge?.listProjectFiles).toHaveBeenCalledTimes(2);
+      expect(bridge?.getProjectFileDiff).toHaveBeenCalledTimes(2);
+    });
     filesRender.unmount();
 
     // ProjectsRail: oculta campo de busca para <= 3 sessões e exibe a partir de 4 sessões.

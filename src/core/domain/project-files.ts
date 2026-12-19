@@ -310,3 +310,153 @@ export function computeUnifiedTextDiff(
     hunks: buildHunks(allLines, contextLines),
   };
 }
+
+const UNIFIED_HUNK_HEADER_REGEX = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
+
+export function parseUnifiedGitDiff(
+  patchText: string,
+): ComputeUnifiedTextDiffResult {
+  if (patchText.length === 0) {
+    return { status: 'unchanged', addedLines: 0, removedLines: 0, hunks: [] };
+  }
+
+  const rawLines = patchText.replace(/\r\n/g, '\n').split('\n');
+  const hunks: DiffHunk[] = [];
+  let addedLines = 0;
+  let removedLines = 0;
+
+  let currentHunk: {
+    readonly header: string;
+    readonly oldStart: number;
+    readonly oldLines: number;
+    readonly newStart: number;
+    readonly newLines: number;
+    readonly lines: DiffLine[];
+    oldNum: number;
+    newNum: number;
+    remOld: number;
+    remNew: number;
+  } | null = null;
+
+  const flushCurrent = () => {
+    if (!currentHunk) {
+      return;
+    }
+    hunks.push({
+      header: currentHunk.header,
+      oldStart: currentHunk.oldStart,
+      oldLines: currentHunk.oldLines,
+      newStart: currentHunk.newStart,
+      newLines: currentHunk.newLines,
+      lines: currentHunk.lines,
+    });
+    currentHunk = null;
+  };
+
+  for (const rawLine of rawLines) {
+    if (
+      !currentHunk ||
+      (currentHunk.remOld === 0 && currentHunk.remNew === 0)
+    ) {
+      const match = UNIFIED_HUNK_HEADER_REGEX.exec(rawLine);
+      if (match) {
+        flushCurrent();
+        const oldStart = Number.parseInt(match[1] ?? '0', 10);
+        const oldLines =
+          match[2] !== undefined ? Number.parseInt(match[2], 10) : 1;
+        const newStart = Number.parseInt(match[3] ?? '0', 10);
+        const newLines =
+          match[4] !== undefined ? Number.parseInt(match[4], 10) : 1;
+        currentHunk = {
+          header: `@@ -${oldStart},${oldLines} +${newStart},${newLines} @@`,
+          oldStart,
+          oldLines,
+          newStart,
+          newLines,
+          lines: [],
+          oldNum: oldStart,
+          newNum: newStart,
+          remOld: oldLines,
+          remNew: newLines,
+        };
+        continue;
+      }
+      if (rawLine.startsWith('\\')) {
+        continue;
+      }
+      if (currentHunk && currentHunk.remOld === 0 && currentHunk.remNew === 0) {
+        flushCurrent();
+      }
+      continue;
+    }
+
+    if (rawLine.startsWith('+')) {
+      if (currentHunk.remNew > 0) {
+        currentHunk.lines.push({
+          kind: 'add',
+          newLineNumber: currentHunk.newNum,
+          content: rawLine.slice(1),
+        });
+        currentHunk.newNum += 1;
+        currentHunk.remNew -= 1;
+        addedLines += 1;
+      }
+    } else if (rawLine.startsWith('-')) {
+      if (currentHunk.remOld > 0) {
+        currentHunk.lines.push({
+          kind: 'remove',
+          oldLineNumber: currentHunk.oldNum,
+          content: rawLine.slice(1),
+        });
+        currentHunk.oldNum += 1;
+        currentHunk.remOld -= 1;
+        removedLines += 1;
+      }
+    } else if (rawLine.startsWith(' ')) {
+      if (currentHunk.remOld > 0 && currentHunk.remNew > 0) {
+        currentHunk.lines.push({
+          kind: 'context',
+          oldLineNumber: currentHunk.oldNum,
+          newLineNumber: currentHunk.newNum,
+          content: rawLine.slice(1),
+        });
+        currentHunk.oldNum += 1;
+        currentHunk.newNum += 1;
+        currentHunk.remOld -= 1;
+        currentHunk.remNew -= 1;
+      }
+    } else if (
+      rawLine === '' &&
+      currentHunk.remOld > 0 &&
+      currentHunk.remNew > 0
+    ) {
+      currentHunk.lines.push({
+        kind: 'context',
+        oldLineNumber: currentHunk.oldNum,
+        newLineNumber: currentHunk.newNum,
+        content: '',
+      });
+      currentHunk.oldNum += 1;
+      currentHunk.newNum += 1;
+      currentHunk.remOld -= 1;
+      currentHunk.remNew -= 1;
+    } else if (rawLine.startsWith('\\')) {
+      // Ignora marcador "\ No newline at end of file".
+    } else {
+      flushCurrent();
+    }
+  }
+
+  flushCurrent();
+
+  if (hunks.length === 0 || (addedLines === 0 && removedLines === 0)) {
+    return { status: 'unchanged', addedLines: 0, removedLines: 0, hunks: [] };
+  }
+
+  return {
+    status: 'available',
+    addedLines,
+    removedLines,
+    hunks,
+  };
+}

@@ -3,11 +3,13 @@ import { lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { ProjectRecord } from '../../core/domain/project';
 import {
+  type ComputeUnifiedTextDiffResult,
   computeUnifiedTextDiff,
   type ProjectFileDiff,
   type ProjectFileDiffReason,
   type ProjectFileTree,
   type ProjectTreeEntry,
+  parseUnifiedGitDiff,
 } from '../../core/domain/project-files';
 
 const DEFAULT_MAX_TREE_DEPTH = 6;
@@ -16,6 +18,8 @@ const DEFAULT_MAX_DIFF_BYTES = 256 * 1024;
 const BINARY_SNIFF_BYTES = 8_192;
 const GIT_TIMEOUT_MS = 5_000;
 const MAX_REL_PATH_LENGTH = 1_024;
+const GIT_BLOB_BUFFER_HEADROOM = 8_192;
+const GIT_DIFF_BUFFER_HEADROOM = 65_536;
 
 const IGNORED_DIRS = new Set([
   '.git',
@@ -74,6 +78,8 @@ function validateRelativePath(raw: string): string | null {
     raw.length === 0 ||
     raw.length > MAX_REL_PATH_LENGTH ||
     raw.includes('\0') ||
+    raw.includes('\r') ||
+    raw.includes('\n') ||
     raw.includes(':') ||
     raw.startsWith('-') ||
     raw.startsWith('/') ||
@@ -225,18 +231,122 @@ export function inspectProjectFileTree(
   };
 }
 
-function runGitText(cwd: string, args: readonly string[]): string | null {
+function binaryDiff(relativePath: string): ProjectFileDiff {
+  return {
+    relativePath,
+    status: 'binary',
+    reason: 'BINARY_FILE',
+    message: 'Arquivo binário.',
+    addedLines: 0,
+    removedLines: 0,
+    hunks: [],
+  };
+}
+
+function tooLargeDiff(
+  relativePath: string,
+  maxBytes: number,
+  actualBytes: number,
+): ProjectFileDiff {
+  return {
+    relativePath,
+    status: 'too-large',
+    reason: 'FILE_TOO_LARGE',
+    maxBytes,
+    actualBytes,
+    message: `Limite de ${Math.round(maxBytes / 1024)} KB excedido.`,
+    addedLines: 0,
+    removedLines: 0,
+    hunks: [],
+  };
+}
+
+function tooComplexDiff(relativePath: string): ProjectFileDiff {
+  return {
+    relativePath,
+    status: 'too-large',
+    reason: 'DIFF_TOO_COMPLEX',
+    message: 'Muitas linhas alteradas para visualização.',
+    addedLines: 0,
+    removedLines: 0,
+    hunks: [],
+  };
+}
+
+function validateGitObjectPath(objectPath: string): boolean {
+  if (
+    objectPath.length === 0 ||
+    objectPath.length > MAX_REL_PATH_LENGTH ||
+    objectPath.includes('\0') ||
+    objectPath.includes('\r') ||
+    objectPath.includes('\n') ||
+    objectPath.includes(':') ||
+    objectPath.startsWith('/')
+  ) {
+    return false;
+  }
+  return !objectPath
+    .split('/')
+    .some((seg) => seg.length === 0 || seg === '.' || seg === '..');
+}
+
+const GIT_HASH_REGEX = /^[0-9a-f]{40,64}$/i;
+const GIT_RENAME_STATUS_REGEX = /^R\d+\t([^\t]+)\t([^\t]+)$/;
+const GIT_LS_TREE_BLOB_REGEX =
+  /^100[0-7]{3} blob ([0-9a-f]{40,64})\s+(\d+)\t(.+)$/;
+
+type ReadGitBlobResult =
+  | { readonly kind: 'missing' }
+  | { readonly kind: 'too-large'; readonly actualBytes: number }
+  | { readonly kind: 'binary' }
+  | {
+      readonly kind: 'text';
+      readonly oid: string;
+      readonly text: string;
+      readonly sizeBytes: number;
+    };
+
+type ReadDiskTextResult =
+  | { readonly kind: 'error' }
+  | { readonly kind: 'too-large'; readonly actualBytes: number }
+  | { readonly kind: 'binary' }
+  | {
+      readonly kind: 'text';
+      readonly text: string;
+      readonly sizeBytes: number;
+    };
+
+type DiskTargetResolution =
+  | {
+      readonly ok: true;
+      readonly targetAbs: string;
+      readonly diskExists: boolean;
+      readonly diskSize: number;
+      readonly canonicalRelPosix: string;
+    }
+  | { readonly ok: false; readonly diff: ProjectFileDiff };
+
+function runGitTextRaw(cwd: string, args: readonly string[]): string | null {
   try {
-    return execFileSync('git', ['-c', 'core.quotepath=false', ...args], {
-      cwd,
-      encoding: 'utf8',
-      timeout: GIT_TIMEOUT_MS,
-      windowsHide: true,
-      stdio: ['ignore', 'pipe', 'ignore'],
-    }).trim();
+    return execFileSync(
+      'git',
+      ['--literal-pathspecs', '-c', 'core.quotepath=false', ...args],
+      {
+        cwd,
+        encoding: 'utf8',
+        timeout: GIT_TIMEOUT_MS,
+        windowsHide: true,
+        stdio: ['ignore', 'pipe', 'ignore'],
+      },
+    );
   } catch {
     return null;
   }
+}
+
+function runGitText(cwd: string, args: readonly string[]): string | null {
+  const raw = runGitTextRaw(cwd, args);
+  return raw === null ? null : raw.trim();
 }
 
 function runGitBuffer(
@@ -245,17 +355,455 @@ function runGitBuffer(
   maxBuffer: number,
 ): Buffer | null {
   try {
-    return execFileSync('git', ['-c', 'core.quotepath=false', ...args], {
-      cwd,
-      encoding: 'buffer',
-      maxBuffer,
-      timeout: GIT_TIMEOUT_MS,
-      windowsHide: true,
-      stdio: ['ignore', 'pipe', 'ignore'],
-    });
+    return execFileSync(
+      'git',
+      ['--literal-pathspecs', '-c', 'core.quotepath=false', ...args],
+      {
+        cwd,
+        encoding: 'buffer',
+        maxBuffer,
+        timeout: GIT_TIMEOUT_MS,
+        windowsHide: true,
+        stdio: ['ignore', 'pipe', 'ignore'],
+      },
+    );
   } catch {
     return null;
   }
+}
+
+function readGitBlob(
+  gitRoot: string,
+  rev: string,
+  objectPath: string,
+  maxBytes: number,
+): ReadGitBlobResult {
+  // `ls-tree -l` resolve tipo regular (`100xxx blob`), OID e tamanho em 1 spawn,
+  // preservando espaços/tabs no caminho sem depender de stdin.
+  const lsTreeRaw = runGitTextRaw(gitRoot, [
+    'ls-tree',
+    '-l',
+    rev,
+    '--',
+    objectPath,
+  ]);
+  if (!lsTreeRaw) {
+    return { kind: 'missing' };
+  }
+
+  let oid: string | null = null;
+  let sizeBytes = 0;
+  for (const line of lsTreeRaw.split(/\r?\n/)) {
+    if (line.length === 0) {
+      continue;
+    }
+    const match = GIT_LS_TREE_BLOB_REGEX.exec(line);
+    if (match && match[3] === objectPath) {
+      oid = match[1] ?? null;
+      sizeBytes = Number.parseInt(match[2] ?? '0', 10);
+      break;
+    }
+  }
+  if (!oid) {
+    return { kind: 'missing' };
+  }
+  if (sizeBytes > maxBytes) {
+    return { kind: 'too-large', actualBytes: sizeBytes };
+  }
+
+  const buffer = runGitBuffer(
+    gitRoot,
+    ['cat-file', 'blob', oid],
+    maxBytes + GIT_BLOB_BUFFER_HEADROOM,
+  );
+  if (!buffer) {
+    return { kind: 'missing' };
+  }
+  if (buffer.length > maxBytes) {
+    return { kind: 'too-large', actualBytes: buffer.length };
+  }
+  if (hasNullByte(buffer)) {
+    return { kind: 'binary' };
+  }
+
+  return {
+    kind: 'text',
+    oid,
+    text: buffer.toString('utf8'),
+    sizeBytes: buffer.length,
+  };
+}
+
+function readDiskText(
+  targetAbs: string,
+  diskSize: number,
+  maxBytes: number,
+): ReadDiskTextResult {
+  if (diskSize > maxBytes) {
+    return { kind: 'too-large', actualBytes: diskSize };
+  }
+  let diskBuffer: Buffer;
+  try {
+    diskBuffer = readFileSync(targetAbs);
+  } catch {
+    return { kind: 'error' };
+  }
+  if (diskBuffer.length > maxBytes) {
+    return { kind: 'too-large', actualBytes: diskBuffer.length };
+  }
+  if (hasNullByte(diskBuffer)) {
+    return { kind: 'binary' };
+  }
+  return {
+    kind: 'text',
+    text: diskBuffer.toString('utf8'),
+    sizeBytes: diskBuffer.length,
+  };
+}
+
+function readDiskTextOrFailure(
+  targetAbs: string,
+  diskSize: number,
+  maxBytes: number,
+  relPosix: string,
+):
+  | { readonly ok: true; readonly text: string }
+  | { readonly ok: false; readonly diff: ProjectFileDiff } {
+  const disk = readDiskText(targetAbs, diskSize, maxBytes);
+  if (disk.kind === 'error') {
+    return {
+      ok: false,
+      diff: unavailableDiff(
+        relPosix,
+        'INVALID_PATH',
+        'Falha ao ler a versão atual do arquivo no disco.',
+      ),
+    };
+  }
+  if (disk.kind === 'too-large') {
+    return {
+      ok: false,
+      diff: tooLargeDiff(relPosix, maxBytes, disk.actualBytes),
+    };
+  }
+  if (disk.kind === 'binary') {
+    return { ok: false, diff: binaryDiff(relPosix) };
+  }
+  return { ok: true, text: disk.text };
+}
+
+function resolveDiskTarget(
+  realRoot: string,
+  relPosix: string,
+): DiskTargetResolution {
+  const segments = relPosix.split('/');
+  let current = realRoot;
+  for (let i = 0; i < segments.length - 1; i += 1) {
+    current = join(current, segments[i] ?? '');
+    try {
+      const stats = lstatSync(current);
+      if (stats.isSymbolicLink() || !stats.isDirectory()) {
+        return {
+          ok: false,
+          diff: unavailableDiff(
+            relPosix,
+            'SYMLINK_BLOCKED',
+            'Operação bloqueada: diretório intermediário é symlink.',
+          ),
+        };
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        break;
+      }
+      return {
+        ok: false,
+        diff: unavailableDiff(
+          relPosix,
+          'INVALID_PATH',
+          'Não foi possível validar o caminho do arquivo.',
+        ),
+      };
+    }
+  }
+
+  const targetAbs = resolve(realRoot, ...segments);
+  if (!isContainedInside(realRoot, targetAbs)) {
+    return {
+      ok: false,
+      diff: unavailableDiff(
+        relPosix,
+        'INVALID_PATH',
+        'Arquivo fora do diretório raiz do projeto.',
+      ),
+    };
+  }
+
+  let diskExists = false;
+  let diskSize = 0;
+  let canonicalRelPosix = relPosix;
+  try {
+    const stats = lstatSync(targetAbs);
+    if (stats.isSymbolicLink() || !stats.isFile()) {
+      return {
+        ok: false,
+        diff: unavailableDiff(
+          relPosix,
+          'SYMLINK_BLOCKED',
+          'Operação bloqueada: alvo não é arquivo regular.',
+        ),
+      };
+    }
+    const realTarget = realpathSync.native(targetAbs);
+    if (!isContainedInside(realRoot, realTarget)) {
+      return {
+        ok: false,
+        diff: unavailableDiff(
+          relPosix,
+          'SYMLINK_BLOCKED',
+          'Operação bloqueada: caminho real escapa da raiz do projeto.',
+        ),
+      };
+    }
+    const resolvedRel = relative(realRoot, realTarget).replace(/\\/g, '/');
+    if (validateGitObjectPath(resolvedRel)) {
+      canonicalRelPosix = resolvedRel;
+    }
+    diskExists = true;
+    diskSize = stats.size;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+      return {
+        ok: false,
+        diff: unavailableDiff(
+          relPosix,
+          'INVALID_PATH',
+          'Falha ao inspecionar o arquivo no disco.',
+        ),
+      };
+    }
+  }
+
+  return {
+    ok: true,
+    targetAbs,
+    diskExists,
+    diskSize,
+    canonicalRelPosix,
+  };
+}
+
+function computeDiffWithGitFallback(
+  beforeText: string,
+  afterText: string,
+  gitRoot: string,
+  gitDiffArgs: readonly string[],
+  maxBytes: number,
+): ComputeUnifiedTextDiffResult {
+  const direct = computeUnifiedTextDiff(beforeText, afterText);
+  if (direct.status !== 'too-large') {
+    return direct;
+  }
+
+  const patchBuffer = runGitBuffer(
+    gitRoot,
+    [
+      'diff',
+      '--text',
+      '--unified=3',
+      '--no-color',
+      '--no-ext-diff',
+      '--no-textconv',
+      '--ignore-cr-at-eol',
+      ...gitDiffArgs,
+    ],
+    maxBytes * 3 + GIT_DIFF_BUFFER_HEADROOM,
+  );
+  if (!patchBuffer) {
+    return direct;
+  }
+  const parsed = parseUnifiedGitDiff(patchBuffer.toString('utf8'));
+  return parsed.status === 'available' ? parsed : direct;
+}
+
+function resolveRenamedParentPath(
+  gitRoot: string,
+  commitHash: string,
+  gitObjectPath: string,
+): string | null {
+  const statusRaw = runGitTextRaw(gitRoot, [
+    'log',
+    '-n',
+    '1',
+    '--first-parent',
+    '-m',
+    '-M',
+    '--follow',
+    '--format=',
+    '--name-status',
+    commitHash,
+    '--',
+    gitObjectPath,
+  ]);
+  if (!statusRaw) {
+    return null;
+  }
+  for (const line of statusRaw.split(/\r?\n/)) {
+    const match = GIT_RENAME_STATUS_REGEX.exec(line);
+    if (match && match[2] === gitObjectPath) {
+      const candidate = match[1] ?? '';
+      if (validateGitObjectPath(candidate)) {
+        return candidate;
+      }
+    }
+  }
+  return null;
+}
+
+function inspectLatestCommitDiff(
+  gitRoot: string,
+  relPosix: string,
+  gitObjectPath: string,
+  maxBytes: number,
+  headBlob?: { readonly oid: string; readonly text: string },
+): ProjectFileDiff | null {
+  const logRaw = runGitText(gitRoot, [
+    'log',
+    '-n',
+    '1',
+    '--first-parent',
+    '--format=%H%n%P',
+    '--',
+    gitObjectPath,
+  ]);
+  if (!logRaw) {
+    return null;
+  }
+
+  const [commitLine = '', parentsLine = ''] = logRaw.split(/\r?\n/);
+  const commitHash = commitLine.trim();
+  const firstParentHash = parentsLine.trim().split(/\s+/)[0] ?? '';
+  if (
+    !GIT_HASH_REGEX.test(commitHash) ||
+    !GIT_HASH_REGEX.test(firstParentHash)
+  ) {
+    // Commit inicial (raiz sem pai): não há versão anterior para comparar.
+    return null;
+  }
+
+  const shortCommit = commitHash.slice(0, 7);
+  const shortParent = firstParentHash.slice(0, 7);
+
+  if (headBlob === undefined) {
+    // Arquivo ausente no disco e no HEAD: verifica se foi removido nesse commit.
+    const parentBlob = readGitBlob(
+      gitRoot,
+      firstParentHash,
+      gitObjectPath,
+      maxBytes,
+    );
+    if (parentBlob.kind === 'missing') {
+      return null;
+    }
+    if (parentBlob.kind === 'too-large') {
+      return tooLargeDiff(relPosix, maxBytes, parentBlob.actualBytes);
+    }
+    if (parentBlob.kind === 'binary') {
+      return binaryDiff(relPosix);
+    }
+    const diff = computeUnifiedTextDiff(parentBlob.text, '');
+    if (diff.status === 'too-large') {
+      return tooComplexDiff(relPosix);
+    }
+    return {
+      relativePath: relPosix,
+      status: 'available',
+      baseLabel: `Commit ${shortParent}`,
+      targetLabel: `Commit ${shortCommit} (removido)`,
+      isDeleted: true,
+      addedLines: diff.addedLines,
+      removedLines: diff.removedLines,
+      hunks: diff.hunks,
+    };
+  }
+
+  let parentObjectPath = gitObjectPath;
+  let parentBlob = readGitBlob(
+    gitRoot,
+    firstParentHash,
+    parentObjectPath,
+    maxBytes,
+  );
+  if (parentBlob.kind === 'missing') {
+    const renamedFrom = resolveRenamedParentPath(
+      gitRoot,
+      commitHash,
+      gitObjectPath,
+    );
+    if (renamedFrom) {
+      parentObjectPath = renamedFrom;
+      parentBlob = readGitBlob(
+        gitRoot,
+        firstParentHash,
+        parentObjectPath,
+        maxBytes,
+      );
+    }
+  }
+
+  if (parentBlob.kind === 'too-large') {
+    return tooLargeDiff(relPosix, maxBytes, parentBlob.actualBytes);
+  }
+  if (parentBlob.kind === 'binary') {
+    return binaryDiff(relPosix);
+  }
+
+  if (parentBlob.kind === 'missing') {
+    // Arquivo criado em commit posterior à raiz do repositório.
+    const diff = computeUnifiedTextDiff('', headBlob.text);
+    if (diff.status === 'unchanged') {
+      return null;
+    }
+    if (diff.status === 'too-large') {
+      return tooComplexDiff(relPosix);
+    }
+    return {
+      relativePath: relPosix,
+      status: 'available',
+      baseLabel: 'Novo arquivo',
+      targetLabel: `Commit ${shortCommit}`,
+      addedLines: diff.addedLines,
+      removedLines: diff.removedLines,
+      hunks: diff.hunks,
+    };
+  }
+
+  const diff = computeDiffWithGitFallback(
+    parentBlob.text,
+    headBlob.text,
+    gitRoot,
+    [parentBlob.oid, headBlob.oid],
+    maxBytes,
+  );
+  if (diff.status === 'unchanged') {
+    return null;
+  }
+  if (diff.status === 'too-large') {
+    return tooComplexDiff(relPosix);
+  }
+
+  return {
+    relativePath: relPosix,
+    status: 'available',
+    baseLabel:
+      parentObjectPath !== gitObjectPath
+        ? `Commit ${shortParent} (${parentObjectPath})`
+        : `Commit ${shortParent}`,
+    targetLabel: `Commit ${shortCommit}`,
+    addedLines: diff.addedLines,
+    removedLines: diff.removedLines,
+    hunks: diff.hunks,
+  };
 }
 
 export interface InspectProjectFileDiffOptions {
@@ -291,70 +839,11 @@ export function inspectProjectFileDiff(
     );
   }
 
-  const segments = relPosix.split('/');
-  let current = realRoot;
-  for (let i = 0; i < segments.length - 1; i += 1) {
-    current = join(current, segments[i] ?? '');
-    try {
-      const stats = lstatSync(current);
-      if (stats.isSymbolicLink() || !stats.isDirectory()) {
-        return unavailableDiff(
-          relPosix,
-          'SYMLINK_BLOCKED',
-          'Operação bloqueada: diretório intermediário é symlink.',
-        );
-      }
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-        break;
-      }
-      return unavailableDiff(
-        relPosix,
-        'INVALID_PATH',
-        'Não foi possível validar o caminho do arquivo.',
-      );
-    }
+  const diskTarget = resolveDiskTarget(realRoot, relPosix);
+  if (!diskTarget.ok) {
+    return diskTarget.diff;
   }
-
-  const targetAbs = resolve(realRoot, ...segments);
-  if (!isContainedInside(realRoot, targetAbs)) {
-    return unavailableDiff(
-      relPosix,
-      'INVALID_PATH',
-      'Arquivo fora do diretório raiz do projeto.',
-    );
-  }
-
-  let diskExists = false;
-  let diskSize = 0;
-  try {
-    const stats = lstatSync(targetAbs);
-    if (stats.isSymbolicLink() || !stats.isFile()) {
-      return unavailableDiff(
-        relPosix,
-        'SYMLINK_BLOCKED',
-        'Operação bloqueada: alvo não é arquivo regular.',
-      );
-    }
-    const realTarget = realpathSync.native(targetAbs);
-    if (!isContainedInside(realRoot, realTarget)) {
-      return unavailableDiff(
-        relPosix,
-        'SYMLINK_BLOCKED',
-        'Operação bloqueada: caminho real escapa da raiz do projeto.',
-      );
-    }
-    diskExists = true;
-    diskSize = stats.size;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-      return unavailableDiff(
-        relPosix,
-        'INVALID_PATH',
-        'Falha ao inspecionar o arquivo no disco.',
-      );
-    }
-  }
+  const { targetAbs, diskExists, diskSize, canonicalRelPosix } = diskTarget;
 
   const topLevelRaw = runGitText(realRoot, ['rev-parse', '--show-toplevel']);
   if (!topLevelRaw) {
@@ -377,7 +866,11 @@ export function inspectProjectFileDiff(
   }
 
   const relFromTop = relative(realTopLevel, realRoot).replace(/\\/g, '/');
-  if (relFromTop === '..' || relFromTop.startsWith('../')) {
+  if (
+    relFromTop === '..' ||
+    relFromTop.startsWith('../') ||
+    isAbsolute(relFromTop)
+  ) {
     return unavailableDiff(
       relPosix,
       'INVALID_PATH',
@@ -386,95 +879,86 @@ export function inspectProjectFileDiff(
   }
 
   const gitObjectPath =
-    relFromTop.length > 0 ? `${relFromTop}/${relPosix}` : relPosix;
-  if (
-    gitObjectPath.startsWith('/') ||
-    gitObjectPath
-      .split('/')
-      .some((seg) => seg.length === 0 || seg === '.' || seg === '..')
-  ) {
+    relFromTop.length > 0
+      ? `${relFromTop}/${canonicalRelPosix}`
+      : canonicalRelPosix;
+  if (!validateGitObjectPath(gitObjectPath)) {
     return unavailableDiff(relPosix, 'INVALID_PATH', 'Caminho Git inválido.');
   }
 
-  const headType = runGitText(realRoot, [
-    'cat-file',
-    '-t',
-    `HEAD:${gitObjectPath}`,
-  ]);
-  if (headType !== 'blob') {
-    return unavailableDiff(
+  const headBlob = readGitBlob(realTopLevel, 'HEAD', gitObjectPath, maxBytes);
+  if (headBlob.kind === 'too-large') {
+    return tooLargeDiff(
       relPosix,
-      'NO_PREVIOUS_VERSION',
-      'Sem versão anterior no HEAD.',
-    );
-  }
-
-  const headSizeRaw = runGitText(realRoot, [
-    'cat-file',
-    '-s',
-    `HEAD:${gitObjectPath}`,
-  ]);
-  if (headSizeRaw === null || !/^\d+$/.test(headSizeRaw)) {
-    return unavailableDiff(
-      relPosix,
-      'NO_PREVIOUS_VERSION',
-      'Sem versão anterior no HEAD.',
-    );
-  }
-
-  const headSize = Number.parseInt(headSizeRaw, 10);
-  if (headSize > maxBytes || (diskExists && diskSize > maxBytes)) {
-    return {
-      relativePath: relPosix,
-      status: 'too-large',
-      reason: 'FILE_TOO_LARGE',
       maxBytes,
-      actualBytes: Math.max(headSize, diskSize),
-      message: `Limite de ${Math.round(maxBytes / 1024)} KB excedido.`,
-      addedLines: 0,
-      removedLines: 0,
-      hunks: [],
-    };
-  }
-
-  const headBuffer = runGitBuffer(
-    realRoot,
-    ['show', `HEAD:${gitObjectPath}`],
-    maxBytes + 8_192,
-  );
-  if (!headBuffer) {
-    return unavailableDiff(
-      relPosix,
-      'NO_PREVIOUS_VERSION',
-      'Falha ao ler versão no HEAD.',
+      Math.max(headBlob.actualBytes, diskSize),
     );
   }
-
-  if (hasNullByte(headBuffer)) {
-    return {
-      relativePath: relPosix,
-      status: 'binary',
-      reason: 'BINARY_FILE',
-      message: 'Arquivo binário.',
-      addedLines: 0,
-      removedLines: 0,
-      hunks: [],
-    };
+  if (diskExists && diskSize > maxBytes) {
+    return tooLargeDiff(
+      relPosix,
+      maxBytes,
+      Math.max(headBlob.kind === 'text' ? headBlob.sizeBytes : 0, diskSize),
+    );
+  }
+  if (headBlob.kind === 'binary') {
+    return binaryDiff(relPosix);
   }
 
-  const headText = headBuffer.toString('utf8');
-  if (!diskExists) {
-    const diff = computeUnifiedTextDiff(headText, '');
-    if (diff.status === 'too-large') {
+  if (headBlob.kind === 'missing') {
+    if (!diskExists) {
+      const committedDeletion = inspectLatestCommitDiff(
+        realTopLevel,
+        relPosix,
+        gitObjectPath,
+        maxBytes,
+      );
+      if (committedDeletion) {
+        return committedDeletion;
+      }
+      return unavailableDiff(
+        relPosix,
+        'NO_PREVIOUS_VERSION',
+        'Sem versão anterior no HEAD.',
+      );
+    }
+
+    const disk = readDiskTextOrFailure(targetAbs, diskSize, maxBytes, relPosix);
+    if (!disk.ok) {
+      return disk.diff;
+    }
+
+    const diff = computeUnifiedTextDiff('', disk.text);
+    if (diff.status === 'unchanged') {
       return {
         relativePath: relPosix,
-        status: 'too-large',
-        reason: 'DIFF_TOO_COMPLEX',
-        message: 'Muitas linhas alteradas para visualização.',
+        status: 'unchanged',
+        baseLabel: 'Novo arquivo',
+        targetLabel: 'Working Tree',
+        message: 'Sem alterações.',
         addedLines: 0,
         removedLines: 0,
         hunks: [],
       };
+    }
+    if (diff.status === 'too-large') {
+      return tooComplexDiff(relPosix);
+    }
+    return {
+      relativePath: relPosix,
+      status: 'available',
+      baseLabel: 'Novo arquivo',
+      targetLabel: 'Working Tree',
+      addedLines: diff.addedLines,
+      removedLines: diff.removedLines,
+      hunks: diff.hunks,
+    };
+  }
+
+  if (!diskExists) {
+    const diff = computeUnifiedTextDiff(headBlob.text, '');
+    if (diff.status === 'too-large') {
+      return tooComplexDiff(relPosix);
     }
     return {
       relativePath: relPosix,
@@ -488,45 +972,29 @@ export function inspectProjectFileDiff(
     };
   }
 
-  let diskBuffer: Buffer;
-  try {
-    diskBuffer = readFileSync(targetAbs);
-  } catch {
-    return unavailableDiff(
-      relPosix,
-      'INVALID_PATH',
-      'Falha ao ler a versão atual do arquivo no disco.',
-    );
+  const disk = readDiskTextOrFailure(targetAbs, diskSize, maxBytes, relPosix);
+  if (!disk.ok) {
+    return disk.diff;
   }
 
-  if (diskBuffer.length > maxBytes) {
-    return {
-      relativePath: relPosix,
-      status: 'too-large',
-      reason: 'FILE_TOO_LARGE',
-      maxBytes,
-      actualBytes: diskBuffer.length,
-      message: `Limite de ${Math.round(maxBytes / 1024)} KB excedido.`,
-      addedLines: 0,
-      removedLines: 0,
-      hunks: [],
-    };
-  }
-
-  if (hasNullByte(diskBuffer)) {
-    return {
-      relativePath: relPosix,
-      status: 'binary',
-      reason: 'BINARY_FILE',
-      message: 'Arquivo binário.',
-      addedLines: 0,
-      removedLines: 0,
-      hunks: [],
-    };
-  }
-
-  const diff = computeUnifiedTextDiff(headText, diskBuffer.toString('utf8'));
+  const diff = computeDiffWithGitFallback(
+    headBlob.text,
+    disk.text,
+    realTopLevel,
+    ['HEAD', '--', gitObjectPath],
+    maxBytes,
+  );
   if (diff.status === 'unchanged') {
+    const latestCommitDiff = inspectLatestCommitDiff(
+      realTopLevel,
+      relPosix,
+      gitObjectPath,
+      maxBytes,
+      { oid: headBlob.oid, text: headBlob.text },
+    );
+    if (latestCommitDiff) {
+      return latestCommitDiff;
+    }
     return {
       relativePath: relPosix,
       status: 'unchanged',
@@ -539,15 +1007,7 @@ export function inspectProjectFileDiff(
     };
   }
   if (diff.status === 'too-large') {
-    return {
-      relativePath: relPosix,
-      status: 'too-large',
-      reason: 'DIFF_TOO_COMPLEX',
-      message: 'Muitas linhas alteradas para visualização.',
-      addedLines: 0,
-      removedLines: 0,
-      hunks: [],
-    };
+    return tooComplexDiff(relPosix);
   }
 
   return {
