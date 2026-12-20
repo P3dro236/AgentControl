@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mockState = vi.hoisted(() => ({
@@ -69,6 +70,7 @@ import {
   createMainWindow,
   resolveDevRendererUrl,
   resolveRendererFileUrl,
+  resolveWindowIconPath,
 } from '../../src/main/window';
 
 beforeEach(() => {
@@ -175,5 +177,37 @@ describe('createMainWindow e politicas de seguranca Electron', () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(onLoadError).toHaveBeenCalledTimes(1);
+  });
+
+  it('resolve e aplica icone da janela em modo dev sem exigir arquivo inexistente', () => {
+    const devOutMainDir = resolve(process.cwd(), 'out', 'main');
+    const winIcon = resolveWindowIconPath(devOutMainDir, 'win32');
+    const linuxIcon = resolveWindowIconPath(devOutMainDir, 'linux');
+
+    expect(winIcon).toBe(resolve(process.cwd(), 'build', 'icon.ico'));
+    expect(linuxIcon).toBe(resolve(process.cwd(), 'build', 'icon.png'));
+    const missingBaseDir = resolve(
+      process.cwd(),
+      'nonexistent',
+      'nested',
+      'main',
+    );
+    expect(resolveWindowIconPath(missingBaseDir)).toBeUndefined();
+
+    createMainWindow({
+      show: false,
+      isPackaged: false,
+      baseDir: devOutMainDir,
+    });
+    expect(mockState.capturedOptions?.icon).toBe(
+      resolveWindowIconPath(devOutMainDir),
+    );
+
+    createMainWindow({
+      show: false,
+      isPackaged: true,
+      baseDir: missingBaseDir,
+    });
+    expect(mockState.capturedOptions?.icon).toBeUndefined();
   });
 });
