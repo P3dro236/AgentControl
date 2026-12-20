@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-label="Agent Control">
+  <rect width="1024" height="1024" fill="#0E0F0E" />
+  <!-- Spy fedora silhouette -->
+  <polygon
+    fill="#ECECE7"
+    points="342,313 406,280 512,313 618,280 682,313 736,555 891,585 883,600 290,651 141,602 133,585 288,555"
+  />
+  <!-- Terracotta hatband -->
+  <polygon fill="#D96B43" points="304,485 720,485 736,555 288,555" />
+  <!-- Connected observation nodes under the brim -->
+  <rect x="440" y="707" width="144" height="14" fill="#ECECE7" />
+  <circle cx="419" cy="714" r="30" fill="#ECECE7" />
+  <circle cx="605" cy="714" r="30" fill="#ECECE7" />
+</svg>

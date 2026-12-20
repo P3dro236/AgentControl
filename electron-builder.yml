@@ -1,0 +1,31 @@
+appId: com.agentcontrol.desktop
+productName: Agent Control
+npmRebuild: false
+nodeGypRebuild: false
+directories:
+  output: release
+files:
+  - out/**/*
+  - package.json
+  # Renderer deps (react/react-dom) are bundled by Vite; main/preload use only
+  # electron and node:* built-ins. Revisit if an external main dep is added.
+  - '!node_modules/**/*'
+asar: true
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  onlyLoadAppFromAsar: true
+win:
+  icon: build/icon.ico
+  target:
+    - target: portable
+      arch:
+        - x64
+portable:
+  artifactName: AgentControl-${version}-portable.${ext}
+  # Workaround for electron-builder@26.18.0 (NsisTarget.js): undefined/false
+  # fall back to a fixed KSUID ($TEMP\<ksuid>), causing concurrent launches to
+  # wipe the running instance's temp dir before requestSingleInstanceLock().
+  # true leaves UNPACK_DIR_NAME unset so each run uses its own $PLUGINSDIR\app.
+  unpackDirName: true
