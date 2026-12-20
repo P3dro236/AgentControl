@@ -2,6 +2,7 @@
   color-scheme: dark;
 
   /* Camada 1: Primitivos minerais (escuro e claro) */
+  --mineral-canvas-deep: #070807;
   --mineral-obsidian: #0e0f0e;
   --mineral-recessed: #121412;
   --mineral-surface: #161816;
@@ -18,6 +19,7 @@
   --mineral-rust: #e06c58;
 
   /* Primitivos minerais claros (calcário quente, grafite fosco e terracota queimada) */
+  --mineral-light-canvas-deep: #dcd8ce;
   --mineral-light-canvas: #efece6;
   --mineral-light-recessed: #e5e2d9;
   --mineral-light-surface: #faf9f6;
@@ -35,6 +37,7 @@
   --mineral-light-rust: #a83220;
 
   /* Camada 2: Tokens semânticos por papel */
+  --color-bg-canvas: var(--mineral-canvas-deep);
   --color-bg-app: var(--mineral-obsidian);
   --color-bg-recessed: var(--mineral-recessed);
   --color-bg-surface: var(--mineral-surface);
@@ -104,6 +107,7 @@
 :root[data-theme="light"] {
   color-scheme: light;
 
+  --color-bg-canvas: var(--mineral-light-canvas-deep);
   --color-bg-app: var(--mineral-light-canvas);
   --color-bg-recessed: var(--mineral-light-recessed);
   --color-bg-surface: var(--mineral-light-surface);
