@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="build/icon.svg" alt="Agent Control" width="84" height="84" />
+  <img src="build/icon.png" alt="Ícone do Agent Control" width="112" height="112" />
   <h1>Agent Control</h1>
   <p>
     <strong>Observabilidade local-first para agentes de programação.</strong><br />
