@@ -71,6 +71,23 @@ export function buildContentSecurityPolicy(allowedDevOrigin?: string): string {
   ].join('; ');
 }
 
+export function resolveWindowIconPath(
+  baseDir: string = __dirname,
+  platform: NodeJS.Platform = process.platform,
+): string | undefined {
+  const candidates =
+    platform === 'win32'
+      ? ['../../build/icon.ico', '../../build/icon.png']
+      : ['../../build/icon.png', '../../build/icon.ico'];
+  for (const relative of candidates) {
+    const candidate = resolve(baseDir, relative);
+    if (existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return undefined;
+}
+
 function resolvePreloadPath(baseDir: string = __dirname): string {
   const cjsPath = join(baseDir, '../preload/index.cjs');
   if (existsSync(cjsPath)) {
@@ -99,6 +116,7 @@ export function createMainWindow(options: MainWindowOptions): BrowserWindow {
     options.isPackaged,
   );
   const cspHeader = buildContentSecurityPolicy(allowedDevOrigin);
+  const icon = resolveWindowIconPath(baseDir);
 
   const window = new BrowserWindow({
     width: 1280,
@@ -110,6 +128,7 @@ export function createMainWindow(options: MainWindowOptions): BrowserWindow {
       options.backgroundColor ??
       APP_THEME_WINDOW_BACKGROUNDS[DEFAULT_APP_THEME],
     title: 'Agent Control',
+    ...(icon ? { icon } : {}),
     autoHideMenuBar: true,
     webPreferences: {
       preload: resolvePreloadPath(baseDir),

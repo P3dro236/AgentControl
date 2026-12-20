@@ -22,6 +22,11 @@ import {
 } from './window';
 
 const SMOKE_TIMEOUT_MS = 15_000;
+const APP_USER_MODEL_ID = 'com.agentcontrol.desktop';
+
+if (process.platform === 'win32') {
+  app.setAppUserModelId(APP_USER_MODEL_ID);
+}
 
 const isSmokeTest =
   !app.isPackaged &&
