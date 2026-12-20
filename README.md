@@ -7,6 +7,7 @@
   </p>
   <p>
     <a href="#telas-do-aplicativo">Telas</a> ·
+    <a href="#criação-de-skills-a-partir-de-perguntas">Skills com IA</a> ·
     <a href="#o-que-o-app-faz">Funcionalidades</a> ·
     <a href="#como-executar">Começar</a> ·
     <a href="#contribuindo">Contribuindo</a> ·
@@ -61,6 +62,21 @@ Acompanhe duração, taxa de falhas, uso por ferramenta, comparação lado a lad
 
 ---
 
+## Criação de Skills a partir de perguntas
+
+Em vez de escrever instruções longas do zero (ou gerar um `SKILL.md` genérico), o Agent Control inclui um **assistente guiado em 3 etapas** para criar skills sob medida para o seu projeto ou escopo global (`.agents/skills/`):
+
+1. **Descrição e escopo:** você explica o objetivo da skill em poucas linhas e escolhe se ela será do projeto ou global.
+2. **Questionário adaptativo (3 a 10 perguntas):** usando a sua chave de IA (Gemini, OpenAI ou Anthropic) — **sempre após exibir o escopo e o payload exato para confirmação** — o app gera perguntas específicas para eliminar ambiguidades (diretórios alvo, regras obrigatórias, comandos de validação e critérios de bloqueio).
+
+![Assistente de criação de skill — Etapa 2: Questionário adaptativo preenchido](docs/assets/screenshots/skills-ai-questions.png)
+
+3. **Revisão e gravação:** a partir das suas respostas, o app classifica a categoria, sugere o slug e monta o `SKILL.md` completo com prévia **Visual** e **Raw** para revisão antes de salvar em disco.
+
+![Assistente de criação de skill — Etapa 3: Revisão visual da skill gerada](docs/assets/screenshots/skills-ai-review.png)
+
+---
+
 ## O que o app faz
 
 | Área | Recursos implementados |
@@ -107,7 +123,7 @@ O comando gera `release/AgentControl-0.1.0-portable.exe` (arquivo único x64 com
 | `npm run typecheck` | Checa tipagem isolada (`tsconfig.node.json` e `tsconfig.web.json`) |
 | `npm run lint` | Executa lint e verificação de formatação com Biome |
 | `npm run format` | Formata o código com Biome |
-| `npm run test` | Executa a suíte automatizada com Vitest (**36 suítes / 248 testes**) |
+| `npm run test` | Executa a suíte automatizada com Vitest (**36 suítes / 249 testes**) |
 | `npm run build` | Compila `main`, `preload` e `renderer` em `out/` |
 | `npm run dist:portable` | Gera o build de produção e empacota o `.exe` portátil Windows |
 
