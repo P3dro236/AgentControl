@@ -2203,6 +2203,53 @@ describe('SessionGraphCanvas', () => {
 });
 
 describe('GraphInspectorPanel', () => {
+  it('separa mensagens recebidas e enviadas em abas próprias, abrindo em Recebidas', () => {
+    const base = createGraphFixture();
+    const firstMsg = base.messages[0] as SessionGraphModel['messages'][number];
+    const graph: SessionGraphModel = {
+      ...base,
+      messages: [
+        {
+          ...firstMsg,
+          id: 'msg-in',
+          eventId: 'ev-msg-in',
+          fromNodeId: 'sub-1',
+          toNodeId: 'agent-1',
+          direction: 'inbound',
+          kind: 'message',
+          content: 'Revisão concluída sem achados.',
+        },
+        firstMsg,
+      ],
+    };
+
+    render(
+      <GraphInspectorPanel
+        graph={graph}
+        selection={{ kind: 'actor', id: 'agent-1' }}
+        onClose={vi.fn()}
+        onOpenFileDiff={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByRole('tab', { name: /Mensagens/ })).toBeNull();
+    const receivedTab = screen.getByRole('tab', { name: 'Recebidas (1)' });
+    const sentTab = screen.getByRole('tab', { name: 'Enviadas (1)' });
+    expect(receivedTab.getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByText('Revisão concluída sem achados.')).toBeTruthy();
+    expect(
+      screen.queryByText('Validar cobertura dos testes de UI.'),
+    ).toBeNull();
+    expect(screen.getByText('De')).toBeTruthy();
+
+    fireEvent.click(sentTab);
+    expect(sentTab.getAttribute('aria-selected')).toBe('true');
+    expect(
+      screen.getByText('Validar cobertura dos testes de UI.'),
+    ).toBeTruthy();
+    expect(screen.queryByText('Revisão concluída sem achados.')).toBeNull();
+    expect(screen.getByText('Para')).toBeTruthy();
+  });
   it('supports APG tab keyboard navigation and closes on Escape with stopPropagation/preventDefault', () => {
     const graph = createGraphFixture();
     const onClose = vi.fn();
@@ -2216,7 +2263,9 @@ describe('GraphInspectorPanel', () => {
       />,
     );
 
-    const messagesTab = screen.getByRole('tab', { name: 'Mensagens (1)' });
+    // Coordinator só enviou mensagens: aba Recebidas (0) fica oculta.
+    const messagesTab = screen.getByRole('tab', { name: 'Enviadas (1)' });
+    expect(screen.queryByRole('tab', { name: /Recebidas/ })).toBeNull();
     const toolsTab = screen.getByRole('tab', { name: 'Ferramentas (2)' });
     const filesTab = screen.getByRole('tab', { name: 'Arquivos (1)' });
     // Histórico foi removido do inspetor (continua no módulo Histórico e métricas).

@@ -18,7 +18,7 @@ interface GraphInspectorPanelProps {
   readonly onOpenFileDiff: (relativePath: string) => void;
 }
 
-type InspectorTab = 'messages' | 'tools' | 'files';
+type InspectorTab = 'received' | 'sent' | 'tools' | 'files';
 
 const COMMAND_PREVIEW_LEN = 72;
 
@@ -84,7 +84,7 @@ export function GraphInspectorPanel({
       return 'tools';
     }
     if (selection.kind !== 'actor') {
-      return 'messages';
+      return 'received';
     }
     const actorToolNodes = graph.tools.filter(
       (t) => t.agentId === selection.id,
@@ -93,13 +93,18 @@ export function GraphInspectorPanel({
     if (actorToolNodes.some((t) => t.failedCount > 0)) {
       return 'tools';
     }
-    const hasMessages = graph.messages.some(
-      (m) => m.fromNodeId === selection.id || m.toNodeId === selection.id,
-    );
-    if (!hasMessages && actorToolNodes.length > 0) {
-      return 'tools';
+    // Recebidas primeiro: é a tarefa que o agente recebeu.
+    if (
+      graph.messages.some(
+        (m) => m.toNodeId === selection.id && m.fromNodeId !== selection.id,
+      )
+    ) {
+      return 'received';
     }
-    return 'messages';
+    if (graph.messages.some((m) => m.fromNodeId === selection.id)) {
+      return 'sent';
+    }
+    return 'tools';
   });
   const [expandedGroups, setExpandedGroups] = useState<ReadonlySet<string>>(
     () => {
@@ -253,8 +258,9 @@ export function GraphInspectorPanel({
     return null;
   }
 
-  const actorMessages = graph.messages.filter(
-    (m) => m.fromNodeId === actor.id || m.toNodeId === actor.id,
+  const sentMessages = graph.messages.filter((m) => m.fromNodeId === actor.id);
+  const receivedMessages = graph.messages.filter(
+    (m) => m.toNodeId === actor.id && m.fromNodeId !== actor.id,
   );
   const actorTools = focusedTool
     ? [focusedTool]
@@ -272,7 +278,8 @@ export function GraphInspectorPanel({
   // Abas vazias não são exibidas: menos alvos de clique sem esconder dados.
   const tabs: readonly (readonly [InspectorTab, string])[] = (
     [
-      ['messages', 'Mensagens', actorMessages.length],
+      ['received', 'Recebidas', receivedMessages.length],
+      ['sent', 'Enviadas', sentMessages.length],
       ['tools', 'Ferramentas', toolInvocationTotal],
       ['files', 'Arquivos', actorFiles.length],
     ] as const
@@ -398,35 +405,37 @@ export function GraphInspectorPanel({
           <p className="diagnostics-message">Sem atividade.</p>
         )}
 
-        {activeTab === 'messages' && (
+        {(activeTab === 'received' || activeTab === 'sent') && (
           <ul className="inspector-list">
-            {actorMessages.map((msg) => {
-              const outbound = msg.fromNodeId === actor.id;
-              const text =
-                cleanOptionalMessageText(msg.content) ??
-                cleanOptionalMessageText(msg.summary);
-              return (
-                <li key={msg.id} className="inspector-card">
-                  <div className="inspector-card-top">
-                    <span className="rail-item-sub">
-                      <span className="sr-only">
-                        {outbound ? 'Enviada para ' : 'Recebida de '}
+            {(activeTab === 'sent' ? sentMessages : receivedMessages).map(
+              (msg) => {
+                const outbound = activeTab === 'sent';
+                const text =
+                  cleanOptionalMessageText(msg.content) ??
+                  cleanOptionalMessageText(msg.summary);
+                return (
+                  <li key={msg.id} className="inspector-card">
+                    <div className="inspector-card-top">
+                      <span className="rail-item-sub">
+                        <span className="sr-only">
+                          {outbound ? 'Para ' : 'De '}
+                        </span>
+                        <span aria-hidden="true">{outbound ? '→ ' : '← '}</span>
+                        {actorLabel(outbound ? msg.toNodeId : msg.fromNodeId)}
                       </span>
-                      <span aria-hidden="true">{outbound ? '→ ' : '← '}</span>
-                      {actorLabel(outbound ? msg.toNodeId : msg.fromNodeId)}
-                    </span>
-                    <span className="rail-item-sub tabular">
-                      {formatTime(msg.occurredAt)}
-                    </span>
-                  </div>
-                  {text ? (
-                    <p className="inspector-message-text">{text}</p>
-                  ) : (
-                    <p className="diagnostics-message">Somente metadados.</p>
-                  )}
-                </li>
-              );
-            })}
+                      <span className="rail-item-sub tabular">
+                        {formatTime(msg.occurredAt)}
+                      </span>
+                    </div>
+                    {text ? (
+                      <p className="inspector-message-text">{text}</p>
+                    ) : (
+                      <p className="diagnostics-message">Somente metadados.</p>
+                    )}
+                  </li>
+                );
+              },
+            )}
           </ul>
         )}
 
