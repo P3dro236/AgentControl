@@ -2219,7 +2219,9 @@ describe('GraphInspectorPanel', () => {
     const messagesTab = screen.getByRole('tab', { name: 'Mensagens (1)' });
     const toolsTab = screen.getByRole('tab', { name: 'Ferramentas (2)' });
     const filesTab = screen.getByRole('tab', { name: 'Arquivos (1)' });
-    const historyTab = screen.getByRole('tab', { name: 'Histórico (1)' });
+    // Histórico foi removido do inspetor (continua no módulo Histórico e métricas).
+    expect(screen.queryByRole('tab', { name: /Histórico/ })).toBeNull();
+    expect(screen.getAllByRole('tab')).toHaveLength(3);
 
     expect(messagesTab.getAttribute('aria-selected')).toBe('true');
     expect(
@@ -2237,16 +2239,19 @@ describe('GraphInspectorPanel', () => {
     expect(document.activeElement).toBe(filesTab);
     expect(screen.getByText('src/index.ts')).toBeTruthy();
 
-    fireEvent.keyDown(filesTab, { key: 'End' });
-    expect(historyTab.getAttribute('aria-selected')).toBe('true');
-    expect(document.activeElement).toBe(historyTab);
-    expect(screen.getByText('Delegação enviada para Reviewer')).toBeTruthy();
+    fireEvent.keyDown(filesTab, { key: 'ArrowRight' });
+    expect(messagesTab.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(messagesTab);
 
-    fireEvent.keyDown(historyTab, { key: 'ArrowLeft' });
+    fireEvent.keyDown(messagesTab, { key: 'End' });
     expect(filesTab.getAttribute('aria-selected')).toBe('true');
     expect(document.activeElement).toBe(filesTab);
 
-    fireEvent.keyDown(filesTab, { key: 'Home' });
+    fireEvent.keyDown(filesTab, { key: 'ArrowLeft' });
+    expect(toolsTab.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(toolsTab);
+
+    fireEvent.keyDown(toolsTab, { key: 'Home' });
     expect(messagesTab.getAttribute('aria-selected')).toBe('true');
     expect(document.activeElement).toBe(messagesTab);
 
@@ -2266,12 +2271,13 @@ describe('GraphInspectorPanel', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('exibe chips de comandos usados no topo da barra lateral, filtra ao clicar e limpa tags <USER_REQUEST>', () => {
+  it('agrupa ferramentas recolhidas sem chips duplicados, expande cada chamada com um único controle e limpa tags <USER_REQUEST>', () => {
     const base = createGraphFixture();
     const firstMsg = base.messages[0];
     if (!firstMsg) {
       throw new Error('Fixture sem mensagem base');
     }
+    const onOpenFileDiff = vi.fn();
     const graph: SessionGraphModel = {
       ...base,
       messages: [
@@ -2282,7 +2288,16 @@ describe('GraphInspectorPanel', () => {
         },
       ],
       tools: [
-        ...base.tools,
+        {
+          ...(base.tools[0] as SessionGraphModel['tools'][number]),
+          invocations: [
+            {
+              ...(base.tools[0]
+                ?.invocations[0] as SessionGraphModel['tools'][number]['invocations'][number]),
+              outputSummary: 'Tests 26 passed',
+            },
+          ],
+        },
         {
           id: 'tool-2',
           agentId: 'agent-1',
@@ -2304,7 +2319,7 @@ describe('GraphInspectorPanel', () => {
         graph={graph}
         selection={{ kind: 'actor', id: 'agent-1' }}
         onClose={vi.fn()}
-        onOpenFileDiff={vi.fn()}
+        onOpenFileDiff={onOpenFileDiff}
       />,
     );
 
@@ -2313,33 +2328,241 @@ describe('GraphInspectorPanel', () => {
     expect(screen.queryByText(/USER_REQUEST/)).toBeNull();
     expect(screen.queryByText(/ADDITIONAL_METADATA/)).toBeNull();
 
-    // Chips de comandos usados aparecem na barra lateral ao abrir o agente.
-    const readFileChip = screen.getByRole('button', { name: 'read_file ×3' });
-    fireEvent.click(readFileChip);
+    // Sem faixa de chips duplicada nem filtro "Mostrar todos".
+    expect(screen.queryByLabelText('Comandos usados pelo agente')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'read_file ×3' })).toBeNull();
 
+    fireEvent.click(screen.getByRole('tab', { name: 'Ferramentas (2)' }));
+    expect(screen.queryByRole('button', { name: 'Mostrar todos' })).toBeNull();
+
+    // Grupos começam recolhidos quando há mais de um tipo de ferramenta.
+    const runTestsGroup = screen.getByRole('button', { name: /run_tests/ });
+    expect(runTestsGroup.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByText('npm run test')).toBeNull();
+
+    // Grupo sem chamadas detalhadas não é clicável, mas mantém o resumo.
+    expect(screen.queryByRole('button', { name: /read_file/ })).toBeNull();
+    expect(screen.getByText('read_file')).toBeTruthy();
+    expect(screen.getByText(/concluída · ×3/)).toBeTruthy();
+
+    // Abrir grupo -> uma linha por chamada (sem Expandir/Ver entrada/Ver saída separados).
+    fireEvent.click(runTestsGroup);
+    expect(runTestsGroup.getAttribute('aria-expanded')).toBe('true');
+    const invocationRow = screen.getByRole('button', { name: /npm run test/ });
+    expect(invocationRow.getAttribute('aria-expanded')).toBe('false');
+    expect(
+      screen.queryByRole('button', { name: 'Expandir comando' }),
+    ).toBeNull();
+    expect(screen.queryByText('Ver saída')).toBeNull();
+    expect(screen.queryByText('Tests 26 passed')).toBeNull();
+
+    fireEvent.click(invocationRow);
+    expect(invocationRow.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByText('Saída')).toBeTruthy();
+    expect(screen.getByText('Tests 26 passed')).toBeTruthy();
+    expect(screen.getByText(/exit 0/)).toBeTruthy();
+
+    fireEvent.click(runTestsGroup);
+    expect(screen.queryByText('Tests 26 passed')).toBeNull();
+
+    // Linha do arquivo abre o diff diretamente.
+    fireEvent.click(screen.getByRole('tab', { name: 'Arquivos (1)' }));
+    expect(screen.queryByRole('button', { name: 'Ver diff' })).toBeNull();
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: /^Abrir diff de src\/index\.ts \(modified · /,
+      }),
+    );
+    expect(onOpenFileDiff).toHaveBeenCalledWith('src/index.ts');
+  });
+
+  it('preserva tipo e horário de arquivo externo, mostra aviso do filesystem sem arquivos do harness e horários de chamada sem detalhes', () => {
+    const base = createGraphFixture();
+    const baseFile = base
+      .fileChanges[0] as SessionGraphModel['fileChanges'][number];
+    const baseTool = base.tools[0] as SessionGraphModel['tools'][number];
+    const baseInv = baseTool
+      .invocations[0] as SessionGraphModel['tools'][number]['invocations'][number];
+    const graph: SessionGraphModel = {
+      ...base,
+      messages: [],
+      tools: [
+        {
+          ...baseTool,
+          invocations: [
+            {
+              ...baseInv,
+              commandLine: undefined,
+              inputSummary: undefined,
+              outputSummary: undefined,
+            },
+          ],
+        },
+      ],
+      fileChanges: [
+        {
+          ...baseFile,
+          id: 'fc-ext',
+          relativePath: '../outside/config.json',
+          isExternalPath: true,
+          change: 'created',
+        },
+        {
+          ...baseFile,
+          id: 'fc-fs',
+          source: 'filesystem',
+          agentId: undefined,
+        },
+      ],
+    };
+
+    const { rerender } = render(
+      <GraphInspectorPanel
+        graph={graph}
+        selection={{ kind: 'actor', id: 'agent-1' }}
+        onClose={vi.fn()}
+        onOpenFileDiff={vi.fn()}
+      />,
+    );
+
+    // Aviso do filesystem visível já na aba inicial.
+    expect(screen.getByRole('note').textContent).toBe(
+      '1 evento(s) em Arquivos e Diffs.',
+    );
+
+    // Chamada sem comando/entrada/saída: linha estática com início → fim.
+    expect(screen.getByText('10:02:00.000 → 10:03:00.000')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /10:02:00\.000/ })).toBeNull();
+
+    // Arquivo externo: não clicável, mas mantém tipo e horário.
+    fireEvent.click(screen.getByRole('tab', { name: 'Arquivos (1)' }));
+    expect(screen.queryByRole('button', { name: /Abrir diff/ })).toBeNull();
+    expect(
+      screen.getByText('created · 10:02:30.000 · fora do projeto'),
+    ).toBeTruthy();
+
+    // Grafo ao vivo: aba ativa some -> cai para Ferramentas e não pula de volta.
+    const filesTab = screen.getByRole('tab', { name: 'Arquivos (1)' });
+    filesTab.focus();
+    const withoutHarnessFiles: SessionGraphModel = {
+      ...graph,
+      fileChanges: graph.fileChanges.filter((f) => f.source === 'filesystem'),
+    };
+    rerender(
+      <GraphInspectorPanel
+        graph={withoutHarnessFiles}
+        selection={{ kind: 'actor', id: 'agent-1' }}
+        onClose={vi.fn()}
+        onOpenFileDiff={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole('tablist')).toBeNull();
+    expect(screen.getByText('10:02:00.000 → 10:03:00.000')).toBeTruthy();
+    // Foco devolvido ao inspetor em vez de cair no body.
+    expect(document.activeElement?.classList.contains('inspector-body')).toBe(
+      true,
+    );
+
+    rerender(
+      <GraphInspectorPanel
+        graph={graph}
+        selection={{ kind: 'actor', id: 'agent-1' }}
+        onClose={vi.fn()}
+        onOpenFileDiff={vi.fn()}
+      />,
+    );
     expect(
       screen
         .getByRole('tab', { name: 'Ferramentas (2)' })
         .getAttribute('aria-selected'),
     ).toBe('true');
-    // Grupo sem invocations detalhadas ainda aparece com card de resumo.
-    expect(screen.getByText('read_file')).toBeTruthy();
-    expect(screen.queryByText('run_tests')).toBeNull();
+  });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Mostrar todos' }));
-    expect(screen.getByText('run_tests')).toBeTruthy();
+  it('oculta abas vazias, abre em Ferramentas quando há falhas e expande o grupo do nó de ferramenta selecionado', () => {
+    const base = createGraphFixture();
+    const baseTool = base.tools[0] as SessionGraphModel['tools'][number];
+    const failingGraph: SessionGraphModel = {
+      ...base,
+      fileChanges: [],
+      tools: [{ ...baseTool, failedCount: 1, latestStatus: 'failed' }],
+    };
 
-    // Filtra por read_file, troca para Mensagens e clica novamente no chip -> volta para Ferramentas mantendo o filtro.
-    fireEvent.click(readFileChip);
-    fireEvent.click(screen.getByRole('tab', { name: 'Mensagens (1)' }));
-    fireEvent.click(readFileChip);
+    const { unmount } = render(
+      <GraphInspectorPanel
+        graph={failingGraph}
+        selection={{ kind: 'actor', id: 'agent-1' }}
+        onClose={vi.fn()}
+        onOpenFileDiff={vi.fn()}
+      />,
+    );
+
+    // Arquivos (0) não aparece; falhas abrem direto em Ferramentas.
+    expect(screen.queryByRole('tab', { name: /Arquivos/ })).toBeNull();
+    expect(screen.getAllByRole('tab')).toHaveLength(2);
     expect(
       screen
         .getByRole('tab', { name: 'Ferramentas (2)' })
         .getAttribute('aria-selected'),
     ).toBe('true');
-    expect(screen.getByText('read_file')).toBeTruthy();
-    expect(screen.queryByText('run_tests')).toBeNull();
+    // Grupo único já vem aberto e exibe a contagem de erros.
+    expect(
+      screen
+        .getByRole('button', { name: /run_tests/ })
+        .getAttribute('aria-expanded'),
+    ).toBe('true');
+    expect(screen.getByText(/1 erro\(s\)/)).toBeTruthy();
+    unmount();
+
+    // Seleção de nó de ferramenta: só Ferramentas -> sem tablist, grupo aberto.
+    const toolOnlyGraph: SessionGraphModel = {
+      ...base,
+      messages: [],
+      fileChanges: [],
+    };
+    render(
+      <GraphInspectorPanel
+        graph={toolOnlyGraph}
+        selection={{ kind: 'tool', id: 'tool-1' }}
+        onClose={vi.fn()}
+        onOpenFileDiff={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole('tablist')).toBeNull();
+    expect(screen.queryByRole('tabpanel')).toBeNull();
+    expect(
+      screen
+        .getByRole('button', { name: /run_tests/ })
+        .getAttribute('aria-expanded'),
+    ).toBe('true');
+    expect(screen.getByRole('button', { name: /npm run test/ })).toBeTruthy();
+  });
+
+  it('mostra estado vazio quando o agente não tem atividade', () => {
+    const base = createGraphFixture();
+    render(
+      <GraphInspectorPanel
+        graph={base}
+        selection={{ kind: 'actor', id: 'sub-1' }}
+        onClose={vi.fn()}
+        onOpenFileDiff={vi.fn()}
+      />,
+    );
+    // Reviewer recebeu a delegação: só Mensagens -> lista direta, sem abas.
+    expect(screen.queryByRole('tablist')).toBeNull();
+    expect(
+      screen.getByText('Validar cobertura dos testes de UI.'),
+    ).toBeTruthy();
+    cleanup();
+
+    render(
+      <GraphInspectorPanel
+        graph={{ ...base, messages: [] }}
+        selection={{ kind: 'actor', id: 'sub-1' }}
+        onClose={vi.fn()}
+        onOpenFileDiff={vi.fn()}
+      />,
+    );
+    expect(screen.getByText('Sem atividade.')).toBeTruthy();
   });
 
   it('limpa tags <USER_REQUEST> e <ADDITIONAL_METADATA> tambem no inspetor de conexao direcional', () => {

@@ -6,6 +6,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/app/App';
@@ -1209,24 +1210,44 @@ describe('App shell da Fase 1', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Radial' }));
     expect(setLayoutMock).toHaveBeenCalledWith({ layout: 'radial' });
 
-    // Abre inspetor lateral ao clicar no agente principal -> comando aparece na barra lateral.
+    // Abre inspetor lateral ao clicar no agente principal (sem faixa de chips duplicada).
     fireEvent.click(
       screen.getByRole('button', { name: 'Agente Agente principal' }),
     );
     expect(await screen.findByText('Veredito: APROVADO')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'run_command ×1' })).toBeTruthy();
+    const inspector = screen.getByRole('complementary', {
+      name: 'Inspetor de Agente principal',
+    });
+    expect(
+      within(inspector).queryByRole('button', { name: 'run_command ×1' }),
+    ).toBeNull();
 
-    // Aba Ferramentas com expandir/resumir comando.
-    fireEvent.click(screen.getByRole('tab', { name: /Ferramentas/ }));
+    // Aba Ferramentas: grupo único já aberto; uma única linha expande/recolhe o comando.
+    fireEvent.click(
+      within(inspector).getByRole('tab', { name: /Ferramentas/ }),
+    );
+    const groupRow = within(inspector).getByRole('button', {
+      name: /run_command/,
+    });
+    expect(groupRow.getAttribute('aria-expanded')).toBe('true');
     expect(screen.queryByText(longCommand)).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Expandir comando' }));
+    const invocationRow = within(inspector).getByRole('button', {
+      name: /npm run test/,
+    });
+    expect(invocationRow.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(invocationRow);
+    expect(invocationRow.getAttribute('aria-expanded')).toBe('true');
     expect(screen.getByText(longCommand)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Resumir comando' }));
+    fireEvent.click(invocationRow);
     expect(screen.queryByText(longCommand)).toBeNull();
 
-    // Aba Arquivos -> clicar em Ver diff abre Arquivos e Diffs com diff unificado.
-    fireEvent.click(screen.getByRole('tab', { name: 'Arquivos (1)' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Ver diff' }));
+    // Aba Arquivos -> a própria linha do arquivo abre Arquivos e Diffs com diff unificado.
+    fireEvent.click(
+      within(inspector).getByRole('tab', { name: 'Arquivos (1)' }),
+    );
+    fireEvent.click(
+      within(inspector).getByRole('button', { name: /^Abrir diff de / }),
+    );
 
     expect(await screen.findByText('@@ -1,1 +1,1 @@')).toBeTruthy();
     expect(screen.getByText('harness')).toBeTruthy();
@@ -3306,15 +3327,19 @@ describe('App shell da Fase 1', () => {
     fireEvent.doubleClick(leftHandle);
     expect(leftHandle.getAttribute('aria-valuenow')).toBe('248');
 
-    // Abre barra direita clicando no agente (sem mensagens -> abre direto na aba Ferramentas).
+    // Abre barra direita clicando no agente (só ferramentas -> sem abas, lista direta).
     fireEvent.click(
       screen.getByRole('button', { name: 'Agente Agente principal' }),
     );
+    const toolsOnlyInspector = screen.getByRole('complementary', {
+      name: 'Inspetor de Agente principal',
+    });
     expect(
-      screen
-        .getByRole('tab', { name: 'Ferramentas (1)' })
-        .getAttribute('aria-selected'),
-    ).toBe('true');
+      within(toolsOnlyInspector).queryByRole('tablist', {
+        name: 'Seções do inspetor',
+      }),
+    ).toBeNull();
+    expect(within(toolsOnlyInspector).getByText('read_file')).toBeTruthy();
 
     const rightHandle = screen.getByRole('separator', {
       name: 'Redimensionar barra lateral direita',
