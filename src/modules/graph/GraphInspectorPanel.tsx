@@ -18,7 +18,7 @@ interface GraphInspectorPanelProps {
   readonly onOpenFileDiff: (relativePath: string) => void;
 }
 
-type InspectorTab = 'messages' | 'tools' | 'files' | 'history';
+type InspectorTab = 'received' | 'sent' | 'tools' | 'files';
 
 const COMMAND_PREVIEW_LEN = 72;
 
@@ -37,17 +37,23 @@ function summarizeCommand(cmd: string): string {
     : `${singleLine.slice(0, COMMAND_PREVIEW_LEN)}…`;
 }
 
-function fidelityLabel(fidelity: string): string {
-  switch (fidelity) {
-    case 'native':
-      return 'nativo';
-    case 'derived':
-      return 'derivado';
-    case 'inferred':
-      return 'inferido';
-    default:
-      return fidelity;
+function metaClass(failed: boolean): string {
+  return failed
+    ? 'inspector-row-meta inspector-row-meta--error tabular'
+    : 'inspector-row-meta tabular';
+}
+
+function toggleInSet(
+  set: ReadonlySet<string>,
+  id: string,
+): ReadonlySet<string> {
+  const next = new Set(set);
+  if (next.has(id)) {
+    next.delete(id);
+  } else {
+    next.add(id);
   }
+  return next;
 }
 
 function invocationStatusLabel(status: string): string {
@@ -73,45 +79,78 @@ export function GraphInspectorPanel({
   onClose,
   onOpenFileDiff,
 }: GraphInspectorPanelProps) {
-  const initialActorId =
-    selection.kind === 'actor'
-      ? selection.id
-      : selection.kind === 'tool'
-        ? (graph.tools.find((t) => t.id === selection.id)?.agentId ?? '')
-        : '';
-  const initialHasMessages =
-    initialActorId.length > 0 &&
-    graph.messages.some(
-      (m) => m.fromNodeId === initialActorId || m.toNodeId === initialActorId,
-    );
-  const initialHasTools =
-    initialActorId.length > 0 &&
-    graph.tools.some((t) => t.agentId === initialActorId);
-
   const [tab, setTab] = useState<InspectorTab>(() => {
     if (selection.kind === 'tool') {
       return 'tools';
     }
-    if (!initialHasMessages && initialHasTools) {
+    if (selection.kind !== 'actor') {
+      return 'received';
+    }
+    const actorToolNodes = graph.tools.filter(
+      (t) => t.agentId === selection.id,
+    );
+    // Falhas primeiro: é o que o usuário normalmente precisa investigar.
+    if (actorToolNodes.some((t) => t.failedCount > 0)) {
       return 'tools';
     }
-    return 'messages';
+    // Recebidas primeiro: é a tarefa que o agente recebeu.
+    if (
+      graph.messages.some(
+        (m) => m.toNodeId === selection.id && m.fromNodeId !== selection.id,
+      )
+    ) {
+      return 'received';
+    }
+    if (graph.messages.some((m) => m.fromNodeId === selection.id)) {
+      return 'sent';
+    }
+    return 'tools';
   });
-  const [selectedToolFilter, setSelectedToolFilter] = useState<string | null>(
-    null,
+  const [expandedGroups, setExpandedGroups] = useState<ReadonlySet<string>>(
+    () => {
+      if (selection.kind === 'tool') {
+        return new Set([selection.id]);
+      }
+      if (selection.kind !== 'actor') {
+        return new Set();
+      }
+      const groups = graph.tools.filter((t) => t.agentId === selection.id);
+      return groups.length === 1 && groups[0]
+        ? new Set([groups[0].id])
+        : new Set();
+    },
   );
-  const [expandedCommands, setExpandedCommands] = useState<ReadonlySet<string>>(
-    () => new Set(),
-  );
+  const [expandedInvocations, setExpandedInvocations] = useState<
+    ReadonlySet<string>
+  >(() => new Set());
 
   const tabRefs = useRef<
     Partial<Record<InspectorTab, HTMLButtonElement | null>>
   >({});
   const previousFocusRef = useRef<Element | null>(null);
+  const lastFocusedRef = useRef<HTMLElement | null>(null);
+  const activeTabRef = useRef<InspectorTab | null>(null);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     previousFocusRef.current = document.activeElement;
   }, []);
+
+  // Grafo ao vivo pode remover a aba (ou a linha) focada; devolve o foco ao
+  // inspetor só nesse caso, sem roubar foco quando o usuário clicou fora.
+  useEffect(() => {
+    const last = lastFocusedRef.current;
+    if (!last || last.isConnected) {
+      return;
+    }
+    const focused = document.activeElement;
+    if (focused && focused !== document.body) {
+      return;
+    }
+    const active = activeTabRef.current;
+    const target = (active ? tabRefs.current[active] : null) ?? bodyRef.current;
+    target?.focus();
+  });
 
   const handleClose = useCallback(() => {
     const target = previousFocusRef.current;
@@ -142,18 +181,6 @@ export function GraphInspectorPanel({
     window.addEventListener('keydown', handleKeyDown, true);
     return () => window.removeEventListener('keydown', handleKeyDown, true);
   }, [escapeDisabled, handleClose]);
-
-  const toggleCommand = (id: string) => {
-    setExpandedCommands((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) {
-        next.delete(id);
-      } else {
-        next.add(id);
-      }
-      return next;
-    });
-  };
 
   const actorLabel = (id: string) =>
     graph.actors.find((a) => a.id === id)?.label ?? id;
@@ -231,32 +258,44 @@ export function GraphInspectorPanel({
     return null;
   }
 
-  const actorMessages = graph.messages.filter(
-    (m) => m.fromNodeId === actor.id || m.toNodeId === actor.id,
+  const sentMessages = graph.messages.filter((m) => m.fromNodeId === actor.id);
+  const receivedMessages = graph.messages.filter(
+    (m) => m.toNodeId === actor.id && m.fromNodeId !== actor.id,
   );
   const actorTools = focusedTool
     ? [focusedTool]
     : graph.tools.filter((t) => t.agentId === actor.id);
-  const visibleActorTools = selectedToolFilter
-    ? actorTools.filter((t) => t.toolName === selectedToolFilter)
-    : actorTools;
   const actorFiles = graph.fileChanges.filter(
     (f) => f.source === 'harness' && f.agentId === actor.id,
   );
   const unattributedFsFiles = graph.fileChanges.filter(
     (f) => f.source === 'filesystem',
   );
-  const actorTimeline = graph.timeline.filter((t) => t.actorId === actor.id);
+  const toolInvocationTotal = focusedTool
+    ? focusedTool.invocationCount
+    : actor.toolInvocationCount;
 
-  const tabs: readonly (readonly [InspectorTab, string])[] = [
-    ['messages', `Mensagens (${actorMessages.length})`],
+  // Abas vazias não são exibidas: menos alvos de clique sem esconder dados.
+  const tabs: readonly (readonly [InspectorTab, string])[] = (
     [
-      'tools',
-      `Ferramentas (${focusedTool ? focusedTool.invocationCount : actor.toolInvocationCount})`,
-    ],
-    ['files', `Arquivos (${actorFiles.length})`],
-    ['history', `Histórico (${actorTimeline.length})`],
-  ];
+      ['received', 'Recebidas', receivedMessages.length],
+      ['sent', 'Enviadas', sentMessages.length],
+      ['tools', 'Ferramentas', toolInvocationTotal],
+      ['files', 'Arquivos', actorFiles.length],
+    ] as const
+  )
+    .filter(([id, , count]) => count > 0 || (id === 'tools' && focusedTool))
+    .map(([id, label, count]) => [id, `${label} (${count})`] as const);
+  const activeTab: InspectorTab | null = tabs.some(([id]) => id === tab)
+    ? tab
+    : (tabs[0]?.[0] ?? null);
+  // Se a aba escolhida sumiu (grafo ao vivo), adota o fallback de vez para a
+  // tela não pular de volta sozinha quando a contagem reaparecer.
+  if (activeTab !== null && activeTab !== tab) {
+    setTab(activeTab);
+  }
+  activeTabRef.current = activeTab;
+  const showTablist = tabs.length > 1;
 
   const handleTabKeyDown = (
     event: KeyboardEvent<HTMLButtonElement>,
@@ -283,10 +322,21 @@ export function GraphInspectorPanel({
     }
   };
 
+  const panelProps = showTablist
+    ? {
+        role: 'tabpanel' as const,
+        id: `inspector-tabpanel-${activeTab}`,
+        'aria-labelledby': `inspector-tab-${activeTab}`,
+      }
+    : { role: 'region' as const, 'aria-label': 'Atividade do agente' };
+
   return (
     <aside
       className="inspector-panel"
       aria-label={`Inspetor de ${actor.label}`}
+      onFocus={(event) => {
+        lastFocusedRef.current = event.target as HTMLElement;
+      }}
     >
       <div className="inspector-header">
         <div className="inspector-header-text">
@@ -313,304 +363,255 @@ export function GraphInspectorPanel({
         </button>
       </div>
 
-      {actorTools.length > 0 && (
-        <section
-          className="inspector-tools-strip"
-          aria-label="Comandos usados pelo agente"
+      {showTablist && (
+        <div
+          className="inspector-tabs"
+          role="tablist"
+          aria-label="Seções do inspetor"
         >
-          {actorTools.map((group) => {
-            const isFiltered = selectedToolFilter === group.toolName;
-            const chipClasses = [
-              'inspector-tool-chip',
-              isFiltered ? 'inspector-tool-chip--active' : '',
-              group.failedCount > 0 ? 'inspector-tool-chip--error' : '',
-              'tabular',
-            ]
-              .filter(Boolean)
-              .join(' ');
-            return (
-              <button
-                key={group.id}
-                type="button"
-                className={chipClasses}
-                aria-pressed={isFiltered}
-                onClick={() => {
-                  if (tab === 'tools' && isFiltered) {
-                    setSelectedToolFilter(null);
-                  } else {
-                    setTab('tools');
-                    setSelectedToolFilter(group.toolName);
-                  }
-                }}
-              >
-                {`${group.toolName} ×${group.invocationCount}`}
-              </button>
-            );
-          })}
-        </section>
+          {tabs.map(([id, label], index) => (
+            <button
+              key={id}
+              ref={(el) => {
+                tabRefs.current[id] = el;
+              }}
+              id={`inspector-tab-${id}`}
+              type="button"
+              role="tab"
+              tabIndex={activeTab === id ? 0 : -1}
+              aria-selected={activeTab === id}
+              aria-controls={`inspector-tabpanel-${id}`}
+              className={
+                activeTab === id
+                  ? 'inspector-tab inspector-tab--active tabular'
+                  : 'inspector-tab tabular'
+              }
+              onClick={() => setTab(id)}
+              onKeyDown={(event) => handleTabKeyDown(event, index)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
       )}
 
       <div
-        className="inspector-tabs"
-        role="tablist"
-        aria-label="Seções do inspetor"
-      >
-        {tabs.map(([id, label], index) => (
-          <button
-            key={id}
-            ref={(el) => {
-              tabRefs.current[id] = el;
-            }}
-            id={`inspector-tab-${id}`}
-            type="button"
-            role="tab"
-            tabIndex={tab === id ? 0 : -1}
-            aria-selected={tab === id}
-            aria-controls={`inspector-tabpanel-${id}`}
-            className={
-              tab === id
-                ? 'inspector-tab inspector-tab--active tabular'
-                : 'inspector-tab tabular'
-            }
-            onClick={() => setTab(id)}
-            onKeyDown={(event) => handleTabKeyDown(event, index)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-
-      <div
+        ref={bodyRef}
         className="inspector-body"
-        role="tabpanel"
-        id={`inspector-tabpanel-${tab}`}
-        aria-labelledby={`inspector-tab-${tab}`}
+        tabIndex={-1}
+        {...panelProps}
       >
-        {tab === 'messages' &&
-          (actorMessages.length === 0 ? (
-            <p className="diagnostics-message">Sem mensagens.</p>
-          ) : (
-            <ul className="inspector-list">
-              {actorMessages.map((msg) => {
-                const outbound = msg.fromNodeId === actor.id;
+        {activeTab === null && (
+          <p className="diagnostics-message">Sem atividade.</p>
+        )}
+
+        {(activeTab === 'received' || activeTab === 'sent') && (
+          <ul className="inspector-list">
+            {(activeTab === 'sent' ? sentMessages : receivedMessages).map(
+              (msg) => {
+                const outbound = activeTab === 'sent';
+                const text =
+                  cleanOptionalMessageText(msg.content) ??
+                  cleanOptionalMessageText(msg.summary);
                 return (
                   <li key={msg.id} className="inspector-card">
                     <div className="inspector-card-top">
-                      <span className="module-badge">
-                        {outbound
-                          ? `Enviada → ${actorLabel(msg.toNodeId)}`
-                          : `Recebida ← ${actorLabel(msg.fromNodeId)}`}
+                      <span className="rail-item-sub">
+                        <span className="sr-only">
+                          {outbound ? 'Para ' : 'De '}
+                        </span>
+                        <span aria-hidden="true">{outbound ? '→ ' : '← '}</span>
+                        {actorLabel(outbound ? msg.toNodeId : msg.fromNodeId)}
                       </span>
                       <span className="rail-item-sub tabular">
                         {formatTime(msg.occurredAt)}
                       </span>
                     </div>
-                    {(() => {
-                      const text =
-                        cleanOptionalMessageText(msg.content) ??
-                        cleanOptionalMessageText(msg.summary);
-                      return text ? (
-                        <p className="inspector-message-text">{text}</p>
-                      ) : (
-                        <p className="diagnostics-message">
-                          Somente metadados.
-                        </p>
-                      );
-                    })()}
+                    {text ? (
+                      <p className="inspector-message-text">{text}</p>
+                    ) : (
+                      <p className="diagnostics-message">Somente metadados.</p>
+                    )}
                   </li>
                 );
-              })}
-            </ul>
-          ))}
-
-        {tab === 'tools' &&
-          (actorTools.length === 0 ? (
-            <p className="diagnostics-message">Sem ferramentas.</p>
-          ) : (
-            <div className="inspector-tools-body">
-              {selectedToolFilter && (
-                <div className="inspector-filter-bar">
-                  <span className="rail-item-sub tabular">
-                    Comando: {selectedToolFilter}
-                  </span>
-                  <button
-                    type="button"
-                    className="rail-link-btn inspector-cmd-toggle"
-                    onClick={() => setSelectedToolFilter(null)}
-                  >
-                    Mostrar todos
-                  </button>
-                </div>
-              )}
-              <ul className="inspector-list">
-                {visibleActorTools.flatMap((group) => {
-                  if (group.invocations.length === 0) {
-                    return [
-                      <li key={group.id} className="inspector-card">
-                        <div className="inspector-card-top">
-                          <span className="rail-item-title tabular">
-                            {group.toolName}
-                          </span>
-                          <span
-                            className={
-                              group.failedCount > 0
-                                ? 'inspector-status-badge inspector-status-badge--error tabular'
-                                : 'module-badge tabular'
-                            }
-                          >
-                            {invocationStatusLabel(group.latestStatus)} · ×
-                            {group.invocationCount}
-                            {group.failedCount > 0
-                              ? ` · ${group.failedCount} erro(s)`
-                              : ''}
-                          </span>
-                        </div>
-                        <p className="rail-item-sub tabular">
-                          Último uso: {formatTime(group.lastInvokedAt)}
-                        </p>
-                      </li>,
-                    ];
-                  }
-                  return group.invocations.map((inv) => {
-                    const expanded = expandedCommands.has(inv.id);
-                    return (
-                      <li key={inv.id} className="inspector-card">
-                        <div className="inspector-card-top">
-                          <span className="rail-item-title tabular">
-                            {inv.toolName}
-                          </span>
-                          <span
-                            className={
-                              inv.status === 'failed'
-                                ? 'inspector-status-badge inspector-status-badge--error tabular'
-                                : 'module-badge tabular'
-                            }
-                          >
-                            {invocationStatusLabel(inv.status)}
-                            {inv.exitCode !== undefined
-                              ? ` · exit ${inv.exitCode}`
-                              : ''}
-                          </span>
-                        </div>
-                        <p className="rail-item-sub tabular">
-                          {formatTime(inv.startedAt)} →{' '}
-                          {formatTime(inv.completedAt)}
-                        </p>
-                        {inv.commandLine && (
-                          <div className="command-block">
-                            <code className="command-text tabular">
-                              {expanded
-                                ? inv.commandLine
-                                : summarizeCommand(inv.commandLine)}
-                            </code>
-                            <button
-                              type="button"
-                              className="rail-link-btn inspector-cmd-toggle"
-                              onClick={() => toggleCommand(inv.id)}
-                            >
-                              {expanded
-                                ? 'Resumir comando'
-                                : 'Expandir comando'}
-                            </button>
-                          </div>
-                        )}
-                        {inv.inputSummary && !inv.commandLine && (
-                          <details className="preview-details">
-                            <summary>Ver entrada</summary>
-                            <pre className="ag-code tabular">
-                              {inv.inputSummary}
-                            </pre>
-                          </details>
-                        )}
-                        {inv.outputSummary && (
-                          <details className="preview-details">
-                            <summary>Ver saída</summary>
-                            <pre className="ag-code tabular">
-                              {inv.outputSummary}
-                            </pre>
-                          </details>
-                        )}
-                      </li>
-                    );
-                  });
-                })}
-              </ul>
-            </div>
-          ))}
-
-        {tab === 'files' && (
-          <div className="inspector-files">
-            {actorFiles.length === 0 ? (
-              <p className="diagnostics-message">Sem arquivos.</p>
-            ) : (
-              <ul className="inspector-list">
-                {actorFiles.map((file) => (
-                  <li key={file.id} className="inspector-card">
-                    <div className="inspector-card-top">
-                      <span className="rail-item-title tabular">
-                        {file.relativePath}
-                      </span>
-                      <span className="source-badge source-badge--harness tabular">
-                        harness
-                      </span>
-                    </div>
-                    <div className="inspector-card-top">
-                      <span className="rail-item-sub tabular">
-                        {file.change} · {formatTime(file.occurredAt)}
-                      </span>
-                      {!file.isExternalPath ? (
-                        <button
-                          type="button"
-                          className="rail-link-btn inspector-cmd-toggle"
-                          onClick={() => onOpenFileDiff(file.relativePath)}
-                        >
-                          Ver diff
-                        </button>
-                      ) : (
-                        <span className="rail-item-sub">fora do projeto</span>
-                      )}
-                    </div>
-                  </li>
-                ))}
-              </ul>
+              },
             )}
-
-            {unattributedFsFiles.length > 0 && (
-              <p className="diagnostics-message" role="note">
-                {unattributedFsFiles.length} evento(s) em Arquivos e Diffs.
-              </p>
-            )}
-          </div>
+          </ul>
         )}
 
-        {tab === 'history' &&
-          (actorTimeline.length === 0 ? (
-            <p className="diagnostics-message">Sem eventos.</p>
-          ) : (
-            <ul className="inspector-list">
-              {actorTimeline.map((item) => (
-                <li key={item.eventId} className="inspector-card">
-                  <div className="inspector-card-top">
-                    <span className="rail-item-sub tabular">
-                      {formatTime(item.occurredAt)}
-                    </span>
-                    <span
-                      className={
-                        item.fidelity === 'inferred'
-                          ? 'fidelity-badge fidelity-badge--inferred tabular'
-                          : 'fidelity-badge tabular'
+        {activeTab === 'tools' && (
+          <ul className="inspector-list">
+            {actorTools.map((group) => {
+              const hasInvocations = group.invocations.length > 0;
+              const groupExpanded = expandedGroups.has(group.id);
+              const groupMeta = `×${group.invocationCount}${
+                group.failedCount > 0 ? ` · ${group.failedCount} erro(s)` : ''
+              }`;
+              return (
+                <li key={group.id} className="inspector-group">
+                  {hasInvocations ? (
+                    <button
+                      type="button"
+                      className="inspector-row-btn"
+                      aria-expanded={groupExpanded}
+                      onClick={() =>
+                        setExpandedGroups((prev) => toggleInSet(prev, group.id))
                       }
                     >
-                      {fidelityLabel(item.fidelity)}
-                    </span>
-                  </div>
-                  <p className="inspector-summary">
-                    {cleanOptionalMessageText(item.summary) ?? 'Mensagem'}
-                  </p>
+                      <span className="inspector-row-title tabular">
+                        {group.toolName}
+                      </span>
+                      <span className={metaClass(group.failedCount > 0)}>
+                        {groupMeta} · {formatTime(group.lastInvokedAt)}
+                      </span>
+                    </button>
+                  ) : (
+                    <div className="inspector-row-static">
+                      <span className="inspector-row-title tabular">
+                        {group.toolName}
+                      </span>
+                      <span className={metaClass(group.failedCount > 0)}>
+                        {invocationStatusLabel(group.latestStatus)} ·{' '}
+                        {groupMeta} · {formatTime(group.lastInvokedAt)}
+                      </span>
+                    </div>
+                  )}
+
+                  {hasInvocations && groupExpanded && (
+                    <ul
+                      className="inspector-sublist"
+                      aria-label={`Chamadas de ${group.toolName}`}
+                    >
+                      {group.invocations.map((inv) => {
+                        const expanded = expandedInvocations.has(inv.id);
+                        const failed = inv.status === 'failed';
+                        const preview = inv.commandLine
+                          ? summarizeCommand(inv.commandLine)
+                          : `${formatTime(inv.startedAt)} → ${formatTime(inv.completedAt)}`;
+                        const statusText = `${invocationStatusLabel(inv.status)}${
+                          inv.exitCode !== undefined
+                            ? ` · exit ${inv.exitCode}`
+                            : ''
+                        }`;
+                        const hasDetails = Boolean(
+                          inv.commandLine ||
+                            inv.inputSummary ||
+                            inv.outputSummary,
+                        );
+                        const rowContent = (
+                          <>
+                            <span className="inspector-row-title inspector-row-title--mono tabular">
+                              {preview}
+                            </span>
+                            <span className={metaClass(failed)}>
+                              {statusText}
+                            </span>
+                          </>
+                        );
+                        return (
+                          <li key={inv.id} className="inspector-invocation">
+                            {hasDetails ? (
+                              <button
+                                type="button"
+                                className="inspector-row-btn inspector-row-btn--nested"
+                                aria-expanded={expanded}
+                                onClick={() =>
+                                  setExpandedInvocations((prev) =>
+                                    toggleInSet(prev, inv.id),
+                                  )
+                                }
+                              >
+                                {rowContent}
+                              </button>
+                            ) : (
+                              <div className="inspector-row-static inspector-row-static--nested">
+                                {rowContent}
+                              </div>
+                            )}
+                            {expanded && hasDetails && (
+                              <div className="inspector-invocation-details">
+                                <p className="rail-item-sub tabular">
+                                  {formatTime(inv.startedAt)} →{' '}
+                                  {formatTime(inv.completedAt)}
+                                </p>
+                                {inv.commandLine && (
+                                  <code className="command-text tabular">
+                                    {inv.commandLine}
+                                  </code>
+                                )}
+                                {inv.inputSummary && !inv.commandLine && (
+                                  <>
+                                    <span className="inspector-detail-label">
+                                      Entrada
+                                    </span>
+                                    <pre className="ag-code tabular">
+                                      {inv.inputSummary}
+                                    </pre>
+                                  </>
+                                )}
+                                {inv.outputSummary && (
+                                  <>
+                                    <span className="inspector-detail-label">
+                                      Saída
+                                    </span>
+                                    <pre className="ag-code tabular">
+                                      {inv.outputSummary}
+                                    </pre>
+                                  </>
+                                )}
+                              </div>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
                 </li>
-              ))}
-            </ul>
-          ))}
+              );
+            })}
+          </ul>
+        )}
+
+        {activeTab === 'files' && (
+          <ul className="inspector-list">
+            {actorFiles.map((file) => {
+              const meta = `${file.change} · ${formatTime(file.occurredAt)}`;
+              return (
+                <li key={file.id} className="inspector-group">
+                  {file.isExternalPath ? (
+                    <div className="inspector-row-static">
+                      <span className="inspector-row-title tabular">
+                        {file.relativePath}
+                      </span>
+                      <span className="inspector-row-meta tabular">
+                        {meta} · fora do projeto
+                      </span>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      className="inspector-row-btn"
+                      title="Abrir diff"
+                      aria-label={`Abrir diff de ${file.relativePath} (${meta})`}
+                      onClick={() => onOpenFileDiff(file.relativePath)}
+                    >
+                      <span className="inspector-row-title tabular">
+                        {file.relativePath}
+                      </span>
+                      <span className="inspector-row-meta tabular">{meta}</span>
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+
+        {unattributedFsFiles.length > 0 && (
+          <p className="diagnostics-message inspector-note" role="note">
+            {unattributedFsFiles.length} evento(s) em Arquivos e Diffs.
+          </p>
+        )}
       </div>
     </aside>
   );
