@@ -1,99 +1,88 @@
-# Agent Control
+<div align="center">
+  <img src="build/icon.svg" alt="Agent Control" width="84" height="84" />
+  <h1>Agent Control</h1>
+  <p>
+    <strong>Observabilidade local-first para agentes de programação.</strong><br />
+    Visualize delegações multiagente em grafo, audite diffs reais via Git, organize memória operacional em Markdown, gerencie skills e compare execuções — tudo em um app desktop open source, offline e sem telemetria.
+  </p>
+  <p>
+    <a href="#telas-do-aplicativo">Telas</a> ·
+    <a href="#o-que-o-app-faz">Funcionalidades</a> ·
+    <a href="#como-executar">Começar</a> ·
+    <a href="#contribuindo">Contribuindo</a> ·
+    <a href="#arquitetura-e-privacidade">Arquitetura</a> ·
+    <a href="#licença">Licença MIT</a>
+  </p>
+</div>
 
-**Observabilidade local-first para agentes de programação.**  
-Veja exatamente o que seus agentes estão fazendo — delegações, subagentes, ferramentas, diffs, memória em Markdown, skills e histórico — em um aplicativo desktop rápido, open source e sem nuvem.
+> **Projeto open source aberto a contribuições:** o Agent Control é livre sob a [Licença MIT](LICENSE) e **está aberto a alterações, sugestões, correções e Pull Requests de outras pessoas**. Veja como participar na seção [Contribuindo](#contribuindo).
 
-Sem backend. Sem conta. Sem telemetria. Seus dados ficam na sua máquina.
-
----
-
-## Por que usar o Agent Control?
-
-Trabalhar com agentes de código e fluxos multiagente (incluindo swarms) costuma virar uma caixa-preta: você vê o resultado final, mas perde visibilidade sobre quem delegou o quê, quais arquivos realmente mudaram, onde houve falha e quais instruções o agente está seguindo.
-
-O **Agent Control** transforma essa execução em um painel técnico claro, auditável e inteiramente local:
-
-- **Enxergue a execução em tempo real** em um grafo interativo fluido, com física de colisão, inércia, zoom logarítmico ancorado no cursor e foco por turno.
-- **Audite mudanças reais de código** com árvore de arquivos do projeto e diffs honestos comparados diretamente contra o `HEAD` do Git.
-- **Mantenha contexto e skills organizados em Markdown**, editáveis em modo Visual ou Raw, com terminal integrado e assistência opcional de IA transparente (BYOK).
-- **Aprenda com o histórico** comparando execuções lado a lado, analisando falhas/duração por ferramenta e exportando relatórios em Markdown ou JSON.
-
----
-
-## Tudo que o aplicativo faz hoje
-
-### 1. Observabilidade e Integração de Harness
-- Contrato canônico de eventos (`CanonicalEvent`) com ingestão incremental e *file watcher* local não bloqueante.
-- **Integração Antigravity** (Lifecycle Hooks + `transcript.jsonl`) com autorização explícita, prévia das configurações antes de aplicar e três perfis de privacidade/detalhe: `Essencial`, `Detalhado` e `Diagnóstico`.
-- **Escopo por turno de prompt:** cada prompt isola os agentes daquele contexto e usa o início da mensagem como título da sessão.
-- **Rastreamento real de subagentes e swarms:** sessões-pai permanecem `running`/`waiting` enquanto filhos ou netos delegados ainda executam, e sessões históricas inativas são reconciliadas para `completed`.
-- Sincronização ao vivo silenciosa com persistência local em SQLite (`node:sqlite`).
-
-### 2. Grafo Interativo de Sessões
-- Visualização dinâmica de usuários, agentes, subagentes, mensagens e retornos com **2 layouts**: Hierárquico (com quebra balanceada para muitos agentes) e Radial.
-- **Interação estilo canvas técnico:** arrasto livre com colisão e inércia local, pan com momento (`Espaço + arrastar` ou botão do meio), zoom logarítmico ancorado no cursor com aceleração progressiva no scroll, LOD compacto automático e hibernação sem `rAF` em repouso.
-- **Inspetor lateral redimensionável** (ambas as barras laterais) exibindo mensagens sanitizadas, ferramentas usadas (sem poluir o canvas), arquivos alterados e histórico do nó selecionado.
-- **Hover e spotlight precisos:** destaque de vizinhos e arestas sem estados travados ao mover o cursor rapidamente.
-
-### 3. Árvore de Arquivos e Diffs Honestos via Git
-- Navegação sob demanda na árvore do projeto com separação entre alterações atribuídas pelo harness e alterações reais do filesystem.
-- Diff textual unificado comparado ao `HEAD` do Git (`execFileSync` assíncrono, sem shell), com suporte a:
-  - arquivos modificados, novos não rastreados e removidos;
-  - fallback de último commit quando aplicável;
-  - arquivos extensos e diferença de capitalização no Windows;
-  - detecção explícita de binários e bloqueio de traversal/symlinks.
-
-### 4. Memória Operacional em Markdown
-- Gestão de memória **global** e **por projeto** (local em `.agent-control/` ou centralizada no diretório de dados do app).
-- Onboarding guiado que estrutura diretórios sem inventar arquivos `.md` falsos.
-- Validação somente leitura de consistência (caminhos quebrados, comandos divergentes, dependências e incompatibilidades de código).
-- **Editor Markdown estilo VS Code** com modos Visual e Raw, múltiplas abas, indicador de modificação, desfazer/refazer (100 níveis), cópia sempre em Markdown bruto e proteção contra perda de rascunhos.
-
-### 5. Biblioteca de Skills, Terminal Real e Credenciais do SO
-- Organização em **escopo global** e **por projeto** (`.agents/skills/`), 10 categorias padrão + categorias personalizadas e descoberta compatível com `npx skills add`.
-- CRUD completo, duplicação, cópia/movimentação entre escopos com detecção de conflitos e importação/exportação via diálogos nativos do sistema operacional.
-- **Terminal real integrado** com confirmação explícita antes de executar, streaming IPC, aviso de privilégios locais e cancelamento seguro.
-- **Credential Store nativo do SO** via `electron.safeStorage` com canais IPC *write-only* (segredos nunca retornam ao renderer; apenas referências ficam em `app_preferences`).
-
-### 6. IA Opcional com Transparência Total (BYOK)
-- Gateway HTTP executado exclusivamente no processo principal (`HttpAiGateway`), com allowlist fixa HTTPS para **Google Gemini** (`v1/interactions`, `store: false`), **OpenAI** e **Anthropic**.
-- **Filtro unificado de modelos textuais** em todos os provedores (remove modelos não voltados a saída de texto).
-- **Transparência obrigatória antes de enviar:** exibe provedor, host, modelo, referência da credencial (sem a chave), itens, tamanho e payload literal exato, exigindo confirmação explícita e permitindo cancelamento via `AbortController`.
-- **Criação guiada de skills** com questionário adaptativo (3–10 perguntas) e **edição assistida por diff unificado** para skills e documentos de memória (aplica no editor dentro da pilha de Undo, sem gravar direto em disco).
-
-### 7. Histórico Analítico, Comparação e Retenção
-- Métricas de duração, falhas e uso de ferramentas, com aviso explícito de truncamento em recortes muito grandes.
-- **Comparação lado a lado** entre execuções com deltas, arquivos compartilhados/exclusivos e tabela comparativa por ferramenta.
-- Pesquisa paginada de eventos com filtros rápidos na barra lateral.
-- Relatórios e planos de melhoria em Markdown baseados em evidências, exportação local atômica (`.md` e `.json`), visualização do tamanho do banco SQLite em disco e exclusão explícita de sessões com confirmação.
-
-### 8. Interface Mineral (Escuro e Claro)
-- Tema **Escuro** (obsidiana mineral) e tema **Claro** (calcário quente, grafite fosco e terracota queimada) com contraste WCAG AA e persistência local.
-- Scrollbars alinhadas ao design system, animações rápidas e funcionais (desativadas sob `prefers-reduced-motion: reduce`), navegação por teclado e foco visível consistente.
+<p align="center">
+  <img src="docs/assets/screenshots/graph-dark.png" alt="Agent Control — Fluxograma multiagente no modo escuro com inspetor lateral do agente" />
+</p>
 
 ---
 
-## Privacidade e Segurança por Design
+## Por que o Agent Control existe?
 
-- **Offline e local-first por padrão:** histórico, eventos, memória e skills permanecem na sua máquina.
-- **Única comunicação externa opcional:** chamadas a provedores de IA configurados com a **sua** chave, sempre após confirmação explícita do payload literal.
-- **Fronteiras Electron endurecidas:** `preload` restrito, 55 canais IPC `invoke` + 1 canal `push` (`56` métodos no bridge), escrita atômica de arquivos, bloqueio de symlinks/path traversal (`O_NOFOLLOW`/`O_EXCL`) e credenciais *write-only* protegidas pelo SO.
+Fluxos com agentes e subagentes de código (incluindo swarms) facilmente viram uma caixa-preta: você vê o resultado final no editor, mas perde clareza sobre quem delegou o quê, quais comandos falharam antes de passar, quais arquivos realmente mudaram e qual contexto operacional está guiando a sessão.
 
-Consulte [docs/seguranca/privacidade.md](docs/seguranca/privacidade.md) para detalhes completos.
+O **Agent Control** traz transparência total direto na sua máquina:
 
----
-
-## Arquitetura e Stack
-
-- **Runtime:** Electron + React 19 + TypeScript (monólito modular com separação entre `core`, `adapters`, `infrastructure`, `main`, `preload` e `app`/`modules`).
-- **Persistência:** SQLite nativo (`node:sqlite`), sem dependências nativas externas, com **4 migrações** (`v1`–`v4`) e índices de consulta.
-- **Qualidade:** Vitest (**36 suítes / 244 testes**), Biome (lint e formatação) e `electron-vite`.
-- **Requisitos:** Node.js `>= 22.12.0` (sem necessidade de Rust ou compilador C++).
-- **Sistemas:** Windows e Linux *(validação completa atual em Windows; smoke test/validação Linux no roadmap)*.
+- **Sem backend, sem conta e sem nuvem:** eventos, banco SQLite, memória e skills permanecem locais.
+- **Sem eventos inventados:** cada dado exibido vem de hooks, transcripts ou Git reais — quando algo está incompleto, o app sinaliza explicitamente.
+- **Feito para uso diário de devs:** interface mineral focada em leitura rápida (modos Escuro e Claro), atalhos de teclado e empacotamento desktop simples.
 
 ---
 
-## Comece em 1 minuto
+## Telas do aplicativo
+
+*Capturas reais da interface executada com um projeto demonstrativo fictício (`forge-api`).*
+
+### Modo Claro Mineral e Mensagens Separadas (`Recebidas` / `Enviadas`)
+Alternância instantânea entre **Escuro (obsidiana mineral)** e **Claro (calcário quente)** com contraste WCAG AA, barras laterais redimensionáveis, fundo de mapa recessivo e inspetor enxuto com ferramentas agrupadas e mensagens separadas por direção.
+
+![Modo claro mineral com grafo de sessão e aba Recebidas](docs/assets/screenshots/graph-light.png)
+
+### Árvore de Arquivos e Diffs Honestos via Git `HEAD`
+Separa alterações atribuídas pelo harness das mudanças detectadas no filesystem e exibe diffs unificados reais contra o `HEAD` do Git (com suporte a arquivos novos não rastreados, removidos, binários e fallback de último commit).
+
+![Árvore de arquivos e diff unificado do arquivo jwt-middleware.ts](docs/assets/screenshots/files-diff.png)
+
+### Memória Operacional em Markdown
+Editor estilo VS Code (modos **Visual** e **Raw**) para manter documentação viva global ou por projeto (`.agent-control/`), com onboarding sem inventar arquivos falsos, validação somente leitura de consistência e edição opcional assistida por IA via diff.
+
+![Editor Visual de Memória Operacional exibindo ARCHITECTURE.md](docs/assets/screenshots/memory-editor.png)
+
+### Histórico Analítico e Métricas Locais
+Acompanhe duração, taxa de falhas, uso por ferramenta, comparação lado a lado entre execuções, pesquisa paginada de eventos, planos de melhoria em Markdown e backup local atômico (`.md` e `.json`).
+
+![Painel de Histórico e Métricas com KPIs e barras por ferramenta](docs/assets/screenshots/history-metrics.png)
+
+---
+
+## O que o app faz
+
+| Área | Recursos implementados |
+|---|---|
+| **Observabilidade e Harness** | Contrato canônico `CanonicalEvent`, ingestão incremental, *file watcher* não bloqueante e integração **Antigravity** (Lifecycle Hooks + `transcript.jsonl`) com autorização explícita, prévia de arquivos e perfis `Essencial`, `Detalhado` e `Diagnóstico`. Escopo por turno de prompt, rastreamento de espera de subagentes/swarms e reconciliação de sessões inativas. |
+| **Fluxograma Interativo** | Layouts **Hierárquico** (com quebra balanceada para muitos agentes) e **Radial**; arrasto livre com colisão e inércia local; pan com momento (`Espaço + arrastar` ou botão do meio); zoom logarítmico ancorado no cursor; LOD compacto e hibernação em repouso (`0 rAF`). |
+| **Inspetor do Agente** | Painel lateral redimensionável com abas dinâmicas (`Recebidas`, `Enviadas`, `Ferramentas`, `Arquivos`) que ocultam seções vazias, ferramentas agrupadas e recolhíveis com um clique por chamada e abertura direta do diff ao clicar em um arquivo. |
+| **Arquivos e Diffs** | Árvore do projeto sob demanda e diff unificado via Git `HEAD` sem shell (`execFile` assíncrono), tratando arquivos novos, removidos, grandes, binários e diferenças de capitalização no Windows. |
+| **Memória em Markdown** | Escopo **global** e **por projeto** (local em `.agent-control/` ou central), editor Visual/Raw com abas, Undo/Redo (100 níveis), cópia sempre em Markdown bruto e checagem somente leitura de consistência. |
+| **Skills, Terminal e Credenciais** | Biblioteca global e por projeto (`.agents/skills/`), 10 categorias padrão + personalizadas, compatível com `npx skills add`, terminal real com confirmação explícita e streaming IPC, e **Credential Store nativo do SO** (`electron.safeStorage`, canais *write-only*). |
+| **IA Opcional (BYOK)** | Gateway HTTP no processo principal para **Google Gemini**, **OpenAI** e **Anthropic** com filtro unificado de modelos textuais, transparência obrigatória do payload literal antes do envio, criação guiada de skills (questionário adaptativo) e edição assistida por diff unificado. |
+| **Histórico e Retenção** | Métricas de duração, falhas e ferramentas (sem coleta de tokens/custo), comparação A vs. B, pesquisa paginada, exportação local atômica (`.md`/`.json`), tamanho do SQLite em disco e exclusão explícita com confirmação. |
+
+---
+
+## Como executar
+
+### Pré-requisitos
+- **Node.js `>= 22.12.0`** *(sem necessidade de Rust ou compilador C++ — usa `node:sqlite` nativo).*
+- **Git** no `PATH` (usado pela aba de diffs).
+
+### Rodar em desenvolvimento
 
 ```bash
 git clone https://github.com/P3dro236/AgentControl.git
@@ -102,39 +91,85 @@ npm install
 npm run dev
 ```
 
+### Gerar executável portátil para Windows (`.exe` standalone)
+
+```bash
+npm run dist:portable
+```
+
+O comando gera `release/AgentControl-0.1.0-portable.exe` (arquivo único x64 com `asar`, `electronFuses` de hardening e ícone embutido, sem instalador).
+
 ### Scripts disponíveis
 
-| Comando | Descrição |
+| Comando | O que faz |
 |---|---|
-| `npm run dev` | Inicia o aplicativo em desenvolvimento (`electron-vite dev`) |
-| `npm run typecheck` | Valida tipagem isolada (`tsconfig.node.json` e `tsconfig.web.json`) |
+| `npm run dev` | Inicia o app em modo desenvolvimento (`electron-vite dev`) |
+| `npm run typecheck` | Checa tipagem isolada (`tsconfig.node.json` e `tsconfig.web.json`) |
 | `npm run lint` | Executa lint e verificação de formatação com Biome |
 | `npm run format` | Formata o código com Biome |
-| `npm run test` | Executa a suíte de testes automatizados com Vitest |
-| `npm run build` | Gera o build de produção em `out/` (`main`, `preload`, `renderer`) |
+| `npm run test` | Executa a suíte automatizada com Vitest (**36 suítes / 248 testes**) |
+| `npm run build` | Compila `main`, `preload` e `renderer` em `out/` |
+| `npm run dist:portable` | Gera o build de produção e empacota o `.exe` portátil Windows |
+
+---
+
+## Arquitetura e privacidade
+
+- **Stack:** Electron + React 19 + TypeScript + SQLite nativo (`node:sqlite`), organizado em monólito modular (`src/core`, `src/adapters`, `src/infrastructure`, `src/main`, `src/preload`, `src/app`, `src/modules`).
+- **Persistência:** banco local SQLite com **4 migrações** (`v1`–`v4`) e índices de consulta; nenhuma dependência nativa externa.
+- **Segurança Electron:** `contextIsolation: true`, `sandbox: true`, `nodeIntegration: false`, CSP estrita em produção, **55 canais IPC `invoke` + 1 canal `push`** (`56` no bridge), bloqueio de symlinks/path traversal (`O_NOFOLLOW`/`O_EXCL`), escritas atômicas e `electronFuses` aplicados no empacotamento.
+- **Privacidade:** monitoramento 100% offline. A única comunicação externa possível é a chamada opcional a provedores de IA configurados com a **sua** chave, sempre após confirmação explícita do conteúdo literal enviado. Consulte [docs/seguranca/privacidade.md](docs/seguranca/privacidade.md).
+
+Toda a documentação técnica, arquitetura e ADRs (`ADR-0001` a `ADR-0012`) estão indexadas em [docs/README.md](docs/README.md).
 
 ---
 
 ## Roadmap
 
-As Fases 0 a 7 estão concluídas (todos os 12 módulos arquiteturais ativos). Próximos passos planejados para a **Fase 8**:
-- Novos adaptadores de harness (**Claude Code** e **Codex**).
-- Validação completa e empacotamento/releases para **Windows e Linux**.
-- Polimento contínuo de acessibilidade e experiência visual.
+Os 12 módulos centrais (Fases 0 a 7) estão ativos e testados. Próximas frentes da **Fase 8**:
 
-Consulte [docs/produto/roadmap.md](docs/produto/roadmap.md).
+- [ ] Adaptadores para **Claude Code** e **Codex** (hoje apenas Antigravity).
+- [ ] Validação completa, smoke test e empacotamento em **Linux** (hoje validado em Windows).
+- [ ] Assinatura digital (Code Signing) para releases sem aviso do SmartScreen.
+- [ ] Modo de captura contínua com a interface fechada e melhorias de correlação de delegação.
 
----
-
-## Documentação
-
-Veja [docs/README.md](docs/README.md) para visão de produto, arquitetura, modelo canônico de eventos, integrações, persistência, segurança, estratégia de testes e ADRs (`ADR-0001` a `ADR-0012`).
+Consulte [docs/produto/roadmap.md](docs/produto/roadmap.md) para detalhes.
 
 ---
 
-## Licença (MIT)
+## Contribuindo
 
-Este projeto é software **open source** distribuído sob a **Licença MIT**. Você é livre para usar, copiar, modificar, mesclar, publicar, distribuir, sublicenciar e/ou vender cópias do software, desde que mantenha o aviso de direitos autorais e a permissão abaixo.
+O **Agent Control** é um projeto open source e **está aberto a alterações de outras pessoas** — seja corrigindo um bug, melhorando a acessibilidade, criando um novo adaptador de harness, validando no Linux ou refinando a documentação.
+
+### Como contribuir
+
+1. **Abra uma Issue ou discussão** antes de mudanças grandes de arquitetura para alinharmos a direção (para correções pequenas e melhorias de documentação, pode ir direto para o PR).
+2. **Faça um fork** do repositório e crie uma branch a partir de `staging` (ou `main` para docs/hotfixes):
+   ```bash
+   git checkout -b feat/minha-melhoria
+   ```
+3. **Respeite o padrão do repositório:**
+   - Commits no padrão [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `refactor:`, `docs:`, `test:`, `chore:`).
+   - Preserve a regra local-first (sem telemetria, sem eventos inventados, sem expor segredos no renderer).
+4. **Valide antes de abrir o Pull Request:**
+   ```bash
+   npm run lint
+   npm run typecheck
+   npm run test
+   npm run build
+   ```
+5. **Abra o Pull Request** descrevendo o problema resolvido, como testar e (para mudanças visuais) um print antes/depois.
+
+### Boas áreas para começar
+- Novos adaptadores seguindo `HarnessAdapterPort` em `src/adapters/harness/`.
+- Testes e empacotamento em **Linux** (`AppImage` / `.deb`).
+- Melhorias de usabilidade, acessibilidade por teclado e tradução/documentação.
+
+---
+
+## Licença
+
+Distribuído sob a **Licença MIT**. Consulte o arquivo [LICENSE](LICENSE) ou o texto completo abaixo:
 
 ```text
 MIT License
