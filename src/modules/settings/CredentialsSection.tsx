@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { KeyIcon } from '../../shared/components/Icons';
+import { useI18n } from '../../shared/i18n';
 import type {
   CredentialReference,
   CredentialStoreStatus,
@@ -14,6 +15,7 @@ export function CredentialsSection({
   open,
   onChanged,
 }: CredentialsSectionProps) {
+  const { locale, t } = useI18n();
   const [status, setStatus] = useState<CredentialStoreStatus | null>(null);
   const [refs, setRefs] = useState<readonly CredentialReference[]>([]);
   const [keyInput, setKeyInput] = useState('');
@@ -53,25 +55,25 @@ export function CredentialsSection({
       }
     } catch {
       if (reqIdRef.current === reqId) {
-        setErrorMessage('Falha ao consultar cofre de credenciais.');
+        setErrorMessage(t('credentials.errorLoad'));
       }
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
-    if (open) {
+    if (open && locale) {
       setErrorMessage(null);
       setFeedback(null);
       setConfirmDeleteKey(null);
       void loadCredentials();
-    } else {
+    } else if (!open) {
       reqIdRef.current += 1;
       setSecretInput('');
       setConfirmDeleteKey(null);
       setErrorMessage(null);
       setFeedback(null);
     }
-  }, [open, loadCredentials]);
+  }, [open, locale, loadCredentials]);
 
   const handleSave = async () => {
     const bridge = window.agentControl;
@@ -97,11 +99,11 @@ export function CredentialsSection({
       setKeyInput('');
       setLabelInput('');
       setSecretInput('');
-      setFeedback(`Credencial "${res.data.key}" salva no cofre do SO.`);
+      setFeedback(t('credentials.saved', { key: res.data.key }));
       void loadCredentials();
       onChanged?.();
     } catch {
-      setErrorMessage('Erro ao salvar credencial.');
+      setErrorMessage(t('credentials.errorSave'));
     } finally {
       setSaving(false);
     }
@@ -122,21 +124,21 @@ export function CredentialsSection({
         return;
       }
       setConfirmDeleteKey(null);
-      setFeedback(`Credencial "${key}" removida.`);
+      setFeedback(t('credentials.removed', { key }));
       void loadCredentials();
       onChanged?.();
     } catch {
-      setErrorMessage('Erro ao remover credencial.');
+      setErrorMessage(t('credentials.errorRemove'));
     } finally {
       setDeletingKey(null);
     }
   };
 
   return (
-    <section className="drawer-section" aria-label="Credenciais locais do SO">
+    <section className="drawer-section" aria-label={t('credentials.ariaLabel')}>
       <div className="rail-section-header">
         <KeyIcon size={14} />
-        <h2 className="panel-heading">Credenciais (SO)</h2>
+        <h2 className="panel-heading">{t('credentials.heading')}</h2>
         {status && (
           <span
             className={
@@ -145,13 +147,11 @@ export function CredentialsSection({
                 : 'module-badge tabular'
             }
           >
-            {status.available ? status.backend : 'Indisponível'}
+            {status.available ? status.backend : t('credentials.unavailable')}
           </span>
         )}
       </div>
-      <p className="drawer-item-detail">
-        Criptografadas pelo sistema operacional (somente gravação).
-      </p>
+      <p className="drawer-item-detail">{t('credentials.description')}</p>
 
       {status && !status.available && status.reason && (
         <p className="rail-error" role="status">
@@ -170,24 +170,24 @@ export function CredentialsSection({
           <input
             type="text"
             className="memory-new-file-input tabular"
-            aria-label="Identificador da credencial"
-            placeholder="ex.: openai-api-key"
+            aria-label={t('credentials.keyAria')}
+            placeholder={t('credentials.keyPlaceholder')}
             value={keyInput}
             onChange={(e) => setKeyInput(e.target.value)}
           />
           <input
             type="text"
             className="memory-new-file-input"
-            aria-label="Rótulo da credencial"
-            placeholder="Rótulo (ex.: OpenAI)"
+            aria-label={t('credentials.labelAria')}
+            placeholder={t('credentials.labelPlaceholder')}
             value={labelInput}
             onChange={(e) => setLabelInput(e.target.value)}
           />
           <input
             type="password"
             className="memory-new-file-input tabular"
-            aria-label="Valor secreto da credencial"
-            placeholder="Chave / token (write-only)"
+            aria-label={t('credentials.secretAria')}
+            placeholder={t('credentials.secretPlaceholder')}
             value={secretInput}
             onChange={(e) => setSecretInput(e.target.value)}
           />
@@ -201,7 +201,7 @@ export function CredentialsSection({
               !secretInput.trim()
             }
           >
-            {saving ? 'Salvando…' : 'Salvar credencial'}
+            {saving ? t('common.saving') : t('credentials.saveBtn')}
           </button>
         </form>
       )}
@@ -233,7 +233,9 @@ export function CredentialsSection({
                       disabled={deletingKey === ref.key}
                       onClick={() => void handleDelete(ref.key)}
                     >
-                      {deletingKey === ref.key ? 'Removendo…' : 'Confirmar'}
+                      {deletingKey === ref.key
+                        ? t('credentials.removing')
+                        : t('common.confirm')}
                     </button>
                     <button
                       type="button"
@@ -241,7 +243,7 @@ export function CredentialsSection({
                       disabled={deletingKey === ref.key}
                       onClick={() => setConfirmDeleteKey(null)}
                     >
-                      Cancelar
+                      {t('common.cancel')}
                     </button>
                   </div>
                 ) : (
@@ -251,7 +253,7 @@ export function CredentialsSection({
                     disabled={deletingKey !== null}
                     onClick={() => setConfirmDeleteKey(ref.key)}
                   >
-                    Remover
+                    {t('credentials.removeBtn')}
                   </button>
                 )}
               </div>

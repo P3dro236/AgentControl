@@ -8,19 +8,21 @@ import {
   type EventFidelity,
 } from '../../core/events/canonical-event';
 import { MarkdownRenderer } from '../../shared/components/MarkdownRenderer';
+import {
+  formatSignedDurationMsLocale,
+  formatSignedNumberLocale,
+  getEventCategoryLabel,
+  getEventFidelityLabel,
+  getRecommendationPriorityLabel,
+  getSessionStatusLabel,
+  useI18n,
+} from '../../shared/i18n';
 import type {
   HistoryEventSearchResult,
   ProjectAnalyticsOverview,
   SessionComparisonReport,
 } from '../../shared/ipc/contracts';
-import {
-  CATEGORY_LABELS,
-  formatDurationMs,
-  formatShortIso,
-  formatSignedDurationMs,
-  formatSignedNumber,
-  summarizeEvent,
-} from './history-formatters';
+import { formatShortIso, summarizeEvent } from './history-formatters';
 
 interface HistoryCompareSectionProps {
   readonly sessions: ProjectAnalyticsOverview['sessions'];
@@ -47,37 +49,48 @@ export function HistoryCompareSection({
   onSwap,
   onExportComparison,
 }: HistoryCompareSectionProps) {
+  const { locale, t, formatDurationMs } = useI18n();
+  const formatSignedDurationMs = (deltaMs: number | null) =>
+    formatSignedDurationMsLocale(locale, deltaMs);
+  const formatSignedNumber = (delta: number) =>
+    formatSignedNumberLocale(locale, delta);
   return (
     <div className="history-section-stack">
       <div className="history-compare-controls">
         <label className="ai-field">
-          <span className="memory-field-caption">Sessão A (base)</span>
+          <span className="memory-field-caption">
+            {t('history.compareBaseLabel')}
+          </span>
           <select
             className="memory-location-select"
-            aria-label="Selecionar Sessão A (base)"
+            aria-label={t('history.compareBaseAria')}
             value={baseSessionId}
             onChange={(e) => onChangeBase(e.target.value)}
           >
-            <option value="">Selecione…</option>
+            <option value="">{t('history.compareSelectPlaceholder')}</option>
             {sessions.map((item) => (
               <option key={item.session.id} value={item.session.id}>
-                {item.session.title ?? item.session.id} ({item.session.status})
+                {item.session.title ?? item.session.id} (
+                {getSessionStatusLabel(locale, item.session.status)})
               </option>
             ))}
           </select>
         </label>
         <label className="ai-field">
-          <span className="memory-field-caption">Sessão B (comparada)</span>
+          <span className="memory-field-caption">
+            {t('history.compareTargetLabel')}
+          </span>
           <select
             className="memory-location-select"
-            aria-label="Selecionar Sessão B (comparada)"
+            aria-label={t('history.compareTargetAria')}
             value={candidateSessionId}
             onChange={(e) => onChangeCandidate(e.target.value)}
           >
-            <option value="">Selecione…</option>
+            <option value="">{t('history.compareSelectPlaceholder')}</option>
             {sessions.map((item) => (
               <option key={item.session.id} value={item.session.id}>
-                {item.session.title ?? item.session.id} ({item.session.status})
+                {item.session.title ?? item.session.id} (
+                {getSessionStatusLabel(locale, item.session.status)})
               </option>
             ))}
           </select>
@@ -88,7 +101,7 @@ export function HistoryCompareSection({
           disabled={!baseSessionId || !candidateSessionId}
           onClick={onSwap}
         >
-          Inverter A ↔ B
+          {t('history.compareSwap')}
         </button>
         <button
           type="button"
@@ -102,11 +115,13 @@ export function HistoryCompareSection({
           }
           onClick={onExportComparison}
         >
-          Exportar comparação (.md)
+          {t('history.compareExport')}
         </button>
       </div>
 
-      {loading && <p className="diagnostics-message">Calculando comparação…</p>}
+      {loading && (
+        <p className="diagnostics-message">{t('history.compareLoading')}</p>
+      )}
 
       {!loading && comparison && (
         <>
@@ -114,41 +129,41 @@ export function HistoryCompareSection({
             <div className="history-caveats" role="status">
               {comparison.caveats.map((c) => (
                 <p key={c} className="memory-field-caption">
-                  Ressalva: {c}
+                  {t('history.caveatPrefix', { text: c })}
                 </p>
               ))}
             </div>
           )}
 
           <section className="history-card">
-            <h3 className="panel-heading">Deltas (B − A)</h3>
+            <h3 className="panel-heading">{t('history.deltasHeading')}</h3>
             <section
               className="history-table-wrap"
               // biome-ignore lint/a11y/noNoninteractiveTabindex: scrollable table region must be keyboard-focusable
               tabIndex={0}
-              aria-label="Tabela de deltas entre sessões"
+              aria-label={t('history.deltasTableAria')}
             >
               <table className="history-table">
                 <caption className="sr-only">
-                  Diferenças entre a sessão base A e a sessão comparada B
+                  {t('history.deltasCaption')}
                 </caption>
                 <thead>
                   <tr>
-                    <th scope="col">Métrica</th>
+                    <th scope="col">{t('history.col.metric')}</th>
                     <th scope="col" className="num">
-                      Base (A)
+                      {t('history.col.baseA')}
                     </th>
                     <th scope="col" className="num">
-                      Comparada (B)
+                      {t('history.col.targetB')}
                     </th>
                     <th scope="col" className="num">
-                      Delta
+                      {t('history.col.delta')}
                     </th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr>
-                    <th scope="row">Duração</th>
+                    <th scope="row">{t('history.metric.duration')}</th>
                     <td className="num tabular">
                       {formatDurationMs(comparison.base.durationMs)}
                     </td>
@@ -162,7 +177,7 @@ export function HistoryCompareSection({
                     </td>
                   </tr>
                   <tr>
-                    <th scope="row">Eventos</th>
+                    <th scope="row">{t('history.metric.events')}</th>
                     <td className="num tabular">
                       {comparison.base.session.eventCount}
                     </td>
@@ -174,7 +189,7 @@ export function HistoryCompareSection({
                     </td>
                   </tr>
                   <tr>
-                    <th scope="row">Ferramentas</th>
+                    <th scope="row">{t('history.metric.tools')}</th>
                     <td className="num tabular">
                       {comparison.base.toolInvocationCount}
                     </td>
@@ -188,7 +203,7 @@ export function HistoryCompareSection({
                     </td>
                   </tr>
                   <tr>
-                    <th scope="row">Falhas de ferramenta</th>
+                    <th scope="row">{t('history.metric.toolFailures')}</th>
                     <td className="num tabular">
                       {comparison.base.toolFailedCount}
                     </td>
@@ -206,7 +221,7 @@ export function HistoryCompareSection({
                     </td>
                   </tr>
                   <tr>
-                    <th scope="row">Falhas de agente</th>
+                    <th scope="row">{t('history.metric.agentFailures')}</th>
                     <td className="num tabular">
                       {comparison.base.agentFailureCount}
                     </td>
@@ -218,7 +233,7 @@ export function HistoryCompareSection({
                     </td>
                   </tr>
                   <tr>
-                    <th scope="row">Subagentes / Delegações</th>
+                    <th scope="row">{t('history.metric.subagents')}</th>
                     <td className="num tabular">
                       {comparison.base.subagentCount} /{' '}
                       {comparison.base.delegationCount}
@@ -236,7 +251,7 @@ export function HistoryCompareSection({
                     </td>
                   </tr>
                   <tr>
-                    <th scope="row">Arquivos tocados</th>
+                    <th scope="row">{t('history.metric.touchedFiles')}</th>
                     <td className="num tabular">
                       {comparison.base.fileChangeCount}
                     </td>
@@ -254,21 +269,22 @@ export function HistoryCompareSection({
 
           {comparison.toolComparisons.length > 0 && (
             <section className="history-card">
-              <h3 className="panel-heading">Comparação por ferramenta</h3>
+              <h3 className="panel-heading">
+                {t('history.compareToolsHeading')}
+              </h3>
               <section
                 className="history-table-wrap"
                 // biome-ignore lint/a11y/noNoninteractiveTabindex: scrollable table region must be keyboard-focusable
                 tabIndex={0}
-                aria-label="Tabela comparativa por ferramenta"
+                aria-label={t('history.compareToolsTableAria')}
               >
                 <table className="history-table">
                   <caption className="sr-only">
-                    Invocações, falhas e duração média por ferramenta entre A e
-                    B
+                    {t('history.compareToolsCaption')}
                   </caption>
                   <thead>
                     <tr>
-                      <th scope="col">Ferramenta</th>
+                      <th scope="col">{t('history.col.tool')}</th>
                       <th scope="col" className="num">
                         A
                       </th>
@@ -276,13 +292,13 @@ export function HistoryCompareSection({
                         B
                       </th>
                       <th scope="col" className="num">
-                        Delta
+                        {t('history.col.delta')}
                       </th>
                       <th scope="col" className="num">
-                        Falhas A / B
+                        {t('history.col.failuresAB')}
                       </th>
                       <th scope="col" className="num">
-                        Média A / B
+                        {t('history.col.avgAB')}
                       </th>
                     </tr>
                   </thead>
@@ -321,11 +337,13 @@ export function HistoryCompareSection({
           )}
 
           <section className="history-card">
-            <h3 className="panel-heading">Sobreposição de arquivos</h3>
+            <h3 className="panel-heading">{t('history.overlapHeading')}</h3>
             <p className="memory-field-caption tabular">
-              Em ambas: {comparison.files.shared.length} · Somente em A:{' '}
-              {comparison.files.onlyBase.length} · Somente em B:{' '}
-              {comparison.files.onlyCandidate.length}
+              {t('history.overlapSummary', {
+                shared: comparison.files.shared.length,
+                onlyA: comparison.files.onlyBase.length,
+                onlyB: comparison.files.onlyCandidate.length,
+              })}
             </p>
           </section>
         </>
@@ -371,6 +389,7 @@ export function HistoryEventsSection({
   onChangeOnlyFailures,
   onSearch,
 }: HistoryEventsSectionProps) {
+  const { locale, t } = useI18n();
   return (
     <div className="history-section-stack">
       <form
@@ -383,20 +402,20 @@ export function HistoryEventsSection({
         <input
           type="search"
           className="memory-new-file-input history-search-input"
-          aria-label="Pesquisar texto nos eventos"
-          placeholder="Texto literal (ex.: run_command, 100%)…"
+          aria-label={t('history.eventsSearchAria')}
+          placeholder={t('history.eventsSearchPlaceholder')}
           value={query}
           onChange={(e) => onChangeQuery(e.target.value)}
         />
         <select
           className="memory-location-select"
-          aria-label="Filtrar eventos por sessão"
+          aria-label={t('history.eventsSessionAria')}
           value={sessionId}
           onChange={(e) => onChangeSessionId(e.target.value)}
         >
-          <option value="">Sessão: todas</option>
+          <option value="">{t('history.eventsSessionAll')}</option>
           <option value={UNASSIGNED_SESSION_FILTER}>
-            Sem sessão (filesystem)
+            {t('history.eventsSessionNone')}
           </option>
           {sessions.map((item) => (
             <option key={item.session.id} value={item.session.id}>
@@ -406,7 +425,7 @@ export function HistoryEventsSection({
         </select>
         <select
           className="memory-location-select"
-          aria-label="Filtrar eventos por categoria"
+          aria-label={t('history.eventsCategoryAria')}
           value={category}
           onChange={(e) =>
             onChangeCategory(e.target.value as EventCategoryFilter)
@@ -414,22 +433,22 @@ export function HistoryEventsSection({
         >
           {EVENT_CATEGORY_FILTERS.map((cat) => (
             <option key={cat} value={cat}>
-              {CATEGORY_LABELS[cat]}
+              {getEventCategoryLabel(locale, cat)}
             </option>
           ))}
         </select>
         <select
           className="memory-location-select"
-          aria-label="Filtrar eventos por fidelidade"
+          aria-label={t('history.eventsFidelityAria')}
           value={fidelity}
           onChange={(e) =>
             onChangeFidelity(e.target.value as '' | EventFidelity)
           }
         >
-          <option value="">Fidelidade: todas</option>
+          <option value="">{t('history.eventsFidelityAll')}</option>
           {EVENT_FIDELITIES.map((f) => (
             <option key={f} value={f}>
-              {f}
+              {getEventFidelityLabel(locale, f)}
             </option>
           ))}
         </select>
@@ -439,14 +458,16 @@ export function HistoryEventsSection({
             checked={onlyFailures}
             onChange={(e) => onChangeOnlyFailures(e.target.checked)}
           />
-          <span>Somente falhas</span>
+          <span>{t('history.onlyFailures')}</span>
         </label>
         <button
           type="submit"
           className="rail-action-btn rail-action-btn--primary"
           disabled={loading}
         >
-          {loading ? 'Buscando…' : 'Pesquisar eventos'}
+          {loading
+            ? t('history.eventsSearching')
+            : t('history.eventsSearchBtn')}
         </button>
       </form>
 
@@ -455,8 +476,12 @@ export function HistoryEventsSection({
           <div className="ai-scope-header">
             <span className="memory-field-caption tabular">
               {result.totalMatching === 0
-                ? '0 eventos encontrados'
-                : `Exibindo ${result.events.length} de ${result.totalMatching} eventos (a partir do item ${result.offset + 1})`}
+                ? t('history.eventsZero')
+                : t('history.eventsCount', {
+                    shown: result.events.length,
+                    total: result.totalMatching,
+                    start: result.offset + 1,
+                  })}
             </span>
             <div className="history-row-actions">
               <button
@@ -465,7 +490,7 @@ export function HistoryEventsSection({
                 disabled={loading || offset === 0}
                 onClick={() => onSearch(Math.max(0, offset - pageSize))}
               >
-                Anterior
+                {t('history.prevPage')}
               </button>
               <button
                 type="button"
@@ -473,13 +498,13 @@ export function HistoryEventsSection({
                 disabled={loading || !result.hasMore}
                 onClick={() => onSearch(offset + pageSize)}
               >
-                Próxima página
+                {t('history.nextPage')}
               </button>
             </div>
           </div>
 
           {result.events.length === 0 ? (
-            <p className="diagnostics-message">Nenhum evento encontrado.</p>
+            <p className="diagnostics-message">{t('history.eventsEmpty')}</p>
           ) : (
             <ul className="events-list">
               {result.events.map((record) => (
@@ -497,10 +522,10 @@ export function HistoryEventsSection({
                     className="event-source tabular"
                     title={record.event.sessionId ?? undefined}
                   >
-                    {record.event.sessionId ?? 'sem-sessão'}
+                    {record.event.sessionId ?? t('history.eventsNoSession')}
                   </span>
                   <span className="fidelity-badge tabular">
-                    {record.event.fidelity}
+                    {getEventFidelityLabel(locale, record.event.fidelity)}
                   </span>
                   <span className="event-summary tabular">
                     {summarizeEvent(record)}
@@ -532,10 +557,11 @@ export function HistoryReportSection({
   onCopyMarkdown,
   onExportReport,
 }: HistoryReportSectionProps) {
+  const { locale, t } = useI18n();
   return (
     <div className="history-section-stack">
       <section className="history-card">
-        <h3 className="panel-heading">Recomendações</h3>
+        <h3 className="panel-heading">{t('history.recommendationsHeading')}</h3>
         <ul className="history-rec-list">
           {overview.improvementRecommendations.map((rec) => (
             <li key={rec.id} className="history-rec-item">
@@ -548,14 +574,14 @@ export function HistoryReportSection({
                       : 'module-badge tabular'
                   }
                 >
-                  {rec.priority}
+                  {getRecommendationPriorityLabel(locale, rec.priority)}
                 </span>
               </div>
               <p className="memory-field-caption">
-                <strong>Evidência:</strong> {rec.evidence}
+                <strong>{t('history.evidenceLabel')}</strong> {rec.evidence}
               </p>
               <p className="memory-field-caption">
-                <strong>Ação:</strong> {rec.action}
+                <strong>{t('history.actionLabel')}</strong> {rec.action}
               </p>
             </li>
           ))}
@@ -564,11 +590,11 @@ export function HistoryReportSection({
 
       <section className="history-card">
         <div className="ai-scope-header">
-          <h3 className="panel-heading">Relatório</h3>
+          <h3 className="panel-heading">{t('history.reportHeading')}</h3>
           <div className="history-row-actions">
             <fieldset
               className="memory-segmented"
-              aria-label="Modo de exibição do relatório"
+              aria-label={t('history.reportViewAria')}
             >
               <button
                 type="button"
@@ -580,7 +606,7 @@ export function HistoryReportSection({
                 }
                 onClick={() => onChangeMode('visual')}
               >
-                Visual
+                {t('common.visual')}
               </button>
               <button
                 type="button"
@@ -592,7 +618,7 @@ export function HistoryReportSection({
                 }
                 onClick={() => onChangeMode('raw')}
               >
-                Raw
+                {t('common.raw')}
               </button>
             </fieldset>
             <button
@@ -600,7 +626,7 @@ export function HistoryReportSection({
               className="rail-action-btn"
               onClick={onCopyMarkdown}
             >
-              Copiar Markdown
+              {t('history.copyMarkdown')}
             </button>
             <button
               type="button"
@@ -608,7 +634,7 @@ export function HistoryReportSection({
               disabled={exporting}
               onClick={onExportReport}
             >
-              Exportar relatório (.md)
+              {t('history.exportReport')}
             </button>
           </div>
         </div>

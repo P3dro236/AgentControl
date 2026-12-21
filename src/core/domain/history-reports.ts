@@ -5,6 +5,7 @@ import type {
   SessionDurationKind,
   ToolMetricSummary,
 } from './history-analytics';
+import { type AppLocaleId, DEFAULT_APP_LOCALE } from './locale';
 
 export const MAX_ANALYTICS_EVENTS = 25_000;
 
@@ -31,7 +32,19 @@ export function formatDurationMs(ms: number | null): string {
   return `${hours}h ${remMinutes}m`;
 }
 
-export function formatDurationKindLabel(kind: SessionDurationKind): string {
+export function formatDurationKindLabel(
+  kind: SessionDurationKind,
+  locale: AppLocaleId = DEFAULT_APP_LOCALE,
+): string {
+  if (locale === 'en-US') {
+    if (kind === 'native') {
+      return 'native';
+    }
+    if (kind === 'elapsed_active') {
+      return 'in progress';
+    }
+    return 'observed span';
+  }
   if (kind === 'native') {
     return 'nativa';
   }
@@ -76,7 +89,10 @@ export function buildOverviewRecommendations(params: {
   readonly totalAgentFailures: number;
   readonly tools: readonly ToolMetricSummary[];
   readonly isTruncated: boolean;
+  readonly locale?: AppLocaleId;
 }): readonly ImprovementRecommendation[] {
+  const locale = params.locale ?? DEFAULT_APP_LOCALE;
+  const isEn = locale === 'en-US';
   const recs: ImprovementRecommendation[] = [];
 
   if (params.matchingSessionCount === 0) {
@@ -84,9 +100,13 @@ export function buildOverviewRecommendations(params: {
       {
         id: 'empty-scope',
         priority: 'informativa',
-        title: 'Sem sessões no recorte',
-        evidence: '0 sessões correspondem aos filtros.',
-        action: 'Amplie o período ou limpe os filtros.',
+        title: isEn ? 'No sessions in scope' : 'Sem sessões no recorte',
+        evidence: isEn
+          ? '0 sessions match the active filters.'
+          : '0 sessões correspondem aos filtros.',
+        action: isEn
+          ? 'Expand the date range or clear the filters.'
+          : 'Amplie o período ou limpe os filtros.',
       },
     ];
   }
@@ -108,9 +128,15 @@ export function buildOverviewRecommendations(params: {
       recs.push({
         id: `tool-failure-${top.toolName}`,
         priority: isHigh ? 'alta' : 'media',
-        title: `Reduzir falhas em ${top.toolName}`,
-        evidence: `${top.failed}/${top.invocations} falhas (${rateText}).`,
-        action: `Revise eventos tool.failed de ${top.toolName} em Pesquisa de eventos.`,
+        title: isEn
+          ? `Reduce failures in ${top.toolName}`
+          : `Reduzir falhas em ${top.toolName}`,
+        evidence: isEn
+          ? `${top.failed}/${top.invocations} failures (${rateText}).`
+          : `${top.failed}/${top.invocations} falhas (${rateText}).`,
+        action: isEn
+          ? `Review tool.failed events for ${top.toolName} in Event Search.`
+          : `Revise eventos tool.failed de ${top.toolName} em Pesquisa de eventos.`,
       });
     }
   }
@@ -122,10 +148,15 @@ export function buildOverviewRecommendations(params: {
         params.failedSessions >= 2 || (params.terminalFailureRate ?? 0) >= 0.2
           ? 'alta'
           : 'media',
-      title: 'Investigar sessões com falha',
-      evidence: `${params.failedSessions} sessões com falha (${formatPercent(params.terminalFailureRate)}) e ${params.totalAgentFailures} falhas de agente.`,
-      action:
-        'Compare uma sessão falha com uma concluída em Comparar execuções.',
+      title: isEn
+        ? 'Investigate failed sessions'
+        : 'Investigar sessões com falha',
+      evidence: isEn
+        ? `${params.failedSessions} failed sessions (${formatPercent(params.terminalFailureRate)}) and ${params.totalAgentFailures} agent failures.`
+        : `${params.failedSessions} sessões com falha (${formatPercent(params.terminalFailureRate)}) e ${params.totalAgentFailures} falhas de agente.`,
+      action: isEn
+        ? 'Compare a failed session with a completed one in Compare Runs.'
+        : 'Compare uma sessão falha com uma concluída em Comparar execuções.',
     });
   }
 
@@ -133,10 +164,15 @@ export function buildOverviewRecommendations(params: {
     recs.push({
       id: 'observed-late',
       priority: 'media',
-      title: 'Ativar captura antes da sessão',
-      evidence: `${params.observedLateSessions}/${params.matchingSessionCount} sessões observadas tardiamente.`,
-      action:
-        'Ative os hooks em Integração e Eventos para capturar início e fim.',
+      title: isEn
+        ? 'Enable capture before sessions start'
+        : 'Ativar captura antes da sessão',
+      evidence: isEn
+        ? `${params.observedLateSessions}/${params.matchingSessionCount} sessions observed late.`
+        : `${params.observedLateSessions}/${params.matchingSessionCount} sessões observadas tardiamente.`,
+      action: isEn
+        ? 'Enable hooks in Integration & Events to capture start and end.'
+        : 'Ative os hooks em Integração e Eventos para capturar início e fim.',
     });
   }
 
@@ -144,9 +180,15 @@ export function buildOverviewRecommendations(params: {
     recs.push({
       id: 'adapter-diagnostics',
       priority: 'media',
-      title: 'Revisar diagnósticos do adaptador',
-      evidence: `${params.totalDiagnostics} diagnósticos no recorte.`,
-      action: 'Filtre Diagnóstico em Pesquisa de eventos.',
+      title: isEn
+        ? 'Review adapter diagnostics'
+        : 'Revisar diagnósticos do adaptador',
+      evidence: isEn
+        ? `${params.totalDiagnostics} diagnostics in scope.`
+        : `${params.totalDiagnostics} diagnósticos no recorte.`,
+      action: isEn
+        ? 'Filter Diagnostic in Event Search.'
+        : 'Filtre Diagnóstico em Pesquisa de eventos.',
     });
   }
 
@@ -157,9 +199,15 @@ export function buildOverviewRecommendations(params: {
     recs.push({
       id: `tool-latency-${slowTool.toolName}`,
       priority: 'informativa',
-      title: `Latência alta em ${slowTool.toolName}`,
-      evidence: `Máx ${formatDurationMs(slowTool.maxDurationMs)} (média ${formatDurationMs(slowTool.avgDurationMs)}).`,
-      action: `Divida chamadas longas de ${slowTool.toolName}.`,
+      title: isEn
+        ? `High latency in ${slowTool.toolName}`
+        : `Latência alta em ${slowTool.toolName}`,
+      evidence: isEn
+        ? `Max ${formatDurationMs(slowTool.maxDurationMs)} (avg ${formatDurationMs(slowTool.avgDurationMs)}).`
+        : `Máx ${formatDurationMs(slowTool.maxDurationMs)} (média ${formatDurationMs(slowTool.avgDurationMs)}).`,
+      action: isEn
+        ? `Split long calls to ${slowTool.toolName}.`
+        : `Divida chamadas longas de ${slowTool.toolName}.`,
     });
   }
 
@@ -167,9 +215,13 @@ export function buildOverviewRecommendations(params: {
     recs.push({
       id: 'truncated-scan',
       priority: 'informativa',
-      title: 'Filtrar por período',
-      evidence: `Limite de ${MAX_ANALYTICS_EVENTS.toLocaleString('pt-BR')} eventos atingido.`,
-      action: 'Use datas inicial/final para evitar truncamento.',
+      title: isEn ? 'Filter by date range' : 'Filtrar por período',
+      evidence: isEn
+        ? `Limit of ${MAX_ANALYTICS_EVENTS.toLocaleString(locale)} events reached.`
+        : `Limite de ${MAX_ANALYTICS_EVENTS.toLocaleString(locale)} eventos atingido.`,
+      action: isEn
+        ? 'Use start/end dates to avoid truncation.'
+        : 'Use datas inicial/final para evitar truncamento.',
     });
   }
 
@@ -177,55 +229,102 @@ export function buildOverviewRecommendations(params: {
     recs.push({
       id: 'clean-scope',
       priority: 'informativa',
-      title: 'Sem falhas no recorte',
-      evidence: `${params.matchingSessionCount} sessões sem falhas ou alertas.`,
-      action: 'Use Comparar execuções ao alterar regras ou fluxos.',
+      title: isEn ? 'No failures in scope' : 'Sem falhas no recorte',
+      evidence: isEn
+        ? `${params.matchingSessionCount} sessions without failures or alerts.`
+        : `${params.matchingSessionCount} sessões sem falhas ou alertas.`,
+      action: isEn
+        ? 'Use Compare Runs when changing rules or workflows.'
+        : 'Use Comparar execuções ao alterar regras ou fluxos.',
     });
   }
 
   return recs;
 }
 
+function formatReportPriority(
+  priority: ImprovementRecommendation['priority'],
+  isEn: boolean,
+): string {
+  if (!isEn) {
+    return priority.toUpperCase();
+  }
+  if (priority === 'alta') {
+    return 'HIGH';
+  }
+  if (priority === 'media') {
+    return 'MEDIUM';
+  }
+  return 'INFO';
+}
+
 export function buildOverviewMarkdownReport(
   overview: Omit<ProjectAnalyticsOverview, 'markdownReport'>,
+  locale: AppLocaleId = DEFAULT_APP_LOCALE,
 ): string {
-  const lines: string[] = [
-    `# Relatório de Histórico e Métricas — ${sanitizeMarkdownInline(overview.projectName)}`,
-    '',
-    `- **Gerado em:** ${overview.generatedAt}`,
-    `- **Sessões analisadas:** ${overview.matchingSessionCount} de ${overview.totalSessionsInProject}`,
-    `- **Eventos analisados:** ${overview.analyzedEventCount}${overview.isTruncated ? ` *(truncado no limite de ${MAX_ANALYTICS_EVENTS})*` : ''}`,
-    `- **Concluídas / Falhas / Em andamento / Desconhecidas:** ${overview.completedSessions} / ${overview.failedSessions} / ${overview.runningSessions} / ${overview.unknownSessions}`,
-    `- **Taxa de falha (encerradas):** ${formatPercent(overview.terminalFailureRate)}`,
-    `- **Duração (mediana / média / máxima):** ${formatDurationMs(overview.medianDurationMs)} / ${formatDurationMs(overview.avgDurationMs)} / ${formatDurationMs(overview.maxDurationMs)}`,
-    `- **Invocações de ferramentas / Falhas:** ${overview.totalToolInvocations} / ${overview.totalToolFailures}`,
-    `- **Falhas de agente / Diagnósticos:** ${overview.totalAgentFailures} / ${overview.totalDiagnostics}`,
-  ];
+  const isEn = locale === 'en-US';
+  const lines: string[] = isEn
+    ? [
+        `# History & Metrics Report — ${sanitizeMarkdownInline(overview.projectName)}`,
+        '',
+        `- **Generated at:** ${overview.generatedAt}`,
+        `- **Sessions analyzed:** ${overview.matchingSessionCount} of ${overview.totalSessionsInProject}`,
+        `- **Events analyzed:** ${overview.analyzedEventCount}${overview.isTruncated ? ` *(truncated at limit of ${MAX_ANALYTICS_EVENTS.toLocaleString(locale)})*` : ''}`,
+        `- **Completed / Failed / Running / Unknown:** ${overview.completedSessions} / ${overview.failedSessions} / ${overview.runningSessions} / ${overview.unknownSessions}`,
+        `- **Failure rate (terminal):** ${formatPercent(overview.terminalFailureRate)}`,
+        `- **Duration (median / avg / max):** ${formatDurationMs(overview.medianDurationMs)} / ${formatDurationMs(overview.avgDurationMs)} / ${formatDurationMs(overview.maxDurationMs)}`,
+        `- **Tool invocations / Failures:** ${overview.totalToolInvocations} / ${overview.totalToolFailures}`,
+        `- **Agent failures / Diagnostics:** ${overview.totalAgentFailures} / ${overview.totalDiagnostics}`,
+      ]
+    : [
+        `# Relatório de Histórico e Métricas — ${sanitizeMarkdownInline(overview.projectName)}`,
+        '',
+        `- **Gerado em:** ${overview.generatedAt}`,
+        `- **Sessões analisadas:** ${overview.matchingSessionCount} de ${overview.totalSessionsInProject}`,
+        `- **Eventos analisados:** ${overview.analyzedEventCount}${overview.isTruncated ? ` *(truncado no limite de ${MAX_ANALYTICS_EVENTS})*` : ''}`,
+        `- **Concluídas / Falhas / Em andamento / Desconhecidas:** ${overview.completedSessions} / ${overview.failedSessions} / ${overview.runningSessions} / ${overview.unknownSessions}`,
+        `- **Taxa de falha (encerradas):** ${formatPercent(overview.terminalFailureRate)}`,
+        `- **Duração (mediana / média / máxima):** ${formatDurationMs(overview.medianDurationMs)} / ${formatDurationMs(overview.avgDurationMs)} / ${formatDurationMs(overview.maxDurationMs)}`,
+        `- **Invocações de ferramentas / Falhas:** ${overview.totalToolInvocations} / ${overview.totalToolFailures}`,
+        `- **Falhas de agente / Diagnósticos:** ${overview.totalAgentFailures} / ${overview.totalDiagnostics}`,
+      ];
 
   if (overview.observedLateSessions > 0) {
     lines.push(
-      `- **Ressalva:** ${overview.observedLateSessions} sessão(ões) foram observadas tardiamente (duração pode representar intervalo observado).`,
+      isEn
+        ? `- **Caveat:** ${overview.observedLateSessions} session(s) were observed late (duration may reflect the observed span).`
+        : `- **Ressalva:** ${overview.observedLateSessions} sessão(ões) foram observadas tardiamente (duração pode representar intervalo observado).`,
     );
   }
   if (overview.unassignedEventCount > 0) {
     lines.push(
-      `- **Eventos sem sessão associada:** ${overview.unassignedEventCount} (${overview.unassignedFileChangeCount} de filesystem/arquivos).`,
+      isEn
+        ? `- **Events without an associated session:** ${overview.unassignedEventCount} (${overview.unassignedFileChangeCount} from filesystem/files).`
+        : `- **Eventos sem sessão associada:** ${overview.unassignedEventCount} (${overview.unassignedFileChangeCount} de filesystem/arquivos).`,
     );
   }
 
   lines.push(
     '',
-    '> *Nota de escopo: tokens, custo estimado e métricas de desempenho de skills não são coletados neste aplicativo.*',
+    isEn
+      ? '> *Scope note: tokens, estimated cost, and skill performance metrics are not collected in this application.*'
+      : '> *Nota de escopo: tokens, custo estimado e métricas de desempenho de skills não são coletados neste aplicativo.*',
     '',
-    '## Ferramentas mais utilizadas',
+    isEn ? '## Most Used Tools' : '## Ferramentas mais utilizadas',
     '',
   );
 
   if (overview.tools.length === 0) {
-    lines.push('Nenhuma invocação de ferramenta registrada no recorte.');
+    lines.push(
+      isEn
+        ? 'No tool invocations recorded in this scope.'
+        : 'Nenhuma invocação de ferramenta registrada no recorte.',
+    );
   } else {
     lines.push(
-      '| Ferramenta | Invocações | Sucesso | Falhas | Taxa de falha | Duração média | Duração máx |',
+      isEn
+        ? '| Tool | Invocations | Succeeded | Failed | Failure rate | Avg duration | Max duration |'
+        : '| Ferramenta | Invocações | Sucesso | Falhas | Taxa de falha | Duração média | Duração máx |',
       '|---|---:|---:|---:|---:|---:|---:|',
     );
     for (const tool of overview.tools.slice(0, 20)) {
@@ -235,12 +334,22 @@ export function buildOverviewMarkdownReport(
     }
   }
 
-  lines.push('', '## Plano de Melhoria Baseado em Evidências', '');
+  lines.push(
+    '',
+    isEn
+      ? '## Evidence-Based Improvement Plan'
+      : '## Plano de Melhoria Baseado em Evidências',
+    '',
+  );
   for (const rec of overview.improvementRecommendations) {
     lines.push(
-      `### [${rec.priority.toUpperCase()}] ${sanitizeMarkdownInline(rec.title)}`,
-      `- **Evidência:** ${sanitizeMarkdownInline(rec.evidence)}`,
-      `- **Ação sugerida:** ${sanitizeMarkdownInline(rec.action)}`,
+      `### [${formatReportPriority(rec.priority, isEn)}] ${sanitizeMarkdownInline(rec.title)}`,
+      isEn
+        ? `- **Evidence:** ${sanitizeMarkdownInline(rec.evidence)}`
+        : `- **Evidência:** ${sanitizeMarkdownInline(rec.evidence)}`,
+      isEn
+        ? `- **Suggested action:** ${sanitizeMarkdownInline(rec.action)}`
+        : `- **Ação sugerida:** ${sanitizeMarkdownInline(rec.action)}`,
       '',
     );
   }
@@ -250,7 +359,9 @@ export function buildOverviewMarkdownReport(
 
 export function buildComparisonMarkdownReport(
   report: Omit<SessionComparisonReport, 'markdownReport'>,
+  locale: AppLocaleId = DEFAULT_APP_LOCALE,
 ): string {
+  const isEn = locale === 'en-US';
   const baseLabel = sanitizeMarkdownInline(
     report.base.session.title ?? report.base.session.id,
   );
@@ -258,17 +369,26 @@ export function buildComparisonMarkdownReport(
     report.candidate.session.title ?? report.candidate.session.id,
   );
 
-  const lines: string[] = [
-    `# Comparação de Execuções — ${sanitizeMarkdownInline(report.projectName)}`,
-    '',
-    `- **Gerado em:** ${report.generatedAt}`,
-    `- **Sessão A (base):** ${baseLabel} (\`${sanitizeMarkdownInline(report.base.session.id).replace(/`/g, '')}\`, status \`${report.base.session.status}\`, duração ${formatDurationMs(report.base.durationMs)} — ${formatDurationKindLabel(report.base.durationKind)})`,
-    `- **Sessão B (comparada):** ${candLabel} (\`${sanitizeMarkdownInline(report.candidate.session.id).replace(/`/g, '')}\`, status \`${report.candidate.session.status}\`, duração ${formatDurationMs(report.candidate.durationMs)} — ${formatDurationKindLabel(report.candidate.durationKind)})`,
-    '',
-  ];
+  const lines: string[] = isEn
+    ? [
+        `# Run Comparison — ${sanitizeMarkdownInline(report.projectName)}`,
+        '',
+        `- **Generated at:** ${report.generatedAt}`,
+        `- **Session A (base):** ${baseLabel} (\`${sanitizeMarkdownInline(report.base.session.id).replace(/`/g, '')}\`, status \`${report.base.session.status}\`, duration ${formatDurationMs(report.base.durationMs)} — ${formatDurationKindLabel(report.base.durationKind, locale)})`,
+        `- **Session B (target):** ${candLabel} (\`${sanitizeMarkdownInline(report.candidate.session.id).replace(/`/g, '')}\`, status \`${report.candidate.session.status}\`, duration ${formatDurationMs(report.candidate.durationMs)} — ${formatDurationKindLabel(report.candidate.durationKind, locale)})`,
+        '',
+      ]
+    : [
+        `# Comparação de Execuções — ${sanitizeMarkdownInline(report.projectName)}`,
+        '',
+        `- **Gerado em:** ${report.generatedAt}`,
+        `- **Sessão A (base):** ${baseLabel} (\`${sanitizeMarkdownInline(report.base.session.id).replace(/`/g, '')}\`, status \`${report.base.session.status}\`, duração ${formatDurationMs(report.base.durationMs)} — ${formatDurationKindLabel(report.base.durationKind, locale)})`,
+        `- **Sessão B (comparada):** ${candLabel} (\`${sanitizeMarkdownInline(report.candidate.session.id).replace(/`/g, '')}\`, status \`${report.candidate.session.status}\`, duração ${formatDurationMs(report.candidate.durationMs)} — ${formatDurationKindLabel(report.candidate.durationKind, locale)})`,
+        '',
+      ];
 
   if (report.caveats.length > 0) {
-    lines.push('## Ressalvas de Fidelidade', '');
+    lines.push(isEn ? '## Fidelity Caveats' : '## Ressalvas de Fidelidade', '');
     for (const caveat of report.caveats) {
       lines.push(`- ${sanitizeMarkdownInline(caveat)}`);
     }
@@ -278,25 +398,29 @@ export function buildComparisonMarkdownReport(
   lines.push(
     '## Deltas (B − A)',
     '',
-    '| Métrica | Base (A) | Comparada (B) | Delta |',
+    isEn
+      ? '| Metric | Base (A) | Target (B) | Delta |'
+      : '| Métrica | Base (A) | Comparada (B) | Delta |',
     '|---|---:|---:|---:|',
-    `| Duração | ${formatDurationMs(report.base.durationMs)} | ${formatDurationMs(report.candidate.durationMs)} | ${formatSignedDurationMs(report.deltas.durationDeltaMs)} |`,
-    `| Eventos | ${report.base.session.eventCount} | ${report.candidate.session.eventCount} | ${formatSignedNumber(report.deltas.eventCountDelta)} |`,
-    `| Invocações de ferramentas | ${report.base.toolInvocationCount} | ${report.candidate.toolInvocationCount} | ${formatSignedNumber(report.deltas.toolInvocationDelta)} |`,
-    `| Falhas de ferramenta | ${report.base.toolFailedCount} | ${report.candidate.toolFailedCount} | ${formatSignedNumber(report.deltas.toolFailureDelta)} |`,
-    `| Falhas de agente | ${report.base.agentFailureCount} | ${report.candidate.agentFailureCount} | ${formatSignedNumber(report.deltas.agentFailureDelta)} |`,
-    `| Subagentes | ${report.base.subagentCount} | ${report.candidate.subagentCount} | ${formatSignedNumber(report.deltas.subagentCountDelta)} |`,
-    `| Delegações | ${report.base.delegationCount} | ${report.candidate.delegationCount} | ${formatSignedNumber(report.deltas.delegationCountDelta)} |`,
-    `| Mensagens | ${report.base.messageCount} | ${report.candidate.messageCount} | ${formatSignedNumber(report.deltas.messageCountDelta)} |`,
-    `| Arquivos tocados | ${report.base.fileChangeCount} | ${report.candidate.fileChangeCount} | ${formatSignedNumber(report.deltas.fileChangeDelta)} |`,
+    `| ${isEn ? 'Duration' : 'Duração'} | ${formatDurationMs(report.base.durationMs)} | ${formatDurationMs(report.candidate.durationMs)} | ${formatSignedDurationMs(report.deltas.durationDeltaMs)} |`,
+    `| ${isEn ? 'Events' : 'Eventos'} | ${report.base.session.eventCount} | ${report.candidate.session.eventCount} | ${formatSignedNumber(report.deltas.eventCountDelta)} |`,
+    `| ${isEn ? 'Tool invocations' : 'Invocações de ferramentas'} | ${report.base.toolInvocationCount} | ${report.candidate.toolInvocationCount} | ${formatSignedNumber(report.deltas.toolInvocationDelta)} |`,
+    `| ${isEn ? 'Tool failures' : 'Falhas de ferramenta'} | ${report.base.toolFailedCount} | ${report.candidate.toolFailedCount} | ${formatSignedNumber(report.deltas.toolFailureDelta)} |`,
+    `| ${isEn ? 'Agent failures' : 'Falhas de agente'} | ${report.base.agentFailureCount} | ${report.candidate.agentFailureCount} | ${formatSignedNumber(report.deltas.agentFailureDelta)} |`,
+    `| ${isEn ? 'Subagents' : 'Subagentes'} | ${report.base.subagentCount} | ${report.candidate.subagentCount} | ${formatSignedNumber(report.deltas.subagentCountDelta)} |`,
+    `| ${isEn ? 'Delegations' : 'Delegações'} | ${report.base.delegationCount} | ${report.candidate.delegationCount} | ${formatSignedNumber(report.deltas.delegationCountDelta)} |`,
+    `| ${isEn ? 'Messages' : 'Mensagens'} | ${report.base.messageCount} | ${report.candidate.messageCount} | ${formatSignedNumber(report.deltas.messageCountDelta)} |`,
+    `| ${isEn ? 'Touched files' : 'Arquivos tocados'} | ${report.base.fileChangeCount} | ${report.candidate.fileChangeCount} | ${formatSignedNumber(report.deltas.fileChangeDelta)} |`,
     '',
   );
 
   if (report.toolComparisons.length > 0) {
     lines.push(
-      '## Comparação por Ferramenta',
+      isEn ? '## Comparison by Tool' : '## Comparação por Ferramenta',
       '',
-      '| Ferramenta | Invocações A | Invocações B | Delta | Falhas A | Falhas B | Média A | Média B |',
+      isEn
+        ? '| Tool | Invocations A | Invocations B | Delta | Failures A | Failures B | Avg A | Avg B |'
+        : '| Ferramenta | Invocações A | Invocações B | Delta | Falhas A | Falhas B | Média A | Média B |',
       '|---|---:|---:|---:|---:|---:|---:|---:|',
     );
     for (const row of report.toolComparisons) {
@@ -308,21 +432,33 @@ export function buildComparisonMarkdownReport(
   }
 
   lines.push(
-    '## Arquivos Tocados',
+    isEn ? '## Touched Files' : '## Arquivos Tocados',
     '',
-    `- **Em ambas:** ${report.files.shared.length}`,
-    `- **Somente em A:** ${report.files.onlyBase.length}`,
-    `- **Somente em B:** ${report.files.onlyCandidate.length}`,
+    isEn
+      ? `- **In both:** ${report.files.shared.length}`
+      : `- **Em ambas:** ${report.files.shared.length}`,
+    isEn
+      ? `- **Only in A:** ${report.files.onlyBase.length}`
+      : `- **Somente em A:** ${report.files.onlyBase.length}`,
+    isEn
+      ? `- **Only in B:** ${report.files.onlyCandidate.length}`
+      : `- **Somente em B:** ${report.files.onlyCandidate.length}`,
     '',
-    '## Plano de Melhoria Baseado em Evidências',
+    isEn
+      ? '## Evidence-Based Improvement Plan'
+      : '## Plano de Melhoria Baseado em Evidências',
     '',
   );
 
   for (const rec of report.recommendations) {
     lines.push(
-      `### [${rec.priority.toUpperCase()}] ${sanitizeMarkdownInline(rec.title)}`,
-      `- **Evidência:** ${sanitizeMarkdownInline(rec.evidence)}`,
-      `- **Ação sugerida:** ${sanitizeMarkdownInline(rec.action)}`,
+      `### [${formatReportPriority(rec.priority, isEn)}] ${sanitizeMarkdownInline(rec.title)}`,
+      isEn
+        ? `- **Evidence:** ${sanitizeMarkdownInline(rec.evidence)}`
+        : `- **Evidência:** ${sanitizeMarkdownInline(rec.evidence)}`,
+      isEn
+        ? `- **Suggested action:** ${sanitizeMarkdownInline(rec.action)}`
+        : `- **Ação sugerida:** ${sanitizeMarkdownInline(rec.action)}`,
       '',
     );
   }

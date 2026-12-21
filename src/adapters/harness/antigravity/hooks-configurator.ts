@@ -14,6 +14,10 @@ import {
   DETAIL_PROFILE_SPECS,
   type DetailProfile,
 } from '../../../core/domain/integration';
+import {
+  type AppLocaleId,
+  DEFAULT_APP_LOCALE,
+} from '../../../core/domain/locale';
 import type { ProjectRecord } from '../../../core/domain/project';
 import {
   buildCollectorScriptContent,
@@ -151,7 +155,9 @@ export function previewAntigravityConfiguration(
   dataDir: string,
   detailProfile: DetailProfile,
   enableDiagnosticRule: boolean,
+  locale: AppLocaleId = DEFAULT_APP_LOCALE,
 ): ConfigurationPreview {
+  const isEn = locale === 'en-US';
   const paths = resolveAntigravityProjectPaths(project, dataDir);
   assertNotSymlinkIfExists(resolve(project.rootPath));
   assertNotSymlinkIfExists(paths.agentsDir);
@@ -171,9 +177,13 @@ export function previewAntigravityConfiguration(
       action: hooksExists ? 'update' : 'create',
       ...(hooksExists ? { backupPath: paths.hooksBackupPath } : {}),
       previewContent: `${JSON.stringify(mergedHooks, null, 2)}\n`,
-      description: hooksExists
-        ? 'Adiciona/atualiza apenas a chave "agent-control-observer" preservando os demais hooks (com backup .bak).'
-        : 'Cria configuração de Lifecycle Hooks do Antigravity para captura estruturada passiva.',
+      description: isEn
+        ? hooksExists
+          ? 'Adds/updates only the "agent-control-observer" key while preserving other hooks (with .bak backup).'
+          : 'Creates Antigravity Lifecycle Hooks configuration for passive structured capture.'
+        : hooksExists
+          ? 'Adiciona/atualiza apenas a chave "agent-control-observer" preservando os demais hooks (com backup .bak).'
+          : 'Cria configuração de Lifecycle Hooks do Antigravity para captura estruturada passiva.',
     },
     {
       path: paths.collectorScriptPath,
@@ -182,8 +192,9 @@ export function previewAntigravityConfiguration(
         paths.streamFilePath,
         detailProfile,
       ),
-      description:
-        'Script coletor Node fail-open que grava eventos no diretório local do Agent Control (sem poluir o repositório).',
+      description: isEn
+        ? 'Fail-open Node collector script that writes events to the local Agent Control directory (without polluting the repository).'
+        : 'Script coletor Node fail-open que grava eventos no diretório local do Agent Control (sem poluir o repositório).',
     },
   ];
 
@@ -193,22 +204,29 @@ export function previewAntigravityConfiguration(
       path: paths.diagnosticRulePath,
       action: existsSync(paths.diagnosticRulePath) ? 'update' : 'create',
       previewContent: buildDiagnosticRuleContent(project.name),
-      description:
-        'Regra opcional de observabilidade estruturada (consome parte do orçamento de regras de 20.000 tokens).',
+      description: isEn
+        ? 'Optional structured observability rule (uses part of the 20,000-token rule budget).'
+        : 'Regra opcional de observabilidade estruturada (consome parte do orçamento de regras de 20.000 tokens).',
     });
   } else if (existsSync(paths.diagnosticRulePath)) {
     files.push({
       path: paths.diagnosticRulePath,
       action: 'delete',
       previewContent: '',
-      description:
-        'Remove a regra opcional de observabilidade (perfil Diagnóstico desativado).',
+      description: isEn
+        ? 'Removes the optional observability rule (Diagnostic profile disabled).'
+        : 'Remove a regra opcional de observabilidade (perfil Diagnóstico desativado).',
     });
   }
 
   const profileSpec = DETAIL_PROFILE_SPECS.find((p) => p.id === detailProfile);
   const mayIncreaseTokens =
     includeRule || Boolean(profileSpec?.mayIncreaseTokens);
+  const tokenWarning = profileSpec?.tokenWarning
+    ? isEn
+      ? 'The optional rule uses part of Antigravity’s 20,000-token rule limit.'
+      : profileSpec.tokenWarning
+    : undefined;
 
   return {
     harness: 'antigravity',
@@ -216,9 +234,7 @@ export function previewAntigravityConfiguration(
     detailProfile,
     enableDiagnosticRule: includeRule,
     mayIncreaseTokens,
-    ...(profileSpec?.tokenWarning
-      ? { tokenWarning: profileSpec.tokenWarning }
-      : {}),
+    ...(tokenWarning ? { tokenWarning } : {}),
     files,
     structuredPrompt: buildStructuredPrompt(
       project.name,

@@ -23,6 +23,11 @@ import {
   type RemoteModelCapabilities,
 } from '../../core/domain/ai';
 import { isValidCredentialKey } from '../../core/domain/credentials';
+import {
+  APP_LOCALE_PREF_KEY,
+  type AppLocaleId,
+  parseAppLocale,
+} from '../../core/domain/locale';
 import type {
   AiExpectedConfig,
   AiGatewayPort,
@@ -547,6 +552,10 @@ export class HttpAiGateway implements AiGatewayPort {
     this.#now = options.now ?? (() => new Date());
   }
 
+  #getActiveLocale(): AppLocaleId {
+    return parseAppLocale(this.#preferences.get(APP_LOCALE_PREF_KEY));
+  }
+
   #readStoredConfig(): AiProviderConfig {
     const raw = this.#preferences.get(AI_CONFIG_PREF_KEY);
     if (!raw) {
@@ -638,13 +647,20 @@ export class HttpAiGateway implements AiGatewayPort {
   }
 
   setConfig(input: SetAiConfigInput): AiProviderConfig {
+    const locale = this.#getActiveLocale();
+    const isEn = locale === 'en-US';
     if (!isAiProviderId(input.providerId)) {
       throw new HttpAiGatewayError(
         'INVALID_PROVIDER',
-        'Provedor de IA não suportado.',
+        isEn ? 'Unsupported AI provider.' : 'Provedor de IA não suportado.',
       );
     }
-    const modelCheck = normalizeOrRejectModelId(input.providerId, input.model);
+    const modelCheck = normalizeOrRejectModelId(
+      input.providerId,
+      input.model,
+      undefined,
+      locale,
+    );
     if (!modelCheck.ok) {
       throw new HttpAiGatewayError(modelCheck.code, modelCheck.message);
     }
@@ -656,7 +672,9 @@ export class HttpAiGateway implements AiGatewayPort {
         if (!isValidCredentialKey(trimmed)) {
           throw new HttpAiGatewayError(
             'INVALID_CREDENTIAL_KEY',
-            'Identificador de credencial inválido.',
+            isEn
+              ? 'Invalid credential identifier.'
+              : 'Identificador de credencial inválido.',
           );
         }
         const availableRefs = this.#credentialStore.listReferences();
@@ -971,10 +989,12 @@ export class HttpAiGateway implements AiGatewayPort {
   async generateSkillQuestions(
     input: GenerateSkillQuestionsInput,
   ): Promise<AiQuestionnaireResult> {
+    const locale = this.#getActiveLocale();
     const prompt = buildSkillQuestionnairePrompt({
       description: input.description,
       scope: input.scope,
       projectName: input.projectName,
+      locale,
     });
     const result = await this.#invokePrompt({
       requestId: input.requestId,
@@ -982,7 +1002,7 @@ export class HttpAiGateway implements AiGatewayPort {
       userInput: prompt.userInput,
       expectedConfig: input.expectedConfig,
     });
-    const questions = parseAdaptiveQuestionnaireOutput(result.text);
+    const questions = parseAdaptiveQuestionnaireOutput(result.text, locale);
     return {
       requestId: input.requestId,
       questions,
@@ -994,11 +1014,13 @@ export class HttpAiGateway implements AiGatewayPort {
   async generateSkillMarkdown(
     input: GenerateSkillMarkdownInput,
   ): Promise<AiGeneratedSkillDraft> {
+    const locale = this.#getActiveLocale();
     const prompt = buildSkillGenerationPrompt({
       description: input.description,
       scope: input.scope,
       answers: input.answers,
       projectName: input.projectName,
+      locale,
     });
     const result = await this.#invokePrompt({
       requestId: input.requestId,
@@ -1006,7 +1028,7 @@ export class HttpAiGateway implements AiGatewayPort {
       userInput: prompt.userInput,
       expectedConfig: input.expectedConfig,
     });
-    const parsed = parseGeneratedSkillOutput(result.text);
+    const parsed = parseGeneratedSkillOutput(result.text, locale);
     return {
       requestId: input.requestId,
       ...parsed,
@@ -1018,12 +1040,14 @@ export class HttpAiGateway implements AiGatewayPort {
   async editMarkdown(
     input: EditMarkdownWithAiInput,
   ): Promise<AiMarkdownEditResult> {
+    const locale = this.#getActiveLocale();
     const prompt = buildMarkdownEditPrompt({
       targetKind: input.targetKind,
       documentPath: input.documentPath,
       currentMarkdown: input.currentMarkdown,
       instruction: input.instruction,
       projectName: input.projectName,
+      locale,
     });
     const result = await this.#invokePrompt({
       requestId: input.requestId,
@@ -1031,7 +1055,7 @@ export class HttpAiGateway implements AiGatewayPort {
       userInput: prompt.userInput,
       expectedConfig: input.expectedConfig,
     });
-    const parsed = parseMarkdownEditOutput(result.text);
+    const parsed = parseMarkdownEditOutput(result.text, locale);
     return {
       requestId: input.requestId,
       ...parsed,

@@ -64,6 +64,7 @@ import type {
   HarnessDetectionResult,
   ProjectIntegrationRecord,
 } from '../../core/domain/integration';
+import type { AppLocaleId } from '../../core/domain/locale';
 import type { MemoryLocation, ProjectRecord } from '../../core/domain/project';
 import type {
   DiffHunk,
@@ -273,6 +274,14 @@ export interface ThemePreferencePayload {
 
 export interface ThemePreferenceResponse {
   readonly theme: AppThemeId;
+}
+
+export interface LocalePreferencePayload {
+  readonly locale: AppLocaleId;
+}
+
+export interface LocalePreferenceResponse {
+  readonly locale: AppLocaleId;
 }
 
 export interface ListProjectFilesPayload {
@@ -584,6 +593,10 @@ export interface AgentControlBridge {
   setTheme(
     payload: ThemePreferencePayload,
   ): Promise<IpcResult<ThemePreferenceResponse>>;
+  getLocale(): Promise<IpcResult<LocalePreferenceResponse>>;
+  setLocale(
+    payload: LocalePreferencePayload,
+  ): Promise<IpcResult<LocalePreferenceResponse>>;
   listProjectFiles(
     payload: ListProjectFilesPayload,
   ): Promise<IpcResult<ProjectFileTree>>;

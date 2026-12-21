@@ -2,6 +2,7 @@ import type {
   CredentialReference,
   CredentialStoreStatus,
 } from '../domain/credentials';
+import type { AppLocaleId } from '../domain/locale';
 
 export interface SetCredentialInput {
   readonly key: string;
@@ -10,7 +11,7 @@ export interface SetCredentialInput {
 }
 
 export interface CredentialStorePort {
-  getStatus(): CredentialStoreStatus;
+  getStatus(locale?: AppLocaleId): CredentialStoreStatus;
   listReferences(): readonly CredentialReference[];
   setSecret(input: SetCredentialInput): CredentialReference;
   deleteSecret(key: string): boolean;

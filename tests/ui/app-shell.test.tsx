@@ -165,6 +165,13 @@ function createBridge(
       ok: true,
       data: { theme },
     })),
+    getLocale: vi
+      .fn()
+      .mockResolvedValue({ ok: true, data: { locale: 'pt-BR' } }),
+    setLocale: vi.fn().mockImplementation(async ({ locale }) => ({
+      ok: true,
+      data: { locale },
+    })),
     listProjectFiles: vi.fn().mockResolvedValue({
       ok: true,
       data: {

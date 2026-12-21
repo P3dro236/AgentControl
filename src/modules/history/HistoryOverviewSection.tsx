@@ -1,12 +1,12 @@
 import { useMemo } from 'react';
-import { formatDurationKindLabel } from '../../core/domain/history-analytics';
-import type { ProjectAnalyticsOverview } from '../../shared/ipc/contracts';
 import {
-  FAILURE_CATEGORY_LABELS,
-  formatDurationMs,
-  formatPercent,
-  formatShortIso,
-} from './history-formatters';
+  getDurationKindLabel,
+  getEventCategoryLabel,
+  getSessionStatusLabel,
+  useI18n,
+} from '../../shared/i18n';
+import type { ProjectAnalyticsOverview } from '../../shared/ipc/contracts';
+import { formatShortIso } from './history-formatters';
 
 interface HistoryOverviewSectionProps {
   readonly overview: ProjectAnalyticsOverview | null;
@@ -31,6 +31,8 @@ export function HistoryOverviewSection({
   onConfirmDelete,
   onCancelDelete,
 }: HistoryOverviewSectionProps) {
+  const { locale, t, formatInteger, formatDurationMs, formatPercent } =
+    useI18n();
   const maxToolInvocations = useMemo(() => {
     if (!overview || overview.tools.length === 0) {
       return 1;
@@ -46,93 +48,103 @@ export function HistoryOverviewSection({
     <div className="history-section-stack">
       {overview.isTruncated && (
         <p className="rail-error" role="status">
-          Limitado aos 25.000 eventos mais recentes. Filtre por data.
+          {t('history.truncationWarning', { limit: formatInteger(25000) })}
         </p>
       )}
 
-      <section
-        className="history-kpi-strip"
-        aria-label="Indicadores principais do recorte"
-      >
+      <section className="history-kpi-strip" aria-label={t('history.kpiAria')}>
         <div className="history-kpi-cell history-kpi-cell--primary">
-          <span className="memory-field-caption">Sessões no recorte</span>
+          <span className="memory-field-caption">
+            {t('history.kpiSessions')}
+          </span>
           <strong className="history-kpi-value history-kpi-value--primary tabular">
             {overview.matchingSessionCount}
           </strong>
           <span className="tree-file-meta tabular">
-            {overview.completedSessions} ok · {overview.failedSessions} falha ·{' '}
-            {overview.runningSessions} ativa
+            {t('history.kpiSessionsSub', {
+              ok: overview.completedSessions,
+              failed: overview.failedSessions,
+              running: overview.runningSessions,
+            })}
           </span>
         </div>
         <div className="history-kpi-cell">
-          <span className="memory-field-caption">Duração (mediana)</span>
+          <span className="memory-field-caption">
+            {t('history.kpiDuration')}
+          </span>
           <strong className="history-kpi-value tabular">
             {formatDurationMs(overview.medianDurationMs)}
           </strong>
           <span className="tree-file-meta tabular">
-            média {formatDurationMs(overview.avgDurationMs)} · máx{' '}
-            {formatDurationMs(overview.maxDurationMs)}
+            {t('history.kpiDurationSub', {
+              avg: formatDurationMs(overview.avgDurationMs),
+              max: formatDurationMs(overview.maxDurationMs),
+            })}
           </span>
         </div>
         <div className="history-kpi-cell">
-          <span className="memory-field-caption">Ferramentas</span>
+          <span className="memory-field-caption">{t('history.kpiTools')}</span>
           <strong className="history-kpi-value tabular">
             {overview.totalToolInvocations}
           </strong>
           <span className="tree-file-meta tabular">
-            {overview.totalToolFailures} falhas
+            {t('history.kpiToolsSub', { count: overview.totalToolFailures })}
           </span>
         </div>
         <div className="history-kpi-cell">
-          <span className="memory-field-caption">Agentes / Diagnósticos</span>
+          <span className="memory-field-caption">
+            {t('history.kpiAgentsDiag')}
+          </span>
           <strong className="history-kpi-value tabular">
             {overview.totalAgentFailures} / {overview.totalDiagnostics}
           </strong>
-          <span className="tree-file-meta">falhas · alertas</span>
+          <span className="tree-file-meta">
+            {t('history.kpiAgentsDiagSub')}
+          </span>
         </div>
       </section>
 
       <p className="history-insight-text tabular">
-        {overview.totalSessionsInProject} no projeto
+        {t('history.insightBase', { count: overview.totalSessionsInProject })}
         {overview.terminalFailureRate !== null
-          ? ` · falha ${formatPercent(overview.terminalFailureRate)}`
+          ? t('history.insightFailureRate', {
+              pct: formatPercent(overview.terminalFailureRate),
+            })
           : ''}
         {overview.observedLateSessions > 0
-          ? ` · ${overview.observedLateSessions} tardia(s)`
+          ? t('history.insightLate', { count: overview.observedLateSessions })
           : ''}
-        {' · sem coleta de tokens/custo'}
+        {t('history.insightNoTokens')}
       </p>
 
       <section className="history-card">
-        <h3 className="panel-heading">Ferramentas</h3>
+        <h3 className="panel-heading">{t('history.toolsHeading')}</h3>
         {overview.tools.length === 0 ? (
-          <p className="diagnostics-message">Sem invocações no período.</p>
+          <p className="diagnostics-message">{t('history.toolsEmpty')}</p>
         ) : (
           <section
             className="history-table-wrap"
             // biome-ignore lint/a11y/noNoninteractiveTabindex: scrollable table region must be keyboard-focusable
             tabIndex={0}
-            aria-label="Tabela de ferramentas"
+            aria-label={t('history.toolsTableAria')}
           >
             <table className="history-table">
-              <caption className="sr-only">
-                Invocações, falhas e duração média por ferramenta
-              </caption>
+              <caption className="sr-only">{t('history.toolsCaption')}</caption>
               <thead>
                 <tr>
-                  <th scope="col">Ferramenta</th>
-                  <th scope="col">Sucesso / falha</th>
+                  <th scope="col">{t('history.col.tool')}</th>
+                  <th scope="col">{t('history.col.successFail')}</th>
                   <th scope="col" className="num">
-                    Total
+                    {t('history.col.total')}
                   </th>
                   <th scope="col" className="num">
-                    Falhas
+                    {t('history.col.failures')}
                   </th>
                   <th scope="col" className="num">
-                    Média
+                    {t('history.col.avg')}
                   </th>
                   <th scope="col" className="num">
-                    Máx
+                    {t('history.col.max')}
                   </th>
                 </tr>
               </thead>
@@ -191,12 +203,11 @@ export function HistoryOverviewSection({
       </section>
 
       <section className="history-card">
-        <h3 className="panel-heading">Sessões no recorte</h3>
+        <h3 className="panel-heading">{t('history.sessionsHeading')}</h3>
         {confirmDeleteId && (
           <div className="memory-confirm-bar" role="alert">
             <span>
-              Excluir sessão <code className="tabular">{confirmDeleteId}</code>{' '}
-              e seus eventos?
+              {t('history.confirmDeletePrompt', { id: confirmDeleteId })}
             </span>
             <div className="memory-confirm-actions">
               <button
@@ -206,8 +217,8 @@ export function HistoryOverviewSection({
                 onClick={() => onConfirmDelete(confirmDeleteId)}
               >
                 {deletingId === confirmDeleteId
-                  ? 'Excluindo…'
-                  : 'Confirmar exclusão'}
+                  ? t('history.deleting')
+                  : t('skills.confirmDelete')}
               </button>
               <button
                 type="button"
@@ -215,37 +226,37 @@ export function HistoryOverviewSection({
                 disabled={deletingId !== null}
                 onClick={onCancelDelete}
               >
-                Cancelar
+                {t('common.cancel')}
               </button>
             </div>
           </div>
         )}
 
         {overview.sessions.length === 0 ? (
-          <p className="diagnostics-message">Nenhuma sessão encontrada.</p>
+          <p className="diagnostics-message">{t('history.sessionsEmpty')}</p>
         ) : (
           <section
             className="history-table-wrap"
             // biome-ignore lint/a11y/noNoninteractiveTabindex: scrollable table region must be keyboard-focusable
             tabIndex={0}
-            aria-label="Tabela de sessões"
+            aria-label={t('history.sessionsTableAria')}
           >
             <table className="history-table">
               <caption className="sr-only">
-                Sessões filtradas com duração, falhas e ações
+                {t('history.sessionsCaption')}
               </caption>
               <thead>
                 <tr>
-                  <th scope="col">Sessão</th>
-                  <th scope="col">Status</th>
-                  <th scope="col">Duração</th>
+                  <th scope="col">{t('history.col.session')}</th>
+                  <th scope="col">{t('history.col.status')}</th>
+                  <th scope="col">{t('history.col.duration')}</th>
                   <th scope="col" className="num">
-                    Ferramentas / Falhas
+                    {t('history.col.toolsFailures')}
                   </th>
                   <th scope="col" className="num">
-                    Arquivos
+                    {t('history.col.files')}
                   </th>
-                  <th scope="col">Ações</th>
+                  <th scope="col">{t('history.col.actions')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -259,7 +270,7 @@ export function HistoryOverviewSection({
                           <span>{s.title ?? s.id}</span>
                           <span className="tree-file-meta tabular">
                             {s.harness} · {formatShortIso(s.lastEventAt)}
-                            {s.observedLate ? ' · tardia' : ''}
+                            {s.observedLate ? t('history.lateSuffix') : ''}
                           </span>
                         </div>
                       </th>
@@ -271,18 +282,20 @@ export function HistoryOverviewSection({
                               : 'module-badge tabular'
                           }
                         >
-                          {s.status}
+                          {getSessionStatusLabel(locale, s.status)}
                         </span>
                       </td>
                       <td className="tabular">
                         {formatDurationMs(item.durationMs)}{' '}
                         <span className="tree-file-meta">
-                          ({formatDurationKindLabel(item.durationKind)})
+                          ({getDurationKindLabel(locale, item.durationKind)})
                         </span>
                       </td>
                       <td className="num tabular">
                         {omitted ? (
-                          <span className="tree-file-meta">— (truncado)</span>
+                          <span className="tree-file-meta">
+                            {t('history.truncatedCell')}
+                          </span>
                         ) : (
                           <>
                             {item.toolInvocationCount} /{' '}
@@ -308,28 +321,28 @@ export function HistoryOverviewSection({
                             className="rail-action-btn"
                             onClick={() => onInspectSessionInGraph(s.id)}
                           >
-                            Ver grafo
+                            {t('history.viewGraph')}
                           </button>
                           <button
                             type="button"
                             className="rail-action-btn"
                             onClick={() => onSelectBase(s.id)}
                           >
-                            Base (A)
+                            {t('history.baseA')}
                           </button>
                           <button
                             type="button"
                             className="rail-action-btn"
                             onClick={() => onSelectCandidate(s.id)}
                           >
-                            Comparar (B)
+                            {t('history.compareB')}
                           </button>
                           <button
                             type="button"
                             className="rail-action-btn"
                             onClick={() => onRequestDelete(s.id)}
                           >
-                            Excluir
+                            {t('common.delete')}
                           </button>
                         </div>
                       </td>
@@ -345,8 +358,9 @@ export function HistoryOverviewSection({
       {overview.failures.length > 0 && (
         <section className="history-card">
           <h3 className="panel-heading">
-            Falhas e diagnósticos recentes (
-            <span className="tabular">{overview.failures.length}</span>)
+            {t('history.recentFailuresHeading', {
+              count: overview.failures.length,
+            })}
           </h3>
           <ul className="events-list">
             {overview.failures.map((f) => (
@@ -358,7 +372,7 @@ export function HistoryOverviewSection({
                   {formatShortIso(f.occurredAt)}
                 </span>
                 <span className="module-badge tabular">
-                  {FAILURE_CATEGORY_LABELS[f.category]}
+                  {getEventCategoryLabel(locale, f.category)}
                 </span>
                 <span className="event-type tabular">{f.label}</span>
                 <span className="event-summary">{f.detail}</span>

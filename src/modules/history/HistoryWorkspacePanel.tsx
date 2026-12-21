@@ -19,6 +19,7 @@ import {
   type HarnessSourceId,
 } from '../../core/events/canonical-event';
 import { HistoryIcon } from '../../shared/components/Icons';
+import { getSessionStatusLabel, useI18n } from '../../shared/i18n';
 import type {
   HistoryEventSearchResult,
   HistoryStorageInfo,
@@ -32,19 +33,30 @@ import {
   HistoryReportSection,
 } from './HistoryCompareAndSearchSections';
 import { HistoryOverviewSection } from './HistoryOverviewSection';
-import { copyToClipboard, formatBytes } from './history-formatters';
+import { copyToClipboard } from './history-formatters';
 
 type HistorySubView = 'overview' | 'compare' | 'events' | 'report';
 
-const HISTORY_SUBVIEWS: ReadonlyArray<readonly [HistorySubView, string]> = [
-  ['overview', 'Visão geral'],
-  ['compare', 'Comparar execuções'],
-  ['events', 'Pesquisa de eventos'],
-  ['report', 'Relatório e plano'],
+const HISTORY_SUBVIEW_KEYS: ReadonlyArray<
+  readonly [
+    HistorySubView,
+    (
+      | 'history.subview.overview'
+      | 'history.subview.compare'
+      | 'history.subview.events'
+      | 'history.subview.report'
+    ),
+  ]
+> = [
+  ['overview', 'history.subview.overview'],
+  ['compare', 'history.subview.compare'],
+  ['events', 'history.subview.events'],
+  ['report', 'history.subview.report'],
 ];
 
 interface HistoryWorkspacePanelProps {
   readonly project: ProjectRecord | null;
+  readonly localeVersion?: number;
   readonly onInspectSessionInGraph: (sessionId: string) => void;
   readonly onSessionDeleted: (sessionId: string) => void;
 }
@@ -53,9 +65,14 @@ const EVENT_PAGE_SIZE = 50;
 
 export function HistoryWorkspacePanel({
   project,
+  localeVersion = 0,
   onInspectSessionInGraph,
   onSessionDeleted,
 }: HistoryWorkspacePanelProps) {
+  const { locale, t, formatBytes } = useI18n();
+  const tRef = useRef(t);
+  tRef.current = t;
+  const prevLocaleVersionRef = useRef(localeVersion);
   const [subView, setSubView] = useState<HistorySubView>('overview');
 
   // Filtros da visão geral
@@ -143,20 +160,21 @@ export function HistoryWorkspacePanel({
   ) => {
     let nextIndex: number | null = null;
     if (event.key === 'ArrowRight') {
-      nextIndex = (currentIndex + 1) % HISTORY_SUBVIEWS.length;
+      nextIndex = (currentIndex + 1) % HISTORY_SUBVIEW_KEYS.length;
     } else if (event.key === 'ArrowLeft') {
       nextIndex =
-        (currentIndex - 1 + HISTORY_SUBVIEWS.length) % HISTORY_SUBVIEWS.length;
+        (currentIndex - 1 + HISTORY_SUBVIEW_KEYS.length) %
+        HISTORY_SUBVIEW_KEYS.length;
     } else if (event.key === 'Home') {
       nextIndex = 0;
     } else if (event.key === 'End') {
-      nextIndex = HISTORY_SUBVIEWS.length - 1;
+      nextIndex = HISTORY_SUBVIEW_KEYS.length - 1;
     }
     if (nextIndex === null) {
       return;
     }
     event.preventDefault();
-    const target = HISTORY_SUBVIEWS[nextIndex];
+    const target = HISTORY_SUBVIEW_KEYS[nextIndex];
     if (!target) {
       return;
     }
@@ -289,7 +307,7 @@ export function HistoryWorkspacePanel({
           projectVersionRef.current === version &&
           overviewReqRef.current === reqId
         ) {
-          setErrorMessage('Erro inesperado ao carregar histórico analítico.');
+          setErrorMessage(tRef.current('history.errorOverview'));
         }
       } finally {
         if (
@@ -384,7 +402,7 @@ export function HistoryWorkspacePanel({
           projectVersionRef.current === version &&
           compareReqRef.current === reqId
         ) {
-          setErrorMessage('Erro inesperado ao comparar execuções.');
+          setErrorMessage(tRef.current('history.errorCompare'));
         }
       } finally {
         if (
@@ -497,7 +515,7 @@ export function HistoryWorkspacePanel({
           projectVersionRef.current === version &&
           eventsReqRef.current === reqId
         ) {
-          setErrorMessage('Erro inesperado ao pesquisar eventos.');
+          setErrorMessage(tRef.current('history.errorSearch'));
         }
       } finally {
         if (
@@ -575,7 +593,9 @@ export function HistoryWorkspacePanel({
       }
       setConfirmDeleteId(null);
       setFeedback(
-        `Sessão excluída (${res.data.deletedEvents} evento(s) removidos).`,
+        tRef.current('history.sessionDeleted', {
+          count: res.data.deletedEvents,
+        }),
       );
       if (baseSessionId === sessionId) {
         setBaseSessionId('');
@@ -600,7 +620,7 @@ export function HistoryWorkspacePanel({
       );
     } catch {
       if (mountedRef.current && projectVersionRef.current === version) {
-        setErrorMessage('Erro inesperado ao excluir sessão.');
+        setErrorMessage(tRef.current('history.errorDelete'));
       }
     } finally {
       if (mountedRef.current && projectVersionRef.current === version) {
@@ -673,11 +693,11 @@ export function HistoryWorkspacePanel({
         return;
       }
       if (!res.data.canceled) {
-        setFeedback('Relatório Markdown exportado.');
+        setFeedback(tRef.current('history.reportExported'));
       }
     } catch {
       if (mountedRef.current && projectVersionRef.current === version) {
-        setErrorMessage('Erro inesperado ao exportar relatório.');
+        setErrorMessage(tRef.current('history.errorExportReport'));
       }
     } finally {
       if (mountedRef.current && projectVersionRef.current === version) {
@@ -708,12 +728,15 @@ export function HistoryWorkspacePanel({
       }
       if (!res.data.canceled) {
         setFeedback(
-          `Backup JSON exportado (${res.data.sessionCount} sessões, ${res.data.eventCount} eventos).`,
+          tRef.current('history.backupExported', {
+            sessions: res.data.sessionCount,
+            events: res.data.eventCount,
+          }),
         );
       }
     } catch {
       if (mountedRef.current && projectVersionRef.current === version) {
-        setErrorMessage('Erro inesperado ao exportar backup JSON.');
+        setErrorMessage(tRef.current('history.errorExportBackup'));
       }
     } finally {
       if (mountedRef.current && projectVersionRef.current === version) {
@@ -722,10 +745,32 @@ export function HistoryWorkspacePanel({
     }
   };
 
+  useEffect(() => {
+    if (prevLocaleVersionRef.current === localeVersion) {
+      return;
+    }
+    prevLocaleVersionRef.current = localeVersion;
+    if (project) {
+      void loadOverviewAndStorage(project.id);
+      if (
+        subView === 'compare' &&
+        baseSessionIdRef.current &&
+        candidateSessionIdRef.current &&
+        baseSessionIdRef.current !== candidateSessionIdRef.current
+      ) {
+        void loadComparison(
+          project.id,
+          baseSessionIdRef.current,
+          candidateSessionIdRef.current,
+        );
+      }
+    }
+  }, [localeVersion, project, subView, loadOverviewAndStorage, loadComparison]);
+
   if (!project) {
     return (
       <div className="stage-surface stage-surface--scroll">
-        <p className="diagnostics-message">Selecione um projeto.</p>
+        <p className="diagnostics-message">{t('common.selectProject')}</p>
       </div>
     );
   }
@@ -733,23 +778,24 @@ export function HistoryWorkspacePanel({
   return (
     <section
       className="stage-surface stage-surface--scroll history-workspace"
-      aria-label="Histórico e métricas do projeto"
+      aria-label={t('history.ariaLabel')}
     >
       <header className="history-header">
         <div className="history-header-top">
           <div className="rail-section-header">
             <HistoryIcon size={15} />
             <h2 className="panel-heading">
-              Histórico e métricas · {project.name}
+              {t('history.heading', { project: project.name })}
             </h2>
           </div>
 
           <div className="history-storage-strip tabular">
             {storageInfo && (
               <span className="memory-field-caption">
-                Armazenamento local: {formatBytes(storageInfo.totalSqliteBytes)}{' '}
-                · {storageInfo.projectEvents ?? storageInfo.totalEvents} eventos
-                · Retenção indefinida
+                {t('history.storage', {
+                  bytes: formatBytes(storageInfo.totalSqliteBytes),
+                  events: storageInfo.projectEvents ?? storageInfo.totalEvents,
+                })}
               </span>
             )}
             <button
@@ -758,7 +804,7 @@ export function HistoryWorkspacePanel({
               disabled={exporting}
               onClick={() => void handleExportJson()}
             >
-              Exportar backup (.json)
+              {t('history.exportBackup')}
             </button>
           </div>
         </div>
@@ -774,35 +820,35 @@ export function HistoryWorkspacePanel({
             <input
               type="search"
               className="memory-new-file-input history-search-input"
-              aria-label="Pesquisar sessões, ferramentas, atores ou arquivos"
-              placeholder="Pesquisar sessões, ferramentas, atores…"
+              aria-label={t('history.searchAria')}
+              placeholder={t('history.searchPlaceholder')}
               value={queryInput}
               onChange={(e) => setQueryInput(e.target.value)}
             />
             <select
               className="memory-location-select"
-              aria-label="Filtrar por status da sessão"
+              aria-label={t('history.statusFilterAria')}
               value={statusFilter}
               onChange={(e) =>
                 setStatusFilter(e.target.value as '' | SessionStatus)
               }
             >
-              <option value="">Status: todos</option>
+              <option value="">{t('history.statusAll')}</option>
               {SESSION_STATUSES.map((st) => (
                 <option key={st} value={st}>
-                  {st}
+                  {getSessionStatusLabel(locale, st)}
                 </option>
               ))}
             </select>
             <select
               className="memory-location-select"
-              aria-label="Filtrar por harness"
+              aria-label={t('history.harnessFilterAria')}
               value={harnessFilter}
               onChange={(e) =>
                 setHarnessFilter(e.target.value as '' | HarnessSourceId)
               }
             >
-              <option value="">Harness: todos</option>
+              <option value="">{t('history.harnessAll')}</option>
               {HARNESS_SOURCES.map((h) => (
                 <option key={h} value={h}>
                   {h}
@@ -811,11 +857,11 @@ export function HistoryWorkspacePanel({
             </select>
             <select
               className="memory-location-select"
-              aria-label="Filtrar por ferramenta"
+              aria-label={t('history.toolFilterAria')}
               value={toolFilter}
               onChange={(e) => setToolFilter(e.target.value)}
             >
-              <option value="">Ferramenta: todas</option>
+              <option value="">{t('history.toolAll')}</option>
               {(overview?.knownToolNames ?? []).map((name) => (
                 <option key={name} value={name}>
                   {name}
@@ -825,14 +871,14 @@ export function HistoryWorkspacePanel({
             <input
               type="date"
               className="memory-new-file-input tabular"
-              aria-label="Data inicial"
+              aria-label={t('history.dateFromAria')}
               value={fromDate}
               onChange={(e) => setFromDate(e.target.value)}
             />
             <input
               type="date"
               className="memory-new-file-input tabular"
-              aria-label="Data final"
+              aria-label={t('history.dateToAria')}
               value={toDate}
               onChange={(e) => setToDate(e.target.value)}
             />
@@ -842,21 +888,23 @@ export function HistoryWorkspacePanel({
                 checked={onlyFailures}
                 onChange={(e) => setOnlyFailures(e.target.checked)}
               />
-              <span>Somente falhas</span>
+              <span>{t('history.onlyFailures')}</span>
             </label>
             <button
               type="submit"
               className="rail-action-btn rail-action-btn--primary"
               disabled={loadingOverview}
             >
-              {loadingOverview ? 'Carregando…' : 'Aplicar filtros'}
+              {loadingOverview
+                ? t('common.loading')
+                : t('history.applyFilters')}
             </button>
             <button
               type="button"
               className="rail-action-btn"
               onClick={handleClearFilters}
             >
-              Limpar
+              {t('common.clear')}
             </button>
           </form>
         )}
@@ -865,9 +913,9 @@ export function HistoryWorkspacePanel({
           <div
             className="memory-segmented history-tablist"
             role="tablist"
-            aria-label="Subvisões de histórico e métricas"
+            aria-label={t('history.subviewsAria')}
           >
-            {HISTORY_SUBVIEWS.map(([id, label], index) => {
+            {HISTORY_SUBVIEW_KEYS.map(([id, labelKey], index) => {
               const selected = subView === id;
               return (
                 <button
@@ -889,7 +937,7 @@ export function HistoryWorkspacePanel({
                   onClick={() => setSubView(id)}
                   onKeyDown={(event) => handleTabKeyDown(event, index)}
                 >
-                  {label}
+                  {t(labelKey)}
                 </button>
               );
             })}
@@ -898,14 +946,14 @@ export function HistoryWorkspacePanel({
           {subView !== 'overview' && hasAppliedOverviewFilter && (
             <div className="history-active-filter">
               <span className="module-badge module-badge--active tabular">
-                Filtro ativo
+                {t('history.activeFilter')}
               </span>
               <button
                 type="button"
                 className="rail-link-btn history-clear-filter-link"
                 onClick={handleClearFilters}
               >
-                Limpar filtro
+                {t('history.clearFilter')}
               </button>
             </div>
           )}
@@ -1010,8 +1058,8 @@ export function HistoryWorkspacePanel({
                 ) {
                   setFeedback(
                     ok
-                      ? 'Markdown bruto do relatório copiado.'
-                      : 'Área de transferência indisponível.',
+                      ? tRef.current('history.reportCopied')
+                      : tRef.current('common.clipboardUnavailable'),
                   );
                 }
               });

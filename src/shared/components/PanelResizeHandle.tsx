@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { useI18n } from '../i18n';
 
 const MIN_MAIN_STAGE_PX = 320;
 const KEY_STEP_PX = 16;
@@ -168,6 +169,7 @@ export function PanelResizeHandle({
   onEndResize,
   onReset,
 }: PanelResizeHandleProps) {
+  const { t } = useI18n();
   const dragRef = useRef<ActiveResizeDrag | null>(null);
   const onResizeRef = useRef(onResize);
   const onEndResizeRef = useRef(onEndResize);
@@ -333,7 +335,7 @@ export function PanelResizeHandle({
       aria-valuemin={minWidth}
       aria-valuemax={maxWidth}
       tabIndex={0}
-      title={`${label} (duplo clique restaura padrão)`}
+      title={t('shell.resizeDoubleClickHint', { label })}
       className={
         isResizing
           ? 'panel-resize-handle panel-resize-handle--dragging'

@@ -17,6 +17,7 @@ import {
   PanelResizeHandle,
   useResizableWidth,
 } from '../../shared/components/PanelResizeHandle';
+import { useI18n } from '../../shared/i18n';
 import type {
   GraphLayoutId,
   PersistedEvent,
@@ -43,20 +44,36 @@ export type StatusLoadState =
 export type WorkspaceTab =
   'graph' | 'files' | 'memory' | 'skills' | 'history' | 'integration';
 
-const STAGE_TABS: readonly (readonly [WorkspaceTab, string])[] = [
-  ['graph', 'Fluxograma'],
-  ['files', 'Arquivos e Diffs'],
-  ['memory', 'Memória'],
-  ['skills', 'Skills'],
-  ['history', 'Histórico'],
-  ['integration', 'Integração e Eventos'],
+const STAGE_TAB_KEYS: readonly (readonly [
+  WorkspaceTab,
+  (
+    | 'monitoring.tab.graph'
+    | 'monitoring.tab.files'
+    | 'monitoring.tab.memory'
+    | 'monitoring.tab.skills'
+    | 'monitoring.tab.history'
+    | 'monitoring.tab.integration'
+  ),
+])[] = [
+  ['graph', 'monitoring.tab.graph'],
+  ['files', 'monitoring.tab.files'],
+  ['memory', 'monitoring.tab.memory'],
+  ['skills', 'monitoring.tab.skills'],
+  ['history', 'monitoring.tab.history'],
+  ['integration', 'monitoring.tab.integration'],
 ];
 
-const LIVE_SYNC_LABELS: Record<LiveCaptureState, string> = {
-  live: 'Ao vivo',
-  paused: 'Pausado',
-  manual: 'Manual',
-  attention: 'Atenção',
+const LIVE_SYNC_LABEL_KEYS: Record<
+  LiveCaptureState,
+  | 'monitoring.sync.live'
+  | 'monitoring.sync.paused'
+  | 'monitoring.sync.manual'
+  | 'monitoring.sync.attention'
+> = {
+  live: 'monitoring.sync.live',
+  paused: 'monitoring.sync.paused',
+  manual: 'monitoring.sync.manual',
+  attention: 'monitoring.sync.attention',
 };
 
 interface MonitoringStageProps {
@@ -73,6 +90,7 @@ interface MonitoringStageProps {
   readonly focusedDiffPath: string | null;
   readonly openCreateSkillSignal?: number;
   readonly integrationVersion?: number;
+  readonly localeVersion?: number;
   readonly optionsOpen?: boolean;
   readonly onToggleRail: () => void;
   readonly onRightSidebarWidthChange?: (width: number) => void;
@@ -139,6 +157,7 @@ export function MonitoringStage({
   focusedDiffPath,
   openCreateSkillSignal = 0,
   integrationVersion = 0,
+  localeVersion = 0,
   optionsOpen = false,
   onToggleRail,
   onRightSidebarWidthChange,
@@ -153,6 +172,7 @@ export function MonitoringStage({
   onSessionDeleted,
   onOpenCaptureOptions,
 }: MonitoringStageProps) {
+  const { t } = useI18n();
   const scopeKey = `${selectedProject?.id ?? ''}:${graph?.session?.id ?? ''}`;
   const [selectionState, setSelectionState] = useState<{
     readonly key: string;
@@ -204,19 +224,20 @@ export function MonitoringStage({
   ) => {
     let nextIndex: number | null = null;
     if (event.key === 'ArrowRight') {
-      nextIndex = (currentIndex + 1) % STAGE_TABS.length;
+      nextIndex = (currentIndex + 1) % STAGE_TAB_KEYS.length;
     } else if (event.key === 'ArrowLeft') {
-      nextIndex = (currentIndex - 1 + STAGE_TABS.length) % STAGE_TABS.length;
+      nextIndex =
+        (currentIndex - 1 + STAGE_TAB_KEYS.length) % STAGE_TAB_KEYS.length;
     } else if (event.key === 'Home') {
       nextIndex = 0;
     } else if (event.key === 'End') {
-      nextIndex = STAGE_TABS.length - 1;
+      nextIndex = STAGE_TAB_KEYS.length - 1;
     }
     if (nextIndex === null) {
       return;
     }
     event.preventDefault();
-    const nextTab = STAGE_TABS[nextIndex]?.[0];
+    const nextTab = STAGE_TAB_KEYS[nextIndex]?.[0];
     if (nextTab) {
       onChangeTab(nextTab);
       tabRefs.current[nextTab]?.focus();
@@ -240,14 +261,16 @@ export function MonitoringStage({
       : collectProjectFileChanges(events, selectedProject?.rootPath);
 
   return (
-    <main className="monitoring-stage" aria-label="Monitoramento de execução">
+    <main className="monitoring-stage" aria-label={t('monitoring.ariaLabel')}>
       <div className="stage-bar">
         <button
           type="button"
           className="stage-bar-icon-btn"
-          title="Alternar barra lateral (Ctrl+B)"
+          title={t('monitoring.toggleSidebarTitle')}
           aria-label={
-            railOpen ? 'Recolher barra lateral' : 'Expandir barra lateral'
+            railOpen
+              ? t('monitoring.collapseSidebar')
+              : t('monitoring.expandSidebar')
           }
           aria-expanded={railOpen}
           aria-controls="workspace-left-rail"
@@ -261,9 +284,9 @@ export function MonitoringStage({
         <div
           className="stage-tabs"
           role="tablist"
-          aria-label="Visões do projeto"
+          aria-label={t('monitoring.tabsAriaLabel')}
         >
-          {STAGE_TABS.map(([id, label], index) => (
+          {STAGE_TAB_KEYS.map(([id, labelKey], index) => (
             <button
               key={id}
               ref={(el) => {
@@ -281,7 +304,7 @@ export function MonitoringStage({
               onClick={() => onChangeTab(id)}
               onKeyDown={(event) => handleTabKeyDown(event, index)}
             >
-              {label}
+              {t(labelKey)}
             </button>
           ))}
         </div>
@@ -295,10 +318,10 @@ export function MonitoringStage({
             className={`live-sync-btn live-sync-btn--${liveSyncState}`}
             aria-label={
               liveSyncState === 'manual'
-                ? 'Captura manual. Abrir opções de captura e detalhamento'
+                ? t('monitoring.sync.ariaManual')
                 : liveSyncPaused
-                  ? 'Captura pausada. Clique para retomar'
-                  : 'Captura automática ativa. Clique para pausar'
+                  ? t('monitoring.sync.ariaPaused')
+                  : t('monitoring.sync.ariaLive')
             }
             onClick={onLiveSyncClick}
           >
@@ -307,7 +330,7 @@ export function MonitoringStage({
             ) : (
               <ActivityIcon size={13} />
             )}
-            <span>{LIVE_SYNC_LABELS[liveSyncState]}</span>
+            <span>{t(LIVE_SYNC_LABEL_KEYS[liveSyncState])}</span>
           </button>
         </div>
       </div>
@@ -342,7 +365,7 @@ export function MonitoringStage({
               <>
                 <PanelResizeHandle
                   side="right"
-                  label="Redimensionar barra lateral direita"
+                  label={t('shell.resizeRightRail')}
                   width={inspectorResize.width}
                   minWidth={inspectorResize.minWidth}
                   maxWidth={inspectorResize.maxWidth}
@@ -373,6 +396,7 @@ export function MonitoringStage({
             project={selectedProject}
             fileChanges={fileChanges}
             initialSelectedPath={focusedDiffPath}
+            localeVersion={localeVersion}
           />
         )}
 
@@ -380,6 +404,7 @@ export function MonitoringStage({
           <div className="memory-tab-host" hidden={activeTab !== 'memory'}>
             <MemoryWorkspacePanel
               project={selectedProject}
+              localeVersion={localeVersion}
               onProjectUpdated={onProjectUpdated}
             />
           </div>
@@ -390,6 +415,7 @@ export function MonitoringStage({
             <SkillsWorkspacePanel
               project={selectedProject}
               openCreateSkillSignal={openCreateSkillSignal}
+              localeVersion={localeVersion}
             />
           </div>
         )}
@@ -398,6 +424,7 @@ export function MonitoringStage({
           <div className="memory-tab-host" hidden={activeTab !== 'history'}>
             <HistoryWorkspacePanel
               project={selectedProject}
+              localeVersion={localeVersion}
               onInspectSessionInGraph={(sessionId) =>
                 onInspectSessionInGraph?.(sessionId)
               }
@@ -413,7 +440,7 @@ export function MonitoringStage({
                 <AntigravityPanel
                   project={selectedProject}
                   mode="status"
-                  refreshVersion={integrationVersion}
+                  refreshVersion={integrationVersion + localeVersion}
                   onSynced={onRefreshEvents}
                   onOpenSettings={onOpenCaptureOptions}
                 />
@@ -424,20 +451,20 @@ export function MonitoringStage({
                 >
                   <div className="diagnostics-header">
                     <h2 id="events-heading" className="panel-heading">
-                      Eventos ({events.length})
+                      {t('monitoring.eventsHeading', { count: events.length })}
                     </h2>
                     <button
                       type="button"
                       className="rail-action-btn"
                       onClick={onRefreshEvents}
                     >
-                      Atualizar
+                      {t('common.refresh')}
                     </button>
                   </div>
 
                   {events.length === 0 ? (
                     <p className="diagnostics-message">
-                      Sem eventos registrados.
+                      {t('monitoring.eventsEmpty')}
                     </p>
                   ) : (
                     <ul className="events-list">
@@ -460,8 +487,8 @@ export function MonitoringStage({
                             }
                           >
                             {record.event.fidelity === 'inferred'
-                              ? 'Inferido'
-                              : 'Observado'}
+                              ? t('common.inferredCap')
+                              : t('common.observed')}
                           </span>
                           <span className="event-summary tabular">
                             {summarizeEventPayload(record)}
@@ -473,7 +500,7 @@ export function MonitoringStage({
                 </section>
               </>
             ) : (
-              <p className="diagnostics-message">Selecione um projeto.</p>
+              <p className="diagnostics-message">{t('common.selectProject')}</p>
             )}
           </div>
         )}

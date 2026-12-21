@@ -1,4 +1,5 @@
 import { type ReactNode, useMemo, useState } from 'react';
+import { useI18n } from '../i18n';
 import {
   type MarkdownBlock,
   parseInlineTokens,
@@ -113,6 +114,7 @@ export function MarkdownRenderer({
   onReplaceBlock,
   onOpenRelativeLink,
 }: MarkdownRendererProps) {
+  const { t } = useI18n();
   const parsed = useMemo(() => parseMarkdownDocument(markdown), [markdown]);
   const [editingBlockState, setEditingBlock] = useState<{
     readonly sourceMarkdown: string;
@@ -156,7 +158,7 @@ export function MarkdownRenderer({
             <input
               type="text"
               className="md-inline-input"
-              aria-label="Editar título"
+              aria-label={t('markdown.editHeadingAria')}
               value={editingBlock.draft}
               onChange={(e) =>
                 setEditingBlock({ ...editingBlock, draft: e.target.value })
@@ -173,7 +175,7 @@ export function MarkdownRenderer({
           ) : (
             <textarea
               className="md-inline-textarea"
-              aria-label="Editar parágrafo"
+              aria-label={t('markdown.editParagraphAria')}
               rows={3}
               value={editingBlock.draft}
               onChange={(e) =>
@@ -195,14 +197,14 @@ export function MarkdownRenderer({
               className="rail-action-btn rail-action-btn--primary"
               onClick={commitBlockEdit}
             >
-              Aplicar
+              {t('common.apply')}
             </button>
             <button
               type="button"
               className="rail-action-btn"
               onClick={() => setEditingBlock(null)}
             >
-              Cancelar
+              {t('common.cancel')}
             </button>
           </div>
         </div>
@@ -221,7 +223,9 @@ export function MarkdownRenderer({
               <button
                 type="button"
                 className="md-block-edit-btn"
-                aria-label={`Editar bloco na linha ${block.startLine + 1}`}
+                aria-label={t('markdown.editBlockAria', {
+                  line: block.startLine + 1,
+                })}
                 onClick={() =>
                   setEditingBlock({
                     sourceMarkdown: markdown,
@@ -232,7 +236,7 @@ export function MarkdownRenderer({
                   })
                 }
               >
-                Editar
+                {t('common.edit')}
               </button>
             )}
           </div>
@@ -248,7 +252,9 @@ export function MarkdownRenderer({
               <button
                 type="button"
                 className="md-block-edit-btn"
-                aria-label={`Editar bloco na linha ${block.startLine + 1}`}
+                aria-label={t('markdown.editBlockAria', {
+                  line: block.startLine + 1,
+                })}
                 onClick={() =>
                   setEditingBlock({
                     sourceMarkdown: markdown,
@@ -258,7 +264,7 @@ export function MarkdownRenderer({
                   })
                 }
               >
-                Editar
+                {t('common.edit')}
               </button>
             )}
           </div>
@@ -389,7 +395,9 @@ export function MarkdownRenderer({
   if (parsed.frontmatter.length === 0 && parsed.blocks.length === 0) {
     return (
       <div className="md-empty">
-        Documento vazio. Alterne para Raw em <strong>⋯</strong> para editar.
+        {t('markdown.emptyDocBefore')}
+        <strong>⋯</strong>
+        {t('markdown.emptyDocAfter')}
       </div>
     );
   }
@@ -397,7 +405,10 @@ export function MarkdownRenderer({
   return (
     <article className="md-document">
       {parsed.frontmatter.length > 0 && (
-        <dl className="md-frontmatter" aria-label="Metadados do documento">
+        <dl
+          className="md-frontmatter"
+          aria-label={t('markdown.frontmatterAria')}
+        >
           {parsed.frontmatter.map((entry) => (
             <div key={entry.key} className="md-frontmatter-row">
               <dt className="md-frontmatter-key tabular">{entry.key}</dt>

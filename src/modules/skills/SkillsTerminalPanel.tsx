@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { buildNpxSkillsAddCommand } from '../../core/domain/skills';
 import { TerminalIcon } from '../../shared/components/Icons';
+import { useI18n } from '../../shared/i18n';
 import type {
   ProjectRecord,
   SkillScope,
@@ -23,14 +24,21 @@ const IDLE_SNAPSHOT: SkillsTerminalSessionSnapshot = {
   truncated: false,
 };
 
-const STATUS_LABELS: Readonly<
-  Record<SkillsTerminalSessionSnapshot['status'], string>
+const STATUS_LABEL_KEYS: Readonly<
+  Record<
+    SkillsTerminalSessionSnapshot['status'],
+    | 'terminal.status.idle'
+    | 'terminal.status.running'
+    | 'terminal.status.completed'
+    | 'terminal.status.failed'
+    | 'terminal.status.cancelled'
+  >
 > = {
-  idle: 'Pronto',
-  running: 'Executando',
-  completed: 'Concluído',
-  failed: 'Falhou',
-  canceled: 'Cancelado',
+  idle: 'terminal.status.idle',
+  running: 'terminal.status.running',
+  completed: 'terminal.status.completed',
+  failed: 'terminal.status.failed',
+  canceled: 'terminal.status.cancelled',
 };
 
 function isTerminalState(status: SkillsTerminalSessionSnapshot['status']) {
@@ -66,6 +74,7 @@ export function SkillsTerminalPanel({
   onClose,
   onCommandFinished,
 }: SkillsTerminalPanelProps) {
+  const { t } = useI18n();
   const [snapshot, setSnapshot] =
     useState<SkillsTerminalSessionSnapshot>(IDLE_SNAPSHOT);
   const [sourceInput, setSourceInput] = useState('');
@@ -183,7 +192,7 @@ export function SkillsTerminalPanel({
       }
     } catch {
       if (mountedRef.current) {
-        setErrorMessage('Erro inesperado ao iniciar comando no terminal.');
+        setErrorMessage(t('terminal.errorStart'));
       }
     } finally {
       if (mountedRef.current) {
@@ -214,7 +223,7 @@ export function SkillsTerminalPanel({
       }
     } catch {
       if (mountedRef.current) {
-        setErrorMessage('Erro ao enviar entrada para o processo.');
+        setErrorMessage(t('terminal.errorStdin'));
       }
     }
   };
@@ -240,21 +249,18 @@ export function SkillsTerminalPanel({
       }
     } catch {
       if (mountedRef.current) {
-        setErrorMessage('Erro ao cancelar comando.');
+        setErrorMessage(t('terminal.errorCancel'));
       }
     }
   };
 
   return (
-    <section
-      className="skills-terminal"
-      aria-label="Terminal real de gerenciamento de skills"
-    >
+    <section className="skills-terminal" aria-label={t('terminal.ariaLabel')}>
       <div className="skills-terminal-header">
         <div className="memory-editor-meta">
           <TerminalIcon size={14} />
           <h3 className="panel-heading diff-header-title">
-            Terminal de Skills
+            {t('terminal.heading')}
           </h3>
           <span
             className={
@@ -263,15 +269,19 @@ export function SkillsTerminalPanel({
                 : 'module-badge tabular'
             }
           >
-            {STATUS_LABELS[snapshot.status]}
+            {t(STATUS_LABEL_KEYS[snapshot.status])}
           </span>
           <span className="memory-field-caption tabular">
-            {scope === 'global' ? 'Global' : (project?.name ?? 'Projeto')} · sem
-            sandbox
+            {t('terminal.noSandbox', {
+              target:
+                scope === 'global'
+                  ? t('common.global')
+                  : (project?.name ?? t('common.project')),
+            })}
           </span>
         </div>
         <button type="button" className="rail-action-btn" onClick={onClose}>
-          Ocultar
+          {t('terminal.hide')}
         </button>
       </div>
 
@@ -280,8 +290,8 @@ export function SkillsTerminalPanel({
           <input
             type="text"
             className="memory-new-file-input tabular"
-            aria-label="Repositório ou pacote para npx skills add"
-            placeholder="Pacote npx skills add (ex.: org/repo)"
+            aria-label={t('terminal.npxAria')}
+            placeholder={t('terminal.npxPlaceholder')}
             value={sourceInput}
             disabled={isRunning || submitting}
             onChange={(e) => {
@@ -305,8 +315,8 @@ export function SkillsTerminalPanel({
           <input
             type="text"
             className="memory-new-file-input tabular"
-            aria-label="Comando completo do terminal de skills"
-            placeholder="Comando local…"
+            aria-label={t('terminal.cmdAria')}
+            placeholder={t('terminal.cmdPlaceholder')}
             value={commandInput}
             disabled={isRunning || submitting}
             onChange={(e) => setCommandInput(e.target.value)}
@@ -317,7 +327,7 @@ export function SkillsTerminalPanel({
               className="rail-action-btn rail-action-btn--primary"
               onClick={() => void handleCancel()}
             >
-              Cancelar
+              {t('common.cancel')}
             </button>
           ) : (
             <button
@@ -325,7 +335,7 @@ export function SkillsTerminalPanel({
               className="rail-action-btn rail-action-btn--primary"
               disabled={effectiveCommand.length === 0 || submitting}
             >
-              Executar localmente
+              {t('terminal.runLocally')}
             </button>
           )}
         </form>
@@ -341,13 +351,13 @@ export function SkillsTerminalPanel({
             <input
               type="text"
               className="memory-new-file-input tabular"
-              aria-label="Enviar entrada para o processo ativo"
-              placeholder="Entrada interativa (ex.: y)…"
+              aria-label={t('terminal.stdinAria')}
+              placeholder={t('terminal.stdinPlaceholder')}
               value={stdinInput}
               onChange={(e) => setStdinInput(e.target.value)}
             />
             <button type="submit" className="rail-action-btn">
-              Enviar entrada
+              {t('terminal.sendInput')}
             </button>
           </form>
         )}
@@ -362,7 +372,7 @@ export function SkillsTerminalPanel({
       {snapshot.cwd && (
         <div className="skills-terminal-cwd tabular" title={snapshot.cwd}>
           cwd: {snapshot.cwd}
-          {snapshot.truncated ? ' · truncado (256 KB)' : ''}
+          {snapshot.truncated ? t('terminal.cwdTruncated') : ''}
         </div>
       )}
 
@@ -370,10 +380,10 @@ export function SkillsTerminalPanel({
         ref={outputRef}
         role="log"
         className="skills-terminal-output tabular"
-        aria-label="Saída do terminal de skills"
+        aria-label={t('terminal.logAria')}
       >
         {snapshot.chunks.length === 0
-          ? 'Pronto.'
+          ? t('terminal.logReady')
           : snapshot.chunks.map((chunk) => (
               <span
                 key={chunk.seq}
