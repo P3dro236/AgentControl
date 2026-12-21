@@ -7,6 +7,13 @@ import {
 } from 'react';
 import { cleanOptionalMessageText } from '../../core/domain/message-text';
 import { CloseIcon } from '../../shared/components/Icons';
+import {
+  getActorDisplayLabel,
+  getActorKindLabel,
+  getActorPhaseLabel,
+  getInvocationStatusLabel,
+  useI18n,
+} from '../../shared/i18n';
 import type { SessionGraphModel } from '../../shared/ipc/contracts';
 import type { GraphSelection } from './SessionGraphCanvas';
 
@@ -56,22 +63,6 @@ function toggleInSet(
   return next;
 }
 
-function invocationStatusLabel(status: string): string {
-  switch (status) {
-    case 'running':
-      return 'em execução';
-    case 'completed':
-    case 'succeeded':
-      return 'concluída';
-    case 'failed':
-      return 'falhou';
-    case 'unknown':
-      return 'desconhecido';
-    default:
-      return status;
-  }
-}
-
 export function GraphInspectorPanel({
   graph,
   selection,
@@ -79,6 +70,7 @@ export function GraphInspectorPanel({
   onClose,
   onOpenFileDiff,
 }: GraphInspectorPanelProps) {
+  const { locale, t } = useI18n();
   const [tab, setTab] = useState<InspectorTab>(() => {
     if (selection.kind === 'tool') {
       return 'tools';
@@ -183,7 +175,10 @@ export function GraphInspectorPanel({
   }, [escapeDisabled, handleClose]);
 
   const actorLabel = (id: string) =>
-    graph.actors.find((a) => a.id === id)?.label ?? id;
+    getActorDisplayLabel(
+      locale,
+      graph.actors.find((a) => a.id === id)?.label ?? id,
+    );
 
   if (selection.kind === 'edge') {
     const edgeMessages = graph.messages.filter(
@@ -192,13 +187,10 @@ export function GraphInspectorPanel({
         msg.toNodeId === selection.toNodeId,
     );
     return (
-      <aside
-        className="inspector-panel"
-        aria-label="Inspetor de conexão direcional"
-      >
+      <aside className="inspector-panel" aria-label={t('inspector.edgeAria')}>
         <div className="inspector-header">
           <div className="inspector-header-text">
-            <h2 className="panel-heading">Conexão</h2>
+            <h2 className="panel-heading">{t('inspector.edgeHeading')}</h2>
             <p className="inspector-title">
               {actorLabel(selection.fromNodeId)} →{' '}
               {actorLabel(selection.toNodeId)}
@@ -207,7 +199,7 @@ export function GraphInspectorPanel({
           <button
             type="button"
             className="rail-action-btn inspector-close-btn"
-            aria-label="Fechar inspetor"
+            aria-label={t('inspector.closeAria')}
             onClick={handleClose}
           >
             <CloseIcon size={13} />
@@ -220,7 +212,9 @@ export function GraphInspectorPanel({
               <li key={msg.id} className="inspector-card">
                 <div className="inspector-card-top">
                   <span className="module-badge tabular">
-                    {msg.kind === 'delegation' ? 'delegação' : msg.direction}
+                    {msg.kind === 'delegation'
+                      ? t('inspector.delegation')
+                      : msg.direction}
                   </span>
                   <span className="rail-item-sub tabular">
                     {formatTime(msg.occurredAt)}
@@ -234,7 +228,9 @@ export function GraphInspectorPanel({
                     <p className="inspector-message-text">{text}</p>
                   ) : (
                     <p className="diagnostics-message">
-                      Indisponível ({msg.visibility}).
+                      {t('inspector.unavailableVisibility', {
+                        visibility: msg.visibility,
+                      })}
                     </p>
                   );
                 })()}
@@ -278,14 +274,30 @@ export function GraphInspectorPanel({
   // Abas vazias não são exibidas: menos alvos de clique sem esconder dados.
   const tabs: readonly (readonly [InspectorTab, string])[] = (
     [
-      ['received', 'Recebidas', receivedMessages.length],
-      ['sent', 'Enviadas', sentMessages.length],
-      ['tools', 'Ferramentas', toolInvocationTotal],
-      ['files', 'Arquivos', actorFiles.length],
+      [
+        'received',
+        t('inspector.tab.received', { count: receivedMessages.length }),
+        receivedMessages.length,
+      ],
+      [
+        'sent',
+        t('inspector.tab.sent', { count: sentMessages.length }),
+        sentMessages.length,
+      ],
+      [
+        'tools',
+        t('inspector.tab.tools', { count: toolInvocationTotal }),
+        toolInvocationTotal,
+      ],
+      [
+        'files',
+        t('inspector.tab.files', { count: actorFiles.length }),
+        actorFiles.length,
+      ],
     ] as const
   )
     .filter(([id, , count]) => count > 0 || (id === 'tools' && focusedTool))
-    .map(([id, label, count]) => [id, `${label} (${count})`] as const);
+    .map(([id, label]) => [id, label] as const);
   const activeTab: InspectorTab | null = tabs.some(([id]) => id === tab)
     ? tab
     : (tabs[0]?.[0] ?? null);
@@ -328,12 +340,14 @@ export function GraphInspectorPanel({
         id: `inspector-tabpanel-${activeTab}`,
         'aria-labelledby': `inspector-tab-${activeTab}`,
       }
-    : { role: 'region' as const, 'aria-label': 'Atividade do agente' };
+    : { role: 'region' as const, 'aria-label': t('inspector.bodyAria') };
 
   return (
     <aside
       className="inspector-panel"
-      aria-label={`Inspetor de ${actor.label}`}
+      aria-label={t('inspector.actorAria', {
+        label: getActorDisplayLabel(locale, actor.label),
+      })}
       onFocus={(event) => {
         lastFocusedRef.current = event.target as HTMLElement;
       }}
@@ -341,14 +355,12 @@ export function GraphInspectorPanel({
       <div className="inspector-header">
         <div className="inspector-header-text">
           <h2 className="panel-heading">
-            {actor.kind === 'subagent'
-              ? 'Subagente'
-              : actor.kind === 'user'
-                ? 'Usuário'
-                : 'Agente'}
-            {actor.phase ? ` · ${actor.phase}` : ''}
+            {getActorKindLabel(locale, actor.kind)}
+            {actor.phase ? ` · ${getActorPhaseLabel(locale, actor.phase)}` : ''}
           </h2>
-          <p className="inspector-title">{actor.label}</p>
+          <p className="inspector-title">
+            {getActorDisplayLabel(locale, actor.label)}
+          </p>
           {actor.sublabel && (
             <p className="rail-item-sub tabular">{actor.sublabel}</p>
           )}
@@ -356,7 +368,7 @@ export function GraphInspectorPanel({
         <button
           type="button"
           className="rail-action-btn inspector-close-btn"
-          aria-label="Fechar inspetor"
+          aria-label={t('inspector.closeAria')}
           onClick={handleClose}
         >
           <CloseIcon size={13} />
@@ -367,7 +379,7 @@ export function GraphInspectorPanel({
         <div
           className="inspector-tabs"
           role="tablist"
-          aria-label="Seções do inspetor"
+          aria-label={t('inspector.tabsAria')}
         >
           {tabs.map(([id, label], index) => (
             <button
@@ -402,7 +414,7 @@ export function GraphInspectorPanel({
         {...panelProps}
       >
         {activeTab === null && (
-          <p className="diagnostics-message">Sem atividade.</p>
+          <p className="diagnostics-message">{t('inspector.emptyActivity')}</p>
         )}
 
         {(activeTab === 'received' || activeTab === 'sent') && (
@@ -418,7 +430,9 @@ export function GraphInspectorPanel({
                     <div className="inspector-card-top">
                       <span className="rail-item-sub">
                         <span className="sr-only">
-                          {outbound ? 'Para ' : 'De '}
+                          {outbound
+                            ? t('inspector.toPrefix')
+                            : t('inspector.fromPrefix')}
                         </span>
                         <span aria-hidden="true">{outbound ? '→ ' : '← '}</span>
                         {actorLabel(outbound ? msg.toNodeId : msg.fromNodeId)}
@@ -430,7 +444,9 @@ export function GraphInspectorPanel({
                     {text ? (
                       <p className="inspector-message-text">{text}</p>
                     ) : (
-                      <p className="diagnostics-message">Somente metadados.</p>
+                      <p className="diagnostics-message">
+                        {t('inspector.metadataOnly')}
+                      </p>
                     )}
                   </li>
                 );
@@ -445,7 +461,9 @@ export function GraphInspectorPanel({
               const hasInvocations = group.invocations.length > 0;
               const groupExpanded = expandedGroups.has(group.id);
               const groupMeta = `×${group.invocationCount}${
-                group.failedCount > 0 ? ` · ${group.failedCount} erro(s)` : ''
+                group.failedCount > 0
+                  ? t('inspector.errorsSuffix', { count: group.failedCount })
+                  : ''
               }`;
               return (
                 <li key={group.id} className="inspector-group">
@@ -471,7 +489,7 @@ export function GraphInspectorPanel({
                         {group.toolName}
                       </span>
                       <span className={metaClass(group.failedCount > 0)}>
-                        {invocationStatusLabel(group.latestStatus)} ·{' '}
+                        {getInvocationStatusLabel(locale, group.latestStatus)} ·{' '}
                         {groupMeta} · {formatTime(group.lastInvokedAt)}
                       </span>
                     </div>
@@ -480,7 +498,9 @@ export function GraphInspectorPanel({
                   {hasInvocations && groupExpanded && (
                     <ul
                       className="inspector-sublist"
-                      aria-label={`Chamadas de ${group.toolName}`}
+                      aria-label={t('inspector.callsAria', {
+                        toolName: group.toolName,
+                      })}
                     >
                       {group.invocations.map((inv) => {
                         const expanded = expandedInvocations.has(inv.id);
@@ -488,7 +508,7 @@ export function GraphInspectorPanel({
                         const preview = inv.commandLine
                           ? summarizeCommand(inv.commandLine)
                           : `${formatTime(inv.startedAt)} → ${formatTime(inv.completedAt)}`;
-                        const statusText = `${invocationStatusLabel(inv.status)}${
+                        const statusText = `${getInvocationStatusLabel(locale, inv.status)}${
                           inv.exitCode !== undefined
                             ? ` · exit ${inv.exitCode}`
                             : ''
@@ -542,7 +562,7 @@ export function GraphInspectorPanel({
                                 {inv.inputSummary && !inv.commandLine && (
                                   <>
                                     <span className="inspector-detail-label">
-                                      Entrada
+                                      {t('inspector.inputLabel')}
                                     </span>
                                     <pre className="ag-code tabular">
                                       {inv.inputSummary}
@@ -552,7 +572,7 @@ export function GraphInspectorPanel({
                                 {inv.outputSummary && (
                                   <>
                                     <span className="inspector-detail-label">
-                                      Saída
+                                      {t('inspector.outputLabel')}
                                     </span>
                                     <pre className="ag-code tabular">
                                       {inv.outputSummary}
@@ -584,15 +604,18 @@ export function GraphInspectorPanel({
                         {file.relativePath}
                       </span>
                       <span className="inspector-row-meta tabular">
-                        {meta} · fora do projeto
+                        {t('inspector.outsideProject', { meta })}
                       </span>
                     </div>
                   ) : (
                     <button
                       type="button"
                       className="inspector-row-btn"
-                      title="Abrir diff"
-                      aria-label={`Abrir diff de ${file.relativePath} (${meta})`}
+                      title={t('inspector.openDiffTitle')}
+                      aria-label={t('inspector.openDiffAria', {
+                        path: file.relativePath,
+                        meta,
+                      })}
                       onClick={() => onOpenFileDiff(file.relativePath)}
                     >
                       <span className="inspector-row-title tabular">
@@ -609,7 +632,9 @@ export function GraphInspectorPanel({
 
         {unattributedFsFiles.length > 0 && (
           <p className="diagnostics-message inspector-note" role="note">
-            {unattributedFsFiles.length} evento(s) em Arquivos e Diffs.
+            {t('inspector.fsEventsNote', {
+              count: unattributedFsFiles.length,
+            })}
           </p>
         )}
       </div>

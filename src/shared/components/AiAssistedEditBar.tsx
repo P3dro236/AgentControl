@@ -5,6 +5,7 @@ import {
   getAiProviderSpec,
 } from '../../core/domain/ai';
 import { computeUnifiedTextDiff } from '../../core/domain/project-files';
+import { useI18n } from '../i18n';
 import type { AiConfigSnapshot, AiMarkdownEditTarget } from '../ipc/contracts';
 import { AiScopeDisclosureCard } from './AiScopeDisclosureCard';
 import { SparklesIcon } from './Icons';
@@ -29,6 +30,7 @@ export function AiAssistedEditBar({
   onApply,
   onClose,
 }: AiAssistedEditBarProps) {
+  const { locale, t } = useI18n();
   const [configSnapshot, setConfigSnapshot] = useState<AiConfigSnapshot | null>(
     null,
   );
@@ -78,8 +80,16 @@ export function AiAssistedEditBar({
       currentMarkdown,
       instruction,
       projectName,
+      locale,
     });
-  }, [targetKind, documentPath, currentMarkdown, instruction, projectName]);
+  }, [
+    targetKind,
+    documentPath,
+    currentMarkdown,
+    instruction,
+    projectName,
+    locale,
+  ]);
 
   const diffResult = useMemo(() => {
     if (!proposal) {
@@ -164,7 +174,7 @@ export function AiAssistedEditBar({
       setPhase('review-diff');
     } catch {
       if (mountedRef.current && activeRequestIdRef.current === requestId) {
-        setErrorMessage('Erro inesperado ao solicitar edição assistida.');
+        setErrorMessage(t('aiEdit.error'));
       }
     } finally {
       if (activeRequestIdRef.current === requestId) {
@@ -187,11 +197,11 @@ export function AiAssistedEditBar({
   };
 
   return (
-    <section className="ai-edit-panel" aria-label="Edição assistida por IA">
+    <section className="ai-edit-panel" aria-label={t('aiEdit.ariaLabel')}>
       <div className="ai-edit-header">
         <div className="rail-section-header">
           <SparklesIcon size={14} />
-          <strong className="panel-heading">Editar com IA</strong>
+          <strong className="panel-heading">{t('aiEdit.heading')}</strong>
         </div>
         <button
           type="button"
@@ -199,7 +209,7 @@ export function AiAssistedEditBar({
           onClick={onClose}
           disabled={sending}
         >
-          Fechar
+          {t('common.close')}
         </button>
       </div>
 
@@ -211,11 +221,11 @@ export function AiAssistedEditBar({
             void handleOpenScope();
           }}
         >
-          <p className="memory-field-caption">Descreva a alteração desejada.</p>
+          <p className="memory-field-caption">{t('aiEdit.label')}</p>
           <textarea
             className="memory-new-file-input ai-textarea"
-            aria-label="Instrução de edição para a IA"
-            placeholder="Ex.: resumir seções e corrigir títulos"
+            aria-label={t('aiEdit.inputAria')}
+            placeholder={t('aiEdit.placeholder')}
             rows={2}
             value={instruction}
             onChange={(e) => setInstruction(e.target.value)}
@@ -226,7 +236,7 @@ export function AiAssistedEditBar({
               className="rail-action-btn rail-action-btn--primary"
               disabled={instruction.trim().length === 0}
             >
-              Revisar escopo e enviar
+              {t('aiEdit.reviewBtn')}
             </button>
           </div>
         </form>
@@ -234,7 +244,7 @@ export function AiAssistedEditBar({
 
       {phase === 'review-scope' && promptPackage && (
         <AiScopeDisclosureCard
-          title="Edição assistida de Markdown"
+          title={t('aiEdit.scopeTitle')}
           provider={provider}
           model={model}
           credentialKey={credentialKey}
@@ -254,7 +264,7 @@ export function AiAssistedEditBar({
             <span className="memory-feedback">{proposal.summary}</span>
             <fieldset
               className="memory-segmented memory-segmented--3"
-              aria-label="Modo de revisão da edição proposta"
+              aria-label={t('aiEdit.modeAria')}
             >
               <button
                 type="button"
@@ -278,7 +288,7 @@ export function AiAssistedEditBar({
                 }
                 onClick={() => setPreviewMode('visual')}
               >
-                Visual
+                {t('common.visual')}
               </button>
               <button
                 type="button"
@@ -290,7 +300,7 @@ export function AiAssistedEditBar({
                 }
                 onClick={() => setPreviewMode('raw')}
               >
-                Raw
+                {t('common.raw')}
               </button>
             </fieldset>
           </div>
@@ -298,10 +308,10 @@ export function AiAssistedEditBar({
           {previewMode === 'diff' && diffResult && (
             <div className="ai-diff-body">
               {diffResult.status === 'unchanged' ? (
-                <p className="memory-field-caption">Sem diferenças.</p>
+                <p className="memory-field-caption">{t('aiEdit.noDiff')}</p>
               ) : diffResult.status === 'too-large' ? (
                 <p className="memory-field-caption">
-                  Diff extenso. Use Visual ou Raw.
+                  {t('aiEdit.diffTooLarge')}
                 </p>
               ) : (
                 <div className="diff-hunks">
@@ -361,7 +371,7 @@ export function AiAssistedEditBar({
                 onClose();
               }}
             >
-              Aplicar ao editor
+              {t('aiEdit.applyBtn')}
             </button>
             <button
               type="button"
@@ -371,7 +381,7 @@ export function AiAssistedEditBar({
                 setPhase('input');
               }}
             >
-              Descartar
+              {t('common.discard')}
             </button>
           </div>
         </div>

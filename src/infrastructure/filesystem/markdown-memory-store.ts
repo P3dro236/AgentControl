@@ -41,6 +41,7 @@ import {
   PROJECT_MEMORY_DIRECTORIES,
   REQUIRED_PROJECT_MEMORY_FILES,
 } from '../../core/domain/context-memory';
+import { type AppLocaleId, DEFAULT_APP_LOCALE } from '../../core/domain/locale';
 import type { ProjectRecord } from '../../core/domain/project';
 import { writeFileAtomicNoFollow } from './atomic-write';
 
@@ -685,7 +686,11 @@ export class MarkdownMemoryStore {
     return ensureDirectoryChainSafe(realBase, target.segmentsFromBase);
   }
 
-  getStatus(scope: MemoryScope, project?: ProjectRecord): MemoryStatusReport {
+  getStatus(
+    scope: MemoryScope,
+    project?: ProjectRecord,
+    locale: AppLocaleId = DEFAULT_APP_LOCALE,
+  ): MemoryStatusReport {
     const target = this.#resolveTarget(scope, project);
     const rootStats = assertNoSymlinkIfExists(target.memoryRootPath);
     const realRoot = rootStats?.isDirectory()
@@ -771,10 +776,12 @@ export class MarkdownMemoryStore {
             memoryLocation: project.memoryLocation,
             existingProjectDocs: detectProjectDocs(target.realProjectRoot),
             existingMemoryFiles: existingPresentPaths,
+            locale,
           })
         : buildGlobalOnboardingPrompt({
             globalMemoryRootPath: realRoot ?? target.memoryRootPath,
             existingFiles: files.map((f) => f.relativePath),
+            locale,
           });
 
     return {

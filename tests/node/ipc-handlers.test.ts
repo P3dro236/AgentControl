@@ -500,6 +500,31 @@ describe('IPC handlers (seguranca e validacao)', () => {
     ).toMatchObject({ ok: true, data: { theme: 'light' } });
 
     expect(
+      byChannel.get(IPC_CHANNELS.PREFERENCES_GET_LOCALE)?.({
+        senderFrame: null,
+      }),
+    ).toMatchObject({ ok: false, error: { code: 'UNAUTHORIZED_SENDER' } });
+    expect(
+      byChannel.get(IPC_CHANNELS.PREFERENCES_GET_LOCALE)?.(frame),
+    ).toMatchObject({ ok: true, data: { locale: 'pt-BR' } });
+    expect(
+      byChannel.get(IPC_CHANNELS.PREFERENCES_GET_LOCALE)?.(frame, 'extra'),
+    ).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENTS' } });
+    expect(
+      byChannel.get(IPC_CHANNELS.PREFERENCES_SET_LOCALE)?.(frame, {
+        locale: 'fr-FR',
+      }),
+    ).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENTS' } });
+    expect(
+      byChannel.get(IPC_CHANNELS.PREFERENCES_SET_LOCALE)?.(frame, {
+        locale: 'en-US',
+      }),
+    ).toMatchObject({ ok: true, data: { locale: 'en-US' } });
+    expect(
+      byChannel.get(IPC_CHANNELS.PREFERENCES_GET_LOCALE)?.(frame),
+    ).toMatchObject({ ok: true, data: { locale: 'en-US' } });
+
+    expect(
       byChannel.get(IPC_CHANNELS.SESSIONS_GET_GRAPH)?.(frame, {
         projectId: 'p1',
         sessionId: 'missing',

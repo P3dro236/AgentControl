@@ -1,4 +1,5 @@
 import type { PersistedEvent } from '../domain/event-query';
+import type { AppLocaleId } from '../domain/locale';
 import type { SessionRecord, SessionStatus } from '../domain/session';
 import {
   buildDelegationGraph,
@@ -41,6 +42,7 @@ const FILE_EVENT_TYPES = [
 export interface GetSessionGraphInput {
   readonly projectId: string;
   readonly sessionId: string;
+  readonly locale?: AppLocaleId;
 }
 
 export class GetSessionGraphUseCase {
@@ -125,6 +127,7 @@ export class GetSessionGraphUseCase {
         sessionEvents: events,
         projectFileEvents,
         isTruncated,
+        locale: input.locale,
       });
     }
 
@@ -180,6 +183,7 @@ export class GetSessionGraphUseCase {
       sessionEvents: scopedEvents,
       projectFileEvents,
       isTruncated,
+      locale: input.locale,
     });
   }
 

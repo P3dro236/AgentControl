@@ -121,6 +121,12 @@ function createLiveSyncBridge(
     }),
     getTheme: vi.fn().mockResolvedValue({ ok: true, data: { theme: 'dark' } }),
     setTheme: vi.fn().mockResolvedValue({ ok: true, data: { theme: 'dark' } }),
+    getLocale: vi
+      .fn()
+      .mockResolvedValue({ ok: true, data: { locale: 'pt-BR' } }),
+    setLocale: vi
+      .fn()
+      .mockResolvedValue({ ok: true, data: { locale: 'pt-BR' } }),
     listProjectFiles: noopOk,
     getProjectFileDiff: noopOk,
     getContextStatus: noopOk,

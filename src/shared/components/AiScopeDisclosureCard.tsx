@@ -1,3 +1,4 @@
+import { getProviderPrivacyNote, useI18n } from '../i18n';
 import type { AiProviderSpec, AiScopeItem } from '../ipc/contracts';
 
 interface AiScopeDisclosureCardProps {
@@ -17,13 +18,6 @@ interface AiScopeDisclosureCardProps {
   readonly onCancel: () => void;
 }
 
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) {
-    return `${bytes} B`;
-  }
-  return `${(bytes / 1024).toFixed(1)} KB`;
-}
-
 export function AiScopeDisclosureCard({
   title,
   provider,
@@ -36,17 +30,19 @@ export function AiScopeDisclosureCard({
   userInput,
   sending,
   confirmDisabled = false,
-  confirmLabel = 'Confirmar e enviar',
+  confirmLabel,
   onConfirm,
   onCancel,
 }: AiScopeDisclosureCardProps) {
+  const { locale, t, formatBytes } = useI18n();
   const path = endpointPath ?? provider.endpointPath;
   const missingCredential = !credentialKey;
+  const resolvedConfirmLabel = confirmLabel ?? t('aiScope.confirmAndSend');
 
   return (
     <section
       className="ai-scope-card"
-      aria-label={`Revisão de escopo: ${title}`}
+      aria-label={t('aiScope.ariaLabel', { title })}
     >
       <div className="ai-scope-header">
         <strong className="ai-scope-title">{title}</strong>
@@ -55,7 +51,7 @@ export function AiScopeDisclosureCard({
 
       <dl className="ai-scope-meta">
         <div>
-          <dt>Provedor</dt>
+          <dt>{t('aiScope.provider')}</dt>
           <dd>{provider.label}</dd>
         </div>
         <div>
@@ -66,30 +62,32 @@ export function AiScopeDisclosureCard({
           </dd>
         </div>
         <div>
-          <dt>Modelo</dt>
+          <dt>{t('aiScope.model')}</dt>
           <dd className="tabular">{model}</dd>
         </div>
         <div>
-          <dt>Credencial</dt>
+          <dt>{t('aiScope.credential')}</dt>
           <dd className="tabular">
             {credentialKey ? (
-              `${credentialKey} (chave nunca exibida)`
+              t('aiScope.credentialMasked', { key: credentialKey })
             ) : (
               <span className="ai-scope-warn">
-                Nenhuma credencial selecionada
+                {t('aiScope.credentialNone')}
               </span>
             )}
           </dd>
         </div>
       </dl>
 
-      <p className="memory-field-caption">{provider.privacyNote}</p>
+      <p className="memory-field-caption">
+        {getProviderPrivacyNote(locale, provider.id, provider.privacyNote)}
+      </p>
 
       {(scopeItems.length > 0 ||
         systemInstruction !== undefined ||
         userInput !== undefined) && (
         <details className="preview-details">
-          <summary>Ver payload</summary>
+          <summary>{t('aiScope.viewPayload')}</summary>
           {scopeItems.length > 0 && (
             <ul className="ai-scope-list">
               {scopeItems.map((item) => (
@@ -129,10 +127,10 @@ export function AiScopeDisclosureCard({
           disabled={sending || confirmDisabled || missingCredential}
           onClick={onConfirm}
         >
-          {sending ? 'Enviando…' : confirmLabel}
+          {sending ? t('aiScope.sending') : resolvedConfirmLabel}
         </button>
         <button type="button" className="rail-action-btn" onClick={onCancel}>
-          {sending ? 'Cancelar envio' : 'Cancelar'}
+          {sending ? t('aiScope.cancelRequest') : t('common.cancel')}
         </button>
       </div>
     </section>

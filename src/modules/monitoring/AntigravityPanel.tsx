@@ -1,4 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  getDetailProfileLabel,
+  getDetailProfileSummary,
+  getDetailProfileTokenWarning,
+  useI18n,
+} from '../../shared/i18n';
 import type {
   AdapterCapabilities,
   AdapterSyncSummary,
@@ -19,20 +25,30 @@ interface AntigravityPanelProps {
   readonly onConfigChanged?: () => void;
 }
 
-const CAPABILITY_LABELS: readonly {
+const CAPABILITY_LABEL_KEYS: readonly {
   readonly key: keyof AdapterCapabilities;
-  readonly label: string;
+  readonly labelKey:
+    | 'antigravity.cap.sessions'
+    | 'antigravity.cap.agents'
+    | 'antigravity.cap.delegation'
+    | 'antigravity.cap.messages'
+    | 'antigravity.cap.tools'
+    | 'antigravity.cap.phases'
+    | 'antigravity.cap.commands'
+    | 'antigravity.cap.files'
+    | 'antigravity.cap.inProgress'
+    | 'antigravity.cap.resume';
 }[] = [
-  { key: 'sessions', label: 'Sessões' },
-  { key: 'agents', label: 'Agentes' },
-  { key: 'delegation', label: 'Delegação' },
-  { key: 'messages', label: 'Mensagens' },
-  { key: 'tools', label: 'Ferramentas' },
-  { key: 'phases', label: 'Fases' },
-  { key: 'commands', label: 'Comandos' },
-  { key: 'files', label: 'Arquivos' },
-  { key: 'runningSessions', label: 'Em andamento' },
-  { key: 'cursorResume', label: 'Retomada' },
+  { key: 'sessions', labelKey: 'antigravity.cap.sessions' },
+  { key: 'agents', labelKey: 'antigravity.cap.agents' },
+  { key: 'delegation', labelKey: 'antigravity.cap.delegation' },
+  { key: 'messages', labelKey: 'antigravity.cap.messages' },
+  { key: 'tools', labelKey: 'antigravity.cap.tools' },
+  { key: 'phases', labelKey: 'antigravity.cap.phases' },
+  { key: 'commands', labelKey: 'antigravity.cap.commands' },
+  { key: 'files', labelKey: 'antigravity.cap.files' },
+  { key: 'runningSessions', labelKey: 'antigravity.cap.inProgress' },
+  { key: 'cursorResume', labelKey: 'antigravity.cap.resume' },
 ] as const;
 
 export function AntigravityPanel({
@@ -43,6 +59,9 @@ export function AntigravityPanel({
   onOpenSettings,
   onConfigChanged,
 }: AntigravityPanelProps) {
+  const { locale, t } = useI18n();
+  const tRef = useRef(t);
+  tRef.current = t;
   const [status, setStatus] = useState<AntigravityIntegrationStatus | null>(
     null,
   );
@@ -105,9 +124,7 @@ export function AntigravityPanel({
           return;
         }
         setStatus(null);
-        setErrorMessage(
-          'Erro inesperado ao consultar estado da integração Antigravity.',
-        );
+        setErrorMessage(tRef.current('antigravity.errorStatus'));
       } finally {
         if (requestIdRef.current === requestId) {
           setLoading(false);
@@ -204,7 +221,7 @@ export function AntigravityPanel({
       } else {
         setPreview(result.data);
       }
-    }, 'Erro inesperado ao gerar pré-visualização.');
+    }, t('antigravity.errorPreview'));
   };
 
   const handleConfigure = async () => {
@@ -233,7 +250,7 @@ export function AntigravityPanel({
         selfMutatedRef.current = true;
         onConfigChanged?.();
       }
-    }, 'Erro inesperado ao aplicar configuração.');
+    }, t('antigravity.errorConfigure'));
   };
 
   const handleSync = async () => {
@@ -249,7 +266,7 @@ export function AntigravityPanel({
         setSyncSummary(result.data);
         onSynced();
       }
-    }, 'Erro inesperado ao sincronizar captura.');
+    }, t('antigravity.errorSync'));
   };
 
   const handleUninstall = async () => {
@@ -273,7 +290,7 @@ export function AntigravityPanel({
         selfMutatedRef.current = true;
         onConfigChanged?.();
       }
-    }, 'Erro inesperado ao remover integração.');
+    }, t('antigravity.errorUninstall'));
   };
 
   const handleCopyPrompt = async (promptText: string) => {
@@ -287,7 +304,7 @@ export function AntigravityPanel({
       }
     } catch {
       if (projectEpochRef.current === epoch) {
-        setErrorMessage('Não foi possível copiar o prompt automaticamente.');
+        setErrorMessage(t('antigravity.errorCopyPrompt'));
       }
     }
   };
@@ -295,25 +312,35 @@ export function AntigravityPanel({
   const profiles = Array.isArray(status?.profiles) ? status.profiles : [];
   const activeSpec = profiles.find((p) => p.id === selectedProfile);
   const integration = status?.integration ?? null;
-  const activeProfileLabel = profiles.find(
-    (p) => p.id === integration?.detailProfile,
-  )?.label;
+  const activeProfileSpec = integration
+    ? profiles.find((p) => p.id === integration.detailProfile)
+    : undefined;
+  const activeProfileLabel = integration
+    ? getDetailProfileLabel(
+        locale,
+        integration.detailProfile,
+        activeProfileSpec?.label ?? integration.detailProfile,
+      )
+    : undefined;
   const showCapabilities = mode !== 'settings';
   const showProfileConfig = mode !== 'status';
   const availableCapabilitiesCount = status
-    ? CAPABILITY_LABELS.filter(
+    ? CAPABILITY_LABEL_KEYS.filter(
         ({ key }) => status.detection.capabilities[key] === 'available',
       ).length
     : 0;
   const headingId = `antigravity-integration-heading-${mode}`;
+  const activeTokenWarning = activeSpec
+    ? getDetailProfileTokenWarning(locale, activeSpec.tokenWarning)
+    : undefined;
 
   return (
     <section className="integration-panel" aria-labelledby={headingId}>
       <div className="diagnostics-header">
         <h2 id={headingId} className="panel-heading">
           {mode === 'settings'
-            ? 'Captura e Detalhamento · Antigravity'
-            : 'Integração · Antigravity'}
+            ? t('antigravity.headingOptions')
+            : t('antigravity.headingIntegration')}
         </h2>
         <span
           className={
@@ -323,14 +350,16 @@ export function AntigravityPanel({
           }
         >
           {integration?.enabled
-            ? `Ativa · ${activeProfileLabel ?? integration.detailProfile}`
-            : 'Não configurada'}
+            ? t('antigravity.activeBadge', {
+                profile: activeProfileLabel ?? integration.detailProfile,
+              })
+            : t('antigravity.notConfigured')}
         </span>
       </div>
 
       {loading && (
         <p className="diagnostics-message" role="status">
-          Verificando…
+          {t('antigravity.checking')}
         </p>
       )}
 
@@ -338,26 +367,34 @@ export function AntigravityPanel({
         <div className="integration-body">
           <p className="integration-detection">
             {status.detection.detected
-              ? `Instalação local detectada (${status.detection.detectedPaths.length} ${status.detection.detectedPaths.length === 1 ? 'diretório' : 'diretórios'}).`
-              : 'Antigravity não detectado. Hooks locais disponíveis.'}
+              ? t('antigravity.detected', {
+                  count: status.detection.detectedPaths.length,
+                  dirWord:
+                    status.detection.detectedPaths.length === 1
+                      ? t('antigravity.dirSingular')
+                      : t('antigravity.dirPlural'),
+                })
+              : t('antigravity.notDetected')}
           </p>
 
           {showCapabilities && (
             <details className="preview-details">
               <summary className="tabular">
-                Capacidades ({availableCapabilitiesCount}/
-                {CAPABILITY_LABELS.length})
+                {t('antigravity.capabilitiesHeading', {
+                  available: availableCapabilitiesCount,
+                  total: CAPABILITY_LABEL_KEYS.length,
+                })}
               </summary>
               <ul
                 className="capabilities-list"
-                aria-label="Capacidades declaradas"
+                aria-label={t('antigravity.capabilitiesAria')}
               >
-                {CAPABILITY_LABELS.map(({ key, label }) => {
+                {CAPABILITY_LABEL_KEYS.map(({ key, labelKey }) => {
                   const available =
                     status.detection.capabilities[key] === 'available';
                   return (
                     <li key={key} className="capability-item">
-                      <span>{label}</span>
+                      <span>{t(labelKey)}</span>
                       <span
                         className={
                           available
@@ -378,7 +415,7 @@ export function AntigravityPanel({
             <>
               <fieldset className="profile-fieldset">
                 <legend className="profile-legend">
-                  Perfil de detalhamento
+                  {t('antigravity.profileLegend')}
                 </legend>
                 <div className="profile-grid">
                   {profiles.map((spec) => {
@@ -400,9 +437,15 @@ export function AntigravityPanel({
                           disabled={busy}
                           onChange={() => handleSelectProfile(spec.id)}
                         />
-                        <span className="profile-card-title">{spec.label}</span>
+                        <span className="profile-card-title">
+                          {getDetailProfileLabel(locale, spec.id, spec.label)}
+                        </span>
                         <span className="profile-card-summary">
-                          {spec.summary}
+                          {getDetailProfileSummary(
+                            locale,
+                            spec.id,
+                            spec.summary,
+                          )}
                         </span>
                       </label>
                     );
@@ -410,9 +453,9 @@ export function AntigravityPanel({
                 </div>
               </fieldset>
 
-              {activeSpec?.mayIncreaseTokens && activeSpec.tokenWarning && (
+              {activeSpec?.mayIncreaseTokens && activeTokenWarning && (
                 <div className="token-warning" role="note">
-                  {activeSpec.tokenWarning}
+                  {activeTokenWarning}
                 </div>
               )}
 
@@ -428,13 +471,7 @@ export function AntigravityPanel({
                       setAuthorized(false);
                     }}
                   />
-                  <span>
-                    Incluir regra opcional (
-                    <code className="tabular">
-                      .agents/rules/agent-control-observability.md
-                    </code>
-                    )
-                  </span>
+                  <span>{t('antigravity.includeRule')}</span>
                 </label>
               )}
             </>
@@ -442,8 +479,7 @@ export function AntigravityPanel({
 
           {integration?.enabled && (
             <p className="integration-live-note">
-              Sincronização automática ao vivo ativa enquanto o projeto estiver
-              selecionado.
+              {t('antigravity.liveActive')}
             </p>
           )}
 
@@ -455,7 +491,7 @@ export function AntigravityPanel({
                 disabled={busy}
                 onClick={() => void handlePreview()}
               >
-                Revisar alterações
+                {t('antigravity.reviewChanges')}
               </button>
             )}
             {integration?.enabled && (
@@ -465,7 +501,7 @@ export function AntigravityPanel({
                 disabled={busy}
                 onClick={() => void handleSync()}
               >
-                Sincronizar agora
+                {t('antigravity.syncNow')}
               </button>
             )}
             {mode === 'status' && onOpenSettings && (
@@ -474,7 +510,7 @@ export function AntigravityPanel({
                 className="rail-action-btn rail-action-btn--primary"
                 onClick={onOpenSettings}
               >
-                Configurar perfil nas Opções
+                {t('antigravity.configureInOptions')}
               </button>
             )}
             {showProfileConfig &&
@@ -487,7 +523,7 @@ export function AntigravityPanel({
                     disabled={busy}
                     onClick={() => void handleUninstall()}
                   >
-                    Confirmar remoção
+                    {t('antigravity.confirmRemove')}
                   </button>
                   <button
                     type="button"
@@ -495,7 +531,7 @@ export function AntigravityPanel({
                     disabled={busy}
                     onClick={() => setConfirmUninstall(false)}
                   >
-                    Cancelar remoção
+                    {t('antigravity.cancelRemove')}
                   </button>
                 </>
               ) : (
@@ -505,7 +541,7 @@ export function AntigravityPanel({
                   disabled={busy}
                   onClick={() => setConfirmUninstall(true)}
                 >
-                  Remover integração
+                  {t('antigravity.removeIntegration')}
                 </button>
               ))}
           </div>
@@ -513,10 +549,10 @@ export function AntigravityPanel({
           {showProfileConfig && preview && (
             <section
               className="preview-box"
-              aria-label="Pré-visualização de alterações"
+              aria-label={t('antigravity.previewAria')}
             >
               <h3 className="panel-heading">
-                Arquivos alterados ({preview.files.length})
+                {t('antigravity.filesChanged', { count: preview.files.length })}
               </h3>
               <ul className="preview-files">
                 {preview.files.map((file) => (
@@ -527,21 +563,23 @@ export function AntigravityPanel({
                       </span>
                       <span className="module-badge tabular">
                         {file.action === 'create'
-                          ? 'criar'
+                          ? t('antigravity.action.create')
                           : file.action === 'delete'
-                            ? 'remover'
-                            : 'atualizar'}
+                            ? t('antigravity.action.remove')
+                            : t('antigravity.action.update')}
                       </span>
                     </div>
                     <p className="preview-file-desc">{file.description}</p>
                     {file.backupPath && (
                       <p className="preview-file-desc tabular">
-                        Backup automático: {file.backupPath}
+                        {t('antigravity.autoBackup', {
+                          path: file.backupPath,
+                        })}
                       </p>
                     )}
                     {file.action !== 'delete' && (
                       <details className="preview-details">
-                        <summary>Ver conteúdo gerado</summary>
+                        <summary>{t('antigravity.viewGenerated')}</summary>
                         <pre className="ag-code tabular">
                           {file.previewContent}
                         </pre>
@@ -553,7 +591,9 @@ export function AntigravityPanel({
 
               <div className="preview-prompt">
                 <div className="preview-file-head">
-                  <span className="panel-heading">Prompt de referência</span>
+                  <span className="panel-heading">
+                    {t('antigravity.referencePrompt')}
+                  </span>
                   <button
                     type="button"
                     className="rail-action-btn"
@@ -561,7 +601,9 @@ export function AntigravityPanel({
                       void handleCopyPrompt(preview.structuredPrompt)
                     }
                   >
-                    {copiedPrompt ? 'Copiado' : 'Copiar prompt'}
+                    {copiedPrompt
+                      ? t('common.copied')
+                      : t('antigravity.copyPrompt')}
                   </button>
                 </div>
                 <pre className="ag-code tabular">
@@ -576,9 +618,7 @@ export function AntigravityPanel({
                   disabled={busy}
                   onChange={(event) => setAuthorized(event.target.checked)}
                 />
-                <span>
-                  Autorizo aplicar estas alterações nos arquivos listados
-                </span>
+                <span>{t('antigravity.authorizeCheckbox')}</span>
               </label>
 
               <div className="integration-actions">
@@ -588,7 +628,7 @@ export function AntigravityPanel({
                   disabled={!authorized || busy}
                   onClick={() => void handleConfigure()}
                 >
-                  Autorizar e configurar
+                  {t('antigravity.authorizeAndConfigure')}
                 </button>
                 <button
                   type="button"
@@ -599,7 +639,7 @@ export function AntigravityPanel({
                     setAuthorized(false);
                   }}
                 >
-                  Cancelar
+                  {t('common.cancel')}
                 </button>
               </div>
             </section>
@@ -614,7 +654,11 @@ export function AntigravityPanel({
             role="status"
           >
             {syncSummary
-              ? `Sincronização concluída: ${syncSummary.eventsAccepted} eventos aceitos, ${syncSummary.duplicatesSkipped} duplicados, ${syncSummary.sessionsDiscovered} sessões descobertas.`
+              ? t('antigravity.syncDone', {
+                  accepted: syncSummary.eventsAccepted,
+                  duplicates: syncSummary.duplicatesSkipped,
+                  sessions: syncSummary.sessionsDiscovered,
+                })
               : ''}
           </p>
         </div>

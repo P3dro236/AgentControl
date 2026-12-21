@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { FileCodeIcon } from '../../shared/components/Icons';
+import { getFileChangeLabel, useI18n } from '../../shared/i18n';
 import type {
   GraphFileChangeItem,
   ProjectFileDiff,
@@ -12,23 +13,23 @@ interface ProjectFilesPanelProps {
   readonly project: ProjectRecord | null;
   readonly fileChanges: readonly GraphFileChangeItem[];
   readonly initialSelectedPath?: string | null;
+  readonly localeVersion?: number;
 }
 
-function changeIndicator(change: GraphFileChangeItem['change']): {
+function changeIndicatorCodeAndTone(change: GraphFileChangeItem['change']): {
   readonly code: string;
-  readonly label: string;
   readonly tone: 'add' | 'mod' | 'del';
 } {
   if (change === 'created') {
-    return { code: 'A', label: 'Adicionado', tone: 'add' };
+    return { code: 'A', tone: 'add' };
   }
   if (change === 'deleted') {
-    return { code: 'D', label: 'Removido', tone: 'del' };
+    return { code: 'D', tone: 'del' };
   }
   if (change === 'renamed') {
-    return { code: 'R', label: 'Renomeado', tone: 'mod' };
+    return { code: 'R', tone: 'mod' };
   }
-  return { code: 'M', label: 'Modificado', tone: 'mod' };
+  return { code: 'M', tone: 'mod' };
 }
 
 function TreeNode({
@@ -42,6 +43,7 @@ function TreeNode({
   readonly changedPaths: ReadonlyMap<string, GraphFileChangeItem>;
   readonly onSelectFile: (relativePath: string) => void;
 }) {
+  const { locale } = useI18n();
   const [expanded, setExpanded] = useState(true);
 
   if (entry.kind === 'directory') {
@@ -74,7 +76,12 @@ function TreeNode({
   }
 
   const change = changedPaths.get(entry.relativePath);
-  const indicator = change ? changeIndicator(change.change) : null;
+  const indicator = change
+    ? {
+        ...changeIndicatorCodeAndTone(change.change),
+        label: getFileChangeLabel(locale, change.change),
+      }
+    : null;
   const selected = selectedPath === entry.relativePath;
   return (
     <li className="tree-item">
@@ -108,7 +115,11 @@ export function ProjectFilesPanel({
   project,
   fileChanges,
   initialSelectedPath,
+  localeVersion = 0,
 }: ProjectFilesPanelProps) {
+  const { locale, t, formatInteger } = useI18n();
+  const tRef = useRef(t);
+  tRef.current = t;
   const [tree, setTree] = useState<ProjectFileTree | null>(null);
   const [treeLoading, setTreeLoading] = useState(false);
   const [treeError, setTreeError] = useState<string | null>(null);
@@ -121,6 +132,9 @@ export function ProjectFilesPanel({
 
   const treeReqRef = useRef(0);
   const diffReqRef = useRef(0);
+  const selectedPathRef = useRef<string | null>(selectedPath);
+  selectedPathRef.current = selectedPath;
+  const prevLocaleVersionRef = useRef(localeVersion);
 
   const loadTree = useCallback(async (projectId: string) => {
     const bridge = window.agentControl;
@@ -145,7 +159,7 @@ export function ProjectFilesPanel({
     } catch {
       if (treeReqRef.current === reqId) {
         setTree(null);
-        setTreeError('Erro inesperado ao carregar árvore do projeto.');
+        setTreeError(tRef.current('files.errorTree'));
       }
     } finally {
       if (treeReqRef.current === reqId) {
@@ -181,7 +195,7 @@ export function ProjectFilesPanel({
       } catch {
         if (diffReqRef.current === reqId) {
           setDiff(null);
-          setDiffError('Erro inesperado ao consultar diff do arquivo.');
+          setDiffError(tRef.current('files.errorDiff'));
         }
       } finally {
         if (diffReqRef.current === reqId) {
@@ -227,6 +241,16 @@ export function ProjectFilesPanel({
     };
   }, [projectId, initialSelectedPath, loadDiff]);
 
+  useEffect(() => {
+    if (prevLocaleVersionRef.current === localeVersion) {
+      return;
+    }
+    prevLocaleVersionRef.current = localeVersion;
+    if (projectId && selectedPathRef.current) {
+      void loadDiff(projectId, selectedPathRef.current);
+    }
+  }, [localeVersion, projectId, loadDiff]);
+
   const handleSelectFile = (relativePath: string) => {
     setSelectedPath(relativePath);
     if (project) {
@@ -236,10 +260,8 @@ export function ProjectFilesPanel({
 
   if (!project) {
     return (
-      <section className="files-empty" aria-label="Arquivos e diffs">
-        <p className="diagnostics-message">
-          Selecione um projeto para inspecionar arquivos e diffs.
-        </p>
+      <section className="files-empty" aria-label={t('files.ariaLabel')}>
+        <p className="diagnostics-message">{t('files.selectProject')}</p>
       </section>
     );
   }
@@ -252,11 +274,13 @@ export function ProjectFilesPanel({
   }
 
   return (
-    <section className="files-workspace" aria-label="Arquivos e diffs">
+    <section className="files-workspace" aria-label={t('files.ariaLabel')}>
       <div className="files-sidebar">
         <div className="files-block">
           <div className="diagnostics-header">
-            <h2 className="panel-heading">Alterações ({fileChanges.length})</h2>
+            <h2 className="panel-heading">
+              {t('files.changesHeading', { count: fileChanges.length })}
+            </h2>
             <button
               type="button"
               className="rail-action-btn"
@@ -267,16 +291,19 @@ export function ProjectFilesPanel({
                 }
               }}
             >
-              Atualizar
+              {t('common.refresh')}
             </button>
           </div>
 
           {fileChanges.length === 0 ? (
-            <p className="diagnostics-message">Sem alterações.</p>
+            <p className="diagnostics-message">{t('files.changesEmpty')}</p>
           ) : (
             <ul className="inspector-list files-changes-list">
               {fileChanges.map((item) => {
-                const indicator = changeIndicator(item.change);
+                const indicator = {
+                  ...changeIndicatorCodeAndTone(item.change),
+                  label: getFileChangeLabel(locale, item.change),
+                };
                 return (
                   <li key={item.id}>
                     <button
@@ -312,7 +339,7 @@ export function ProjectFilesPanel({
                         </span>
                         {item.fidelity === 'inferred' && (
                           <span className="fidelity-badge fidelity-badge--inferred tabular">
-                            inferido
+                            {t('common.inferred')}
                           </span>
                         )}
                       </span>
@@ -326,11 +353,13 @@ export function ProjectFilesPanel({
 
         <div className="files-block files-block--tree">
           <h2 className="panel-heading">
-            Arquivos{tree ? ` (${tree.totalFiles})` : ''}
+            {tree
+              ? t('files.treeHeadingCount', { count: tree.totalFiles })
+              : t('files.treeHeading')}
           </h2>
           {treeLoading && (
             <p className="diagnostics-message" role="status">
-              Carregando…
+              {t('common.loading')}
             </p>
           )}
           {treeError && (
@@ -343,7 +372,7 @@ export function ProjectFilesPanel({
           )}
           {tree?.truncated && (
             <p className="diagnostics-message" role="note">
-              Limite de 1.500 itens.
+              {t('files.treeLimit', { limit: formatInteger(1500) })}
             </p>
           )}
           {tree && (
@@ -379,14 +408,12 @@ export function ProjectFilesPanel({
         )}
 
         {!selectedPath && (
-          <p className="diagnostics-message">
-            Selecione um arquivo para ver o diff em relação ao HEAD.
-          </p>
+          <p className="diagnostics-message">{t('files.selectFile')}</p>
         )}
 
         {diffLoading && (
           <p className="diagnostics-message" role="status">
-            Calculando diff…
+            {t('files.calculatingDiff')}
           </p>
         )}
 
@@ -403,12 +430,12 @@ export function ProjectFilesPanel({
           <div className="diff-state-card" role="note">
             <strong className="diff-state-title">
               {diff.status === 'unchanged'
-                ? 'Sem alterações pendentes'
+                ? t('files.diffUnchanged')
                 : diff.status === 'binary'
-                  ? 'Arquivo binário'
+                  ? t('files.diffBinary')
                   : diff.status === 'too-large'
-                    ? 'Arquivo acima do limite'
-                    : 'Diff indisponível'}
+                    ? t('files.diffTooLarge')
+                    : t('files.diffUnavailable')}
             </strong>
             {diff.status !== 'unchanged' &&
               diff.status !== 'binary' &&
@@ -421,9 +448,7 @@ export function ProjectFilesPanel({
         {!diffLoading && diff && diff.status === 'available' && (
           <div className="diff-hunks">
             {diff.isDeleted && diff.hunks.length === 0 && (
-              <p className="diagnostics-message">
-                Arquivo vazio removido do disco.
-              </p>
+              <p className="diagnostics-message">{t('files.emptyRemoved')}</p>
             )}
             {diff.hunks.map((hunk) => (
               <div key={hunk.header} className="diff-hunk">

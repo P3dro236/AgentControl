@@ -9,6 +9,7 @@ import {
   MarkdownEditorPane,
   type OpenMarkdownTab,
 } from '../../shared/components/MarkdownEditorPane';
+import { getSkillCategoryLabelLocale, useI18n } from '../../shared/i18n';
 import type {
   ProjectRecord,
   SkillDocument,
@@ -31,6 +32,7 @@ interface CachedTabs {
 interface SkillsWorkspacePanelProps {
   readonly project: ProjectRecord | null;
   readonly openCreateSkillSignal?: number;
+  readonly localeVersion?: number;
 }
 
 async function copyToClipboard(text: string): Promise<boolean> {
@@ -48,7 +50,12 @@ async function copyToClipboard(text: string): Promise<boolean> {
 export function SkillsWorkspacePanel({
   project,
   openCreateSkillSignal = 0,
+  localeVersion = 0,
 }: SkillsWorkspacePanelProps) {
+  const { locale, t } = useI18n();
+  const tRef = useRef(t);
+  tRef.current = t;
+  const prevLocaleVersionRef = useRef(localeVersion);
   const [scope, setScope] = useState<SkillScope>(
     project ? 'project' : 'global',
   );
@@ -170,7 +177,7 @@ export function SkillsWorkspacePanel({
           contextVersionRef.current === version &&
           listReqRef.current === reqId
         ) {
-          setErrorMessage('Erro inesperado ao carregar biblioteca de skills.');
+          setErrorMessage(tRef.current('skills.errorLoad'));
         }
       } finally {
         if (contextVersionRef.current === version) {
@@ -214,18 +221,27 @@ export function SkillsWorkspacePanel({
     };
   }, [contextKey, loadLibrary]);
 
+  useEffect(() => {
+    if (prevLocaleVersionRef.current === localeVersion) {
+      return;
+    }
+    prevLocaleVersionRef.current = localeVersion;
+    void loadLibrary(effectiveScope, project);
+  }, [localeVersion, effectiveScope, project, loadLibrary]);
+
   const groupedSkills = useMemo(() => {
     const map = new Map<string, SkillSummary[]>();
     for (const skill of report?.skills ?? []) {
-      const bucket = map.get(skill.categoryLabel);
+      const label = getSkillCategoryLabelLocale(locale, skill.categoryLabel);
+      const bucket = map.get(label);
       if (bucket) {
         bucket.push(skill);
       } else {
-        map.set(skill.categoryLabel, [skill]);
+        map.set(label, [skill]);
       }
     }
-    return [...map.entries()].sort((a, b) => a[0].localeCompare(b[0]));
-  }, [report]);
+    return [...map.entries()].sort((a, b) => a[0].localeCompare(b[0], locale));
+  }, [report, locale]);
 
   const conflictSlugs = useMemo(
     () => new Set((report?.conflicts ?? []).map((c) => c.slug.toLowerCase())),
@@ -295,7 +311,7 @@ export function SkillsWorkspacePanel({
         contextVersionRef.current === version &&
         fileReqRef.current === reqId
       ) {
-        setErrorMessage('Erro inesperado ao ler SKILL.md.');
+        setErrorMessage(tRef.current('skills.errorRead'));
       }
     }
   };
@@ -363,11 +379,11 @@ export function SkillsWorkspacePanel({
         },
       ]);
       setActivePath(doc.relativePath);
-      setFeedback('Skill criada.');
+      setFeedback(tRef.current('skills.created'));
       void loadLibrary(effectiveScope, project);
     } catch {
       if (contextVersionRef.current === version) {
-        setErrorMessage('Erro inesperado ao criar skill.');
+        setErrorMessage(tRef.current('skills.errorCreate'));
       }
     } finally {
       if (contextVersionRef.current === version) {
@@ -414,12 +430,14 @@ export function SkillsWorkspacePanel({
           },
         ]);
         setActivePath(doc.relativePath);
-        setFeedback(`Skill importada em ${doc.relativePath}.`);
+        setFeedback(
+          tRef.current('skills.imported', { path: doc.relativePath }),
+        );
         void loadLibrary(effectiveScope, project);
       }
     } catch {
       if (contextVersionRef.current === version) {
-        setErrorMessage('Erro inesperado ao importar skill.');
+        setErrorMessage(tRef.current('skills.errorImport'));
       }
     } finally {
       if (contextVersionRef.current === version) {
@@ -450,11 +468,11 @@ export function SkillsWorkspacePanel({
         return;
       }
       if (!res.data.canceled) {
-        setFeedback('Skill exportada.');
+        setFeedback(tRef.current('skills.exported'));
       }
     } catch {
       if (contextVersionRef.current === version) {
-        setErrorMessage('Erro inesperado ao exportar skill.');
+        setErrorMessage(tRef.current('skills.errorExport'));
       }
     }
   };
@@ -507,11 +525,13 @@ export function SkillsWorkspacePanel({
         },
       ]);
       setActivePath(doc.relativePath);
-      setFeedback(`Duplicada em ${doc.relativePath}.`);
+      setFeedback(
+        tRef.current('skills.duplicated', { path: doc.relativePath }),
+      );
       void loadLibrary(effectiveScope, project);
     } catch {
       if (contextVersionRef.current === version) {
-        setErrorMessage('Erro inesperado ao duplicar skill.');
+        setErrorMessage(tRef.current('skills.errorDuplicate'));
       }
     } finally {
       if (contextVersionRef.current === version) {
@@ -528,9 +548,7 @@ export function SkillsWorkspacePanel({
     const activeTabIsDirty =
       activeTab !== null && activeTab.content !== activeTab.savedContent;
     if (transferMode === 'move' && activeTabIsDirty) {
-      setErrorMessage(
-        'Salve ou descarte as alterações não salvas antes de mover a skill.',
-      );
+      setErrorMessage(tRef.current('skills.unsavedBeforeMove'));
       return;
     }
     const targetScope: SkillScope =
@@ -560,18 +578,21 @@ export function SkillsWorkspacePanel({
       if (transferMode === 'move') {
         handleCloseTab(activeSkill.relativePath);
       }
-      const targetLabel = targetScope === 'global' ? 'Global' : 'Projeto';
+      const targetLabel =
+        targetScope === 'global'
+          ? tRef.current('common.global')
+          : tRef.current('common.project');
       setFeedback(
         transferMode === 'move'
-          ? `Skill movida para ${targetLabel}.`
+          ? tRef.current('skills.moved', { target: targetLabel })
           : activeTabIsDirty
-            ? `Cópia criada em ${targetLabel} (versão salva em disco).`
-            : `Skill copiada para ${targetLabel}.`,
+            ? tRef.current('skills.copiedToSaved', { target: targetLabel })
+            : tRef.current('skills.copiedTo', { target: targetLabel }),
       );
       void loadLibrary(effectiveScope, project);
     } catch {
       if (contextVersionRef.current === version) {
-        setErrorMessage('Erro inesperado ao transferir skill.');
+        setErrorMessage(tRef.current('skills.errorTransfer'));
       }
     } finally {
       if (contextVersionRef.current === version) {
@@ -613,11 +634,11 @@ export function SkillsWorkspacePanel({
       }
       setActiveAction(null);
       handleCloseTab(activeSkill.relativePath);
-      setFeedback('Skill excluída.');
+      setFeedback(tRef.current('skills.deleted'));
       void loadLibrary(effectiveScope, project);
     } catch {
       if (contextVersionRef.current === version) {
-        setErrorMessage('Erro inesperado ao excluir skill.');
+        setErrorMessage(tRef.current('skills.errorDelete'));
       }
     } finally {
       if (contextVersionRef.current === version) {
@@ -729,11 +750,11 @@ export function SkillsWorkspacePanel({
             : item,
         ),
       );
-      setFeedback('Salvo.');
+      setFeedback(tRef.current('skills.saved'));
       void loadLibrary(effectiveScope, project);
     } catch {
       if (contextVersionRef.current === version) {
-        setErrorMessage('Erro inesperado ao salvar skill.');
+        setErrorMessage(tRef.current('skills.errorSave'));
       }
     } finally {
       if (contextVersionRef.current === version) {
@@ -781,10 +802,10 @@ export function SkillsWorkspacePanel({
             : item,
         ),
       );
-      setFeedback('Recarregado do disco.');
+      setFeedback(tRef.current('skills.reloaded'));
     } catch {
       if (contextVersionRef.current === version) {
-        setErrorMessage('Erro inesperado ao recarregar skill.');
+        setErrorMessage(tRef.current('skills.errorReload'));
       }
     } finally {
       if (contextVersionRef.current === version) {
@@ -812,7 +833,9 @@ export function SkillsWorkspacePanel({
       return;
     }
     setFeedback(
-      ok ? 'Markdown bruto copiado.' : 'Área de transferência indisponível.',
+      ok
+        ? tRef.current('skills.copiedRaw')
+        : tRef.current('common.clipboardUnavailable'),
     );
   };
 
@@ -856,7 +879,9 @@ export function SkillsWorkspacePanel({
       newTab,
     ]);
     setActivePath(doc.relativePath);
-    setFeedback(`Skill criada com IA em ${doc.relativePath}.`);
+    setFeedback(
+      tRef.current('skills.createdWithAi', { path: doc.relativePath }),
+    );
     void loadLibrary(createdScope, project);
   };
 
@@ -865,11 +890,11 @@ export function SkillsWorkspacePanel({
 
   return (
     <div className="memory-workspace">
-      <aside className="memory-sidebar" aria-label="Biblioteca de skills">
+      <aside className="memory-sidebar" aria-label={t('skills.ariaLabel')}>
         <div className="files-block">
           <fieldset
             className="memory-segmented"
-            aria-label="Escopo da biblioteca de skills"
+            aria-label={t('skills.scopeAria')}
             title={report?.rootPath}
           >
             <button
@@ -883,7 +908,7 @@ export function SkillsWorkspacePanel({
               disabled={!project}
               onClick={() => setScope('project')}
             >
-              Projeto
+              {t('common.project')}
             </button>
             <button
               type="button"
@@ -895,7 +920,7 @@ export function SkillsWorkspacePanel({
               }
               onClick={() => setScope('global')}
             >
-              Global
+              {t('common.global')}
             </button>
           </fieldset>
 
@@ -906,7 +931,7 @@ export function SkillsWorkspacePanel({
               disabled={busy || saving}
               onClick={() => setCreating((prev) => !prev)}
             >
-              Nova skill
+              {t('skills.newSkill')}
             </button>
             <button
               type="button"
@@ -917,7 +942,7 @@ export function SkillsWorkspacePanel({
                 setAiEditOpen(false);
               }}
             >
-              <SparklesIcon size={12} /> Criar com IA
+              <SparklesIcon size={12} /> {t('skills.createWithAi')}
             </button>
             <button
               type="button"
@@ -925,14 +950,14 @@ export function SkillsWorkspacePanel({
               disabled={busy || saving}
               onClick={() => void handleImportSkill()}
             >
-              Importar
+              {t('skills.import')}
             </button>
             <button
               type="button"
               className="rail-action-btn"
               onClick={() => setTerminalOpen((prev) => !prev)}
             >
-              <TerminalIcon size={12} /> Terminal
+              <TerminalIcon size={12} /> {t('skills.terminal')}
             </button>
             <button
               type="button"
@@ -940,7 +965,7 @@ export function SkillsWorkspacePanel({
               disabled={busy}
               onClick={() => void loadLibrary(effectiveScope, project)}
             >
-              Atualizar
+              {t('common.refresh')}
             </button>
           </div>
 
@@ -955,14 +980,14 @@ export function SkillsWorkspacePanel({
               <input
                 type="text"
                 className="memory-new-file-input"
-                aria-label="Nome da nova skill"
-                placeholder="Nome (ex.: React A11y)"
+                aria-label={t('skills.nameAria')}
+                placeholder={t('skills.namePlaceholder')}
                 value={newName}
                 onChange={(e) => setNewName(e.target.value)}
               />
               <select
                 className="memory-location-select"
-                aria-label="Categoria da nova skill"
+                aria-label={t('skills.categoryAria')}
                 value={newCategory}
                 onChange={(e) => setNewCategory(e.target.value)}
               >
@@ -971,14 +996,16 @@ export function SkillsWorkspacePanel({
                     {cat.label}
                   </option>
                 ))}
-                <option value={CUSTOM_CATEGORY_VALUE}>Outra…</option>
+                <option value={CUSTOM_CATEGORY_VALUE}>
+                  {t('skills.otherCategory')}
+                </option>
               </select>
               {newCategory === CUSTOM_CATEGORY_VALUE && (
                 <input
                   type="text"
                   className="memory-new-file-input"
-                  aria-label="Nome da categoria personalizada"
-                  placeholder="ex.: Data Science"
+                  aria-label={t('skills.customCategoryAria')}
+                  placeholder={t('skills.customCategoryPlaceholder')}
                   value={customCategory}
                   onChange={(e) => setCustomCategory(e.target.value)}
                 />
@@ -986,8 +1013,8 @@ export function SkillsWorkspacePanel({
               <input
                 type="text"
                 className="memory-new-file-input"
-                aria-label="Descrição da nova skill"
-                placeholder="Descrição (opcional)"
+                aria-label={t('skills.descAria')}
+                placeholder={t('skills.descPlaceholder')}
                 value={newDescription}
                 onChange={(e) => setNewDescription(e.target.value)}
               />
@@ -1001,7 +1028,7 @@ export function SkillsWorkspacePanel({
                     customCategory.trim().length === 0)
                 }
               >
-                Criar skill
+                {t('skills.createSubmit')}
               </button>
             </form>
           )}
@@ -1014,14 +1041,16 @@ export function SkillsWorkspacePanel({
 
           {report?.truncated && (
             <p className="memory-field-caption" role="status">
-              Listagem truncada.
+              {t('skills.truncated')}
             </p>
           )}
 
           {report && report.conflicts.length > 0 && (
             <div className="skills-conflicts-box" role="status">
               <strong className="skills-conflicts-title tabular">
-                Conflitos detectados ({report.conflicts.length})
+                {t('skills.conflictsHeading', {
+                  count: report.conflicts.length,
+                })}
               </strong>
               <ul className="skills-conflicts-list">
                 {report.conflicts.map((conflict) => (
@@ -1034,7 +1063,7 @@ export function SkillsWorkspacePanel({
 
         <div className="files-block files-block--tree">
           {groupedSkills.length === 0 ? (
-            <p className="memory-field-caption">Sem skills.</p>
+            <p className="memory-field-caption">{t('skills.empty')}</p>
           ) : (
             groupedSkills.map(([categoryLabel, skills]) => (
               <div key={categoryLabel}>
@@ -1065,7 +1094,7 @@ export function SkillsWorkspacePanel({
                           </span>
                           {hasConflict && (
                             <span className="memory-slot-status memory-slot-status--empty tabular">
-                              conflito
+                              {t('skills.conflictBadge')}
                             </span>
                           )}
                         </button>
@@ -1099,7 +1128,7 @@ export function SkillsWorkspacePanel({
             projectName={project?.name ?? null}
             onApply={(updated) => {
               handleChangeContent(activeTab.relativePath, updated);
-              setFeedback('Aplicado ao editor.');
+              setFeedback(tRef.current('skills.appliedToEditor'));
             }}
             onClose={() => setAiEditOpen(false)}
           />
@@ -1111,8 +1140,8 @@ export function SkillsWorkspacePanel({
             activePath={effectiveActivePath}
             saving={saving}
             feedback={feedback}
-            editorAriaLabel="Editor de skill Markdown"
-            emptyMessage="Selecione uma skill."
+            editorAriaLabel={t('skills.editorAria')}
+            emptyMessage={t('skills.selectSkill')}
             showPathInToolbar={false}
             extraActions={
               activeSkill ? (
@@ -1126,7 +1155,7 @@ export function SkillsWorkspacePanel({
                       setAiCreateOpen(false);
                     }}
                   >
-                    <SparklesIcon size={12} /> Editar com IA
+                    <SparklesIcon size={12} /> {t('aiEdit.heading')}
                   </button>
                   <button
                     type="button"
@@ -1139,7 +1168,7 @@ export function SkillsWorkspacePanel({
                       );
                     }}
                   >
-                    Duplicar
+                    {t('skills.duplicate')}
                   </button>
                   <button
                     type="button"
@@ -1149,7 +1178,7 @@ export function SkillsWorkspacePanel({
                       void handleExportSkill(activeSkill.relativePath)
                     }
                   >
-                    Exportar
+                    {t('skills.export')}
                   </button>
                   {project && (
                     <button
@@ -1164,7 +1193,7 @@ export function SkillsWorkspacePanel({
                         );
                       }}
                     >
-                      Copiar/Mover escopo
+                      {t('skills.transfer')}
                     </button>
                   )}
                   <button
@@ -1177,7 +1206,7 @@ export function SkillsWorkspacePanel({
                       )
                     }
                   >
-                    Excluir
+                    {t('common.delete')}
                   </button>
                 </>
               ) : undefined
@@ -1191,12 +1220,12 @@ export function SkillsWorkspacePanel({
                     void handleDuplicateSkill();
                   }}
                 >
-                  <span>Novo slug:</span>
+                  <span>{t('skills.newSlugLabel')}</span>
                   <div className="memory-confirm-actions">
                     <input
                       type="text"
                       className="memory-new-file-input tabular"
-                      aria-label="Slug da skill duplicada"
+                      aria-label={t('skills.duplicateSlugAria')}
                       value={dupSlug}
                       onChange={(e) => setDupSlug(e.target.value)}
                     />
@@ -1205,14 +1234,14 @@ export function SkillsWorkspacePanel({
                       className="rail-action-btn rail-action-btn--primary"
                       disabled={saving || dupSlug.trim().length === 0}
                     >
-                      Confirmar cópia
+                      {t('skills.confirmCopy')}
                     </button>
                     <button
                       type="button"
                       className="rail-action-btn"
                       onClick={() => setActiveAction(null)}
                     >
-                      Cancelar
+                      {t('common.cancel')}
                     </button>
                   </div>
                 </form>
@@ -1225,27 +1254,29 @@ export function SkillsWorkspacePanel({
                   }}
                 >
                   <span>
-                    Destino:{' '}
-                    <strong>
-                      {effectiveScope === 'project' ? 'Global' : project.name}
-                    </strong>
+                    {t('skills.transferDest', {
+                      target:
+                        effectiveScope === 'project'
+                          ? t('common.global')
+                          : project.name,
+                    })}
                   </span>
                   <div className="memory-confirm-actions">
                     <select
                       className="memory-location-select"
-                      aria-label="Operação de transferência"
+                      aria-label={t('skills.transferOpAria')}
                       value={transferMode}
                       onChange={(e) =>
                         setTransferMode(e.target.value as SkillTransferMode)
                       }
                     >
-                      <option value="copy">Copiar</option>
-                      <option value="move">Mover</option>
+                      <option value="copy">{t('skills.transferCopy')}</option>
+                      <option value="move">{t('skills.transferMove')}</option>
                     </select>
                     <input
                       type="text"
                       className="memory-new-file-input tabular"
-                      aria-label="Slug no escopo de destino"
+                      aria-label={t('skills.transferSlugAria')}
                       value={transferSlug}
                       onChange={(e) => setTransferSlug(e.target.value)}
                     />
@@ -1255,22 +1286,24 @@ export function SkillsWorkspacePanel({
                       disabled={saving}
                     >
                       {transferMode === 'copy'
-                        ? 'Confirmar transferência'
-                        : 'Confirmar movimentação'}
+                        ? t('skills.confirmTransfer')
+                        : t('skills.confirmMove')}
                     </button>
                     <button
                       type="button"
                       className="rail-action-btn"
                       onClick={() => setActiveAction(null)}
                     >
-                      Cancelar
+                      {t('common.cancel')}
                     </button>
                   </div>
                 </form>
               ) : activeSkill && activeAction === 'delete' ? (
                 <div className="memory-confirm-bar" role="alert">
                   <span>
-                    Excluir <code className="tabular">{activeSkill.slug}</code>?
+                    {t('skills.confirmDeletePrompt', {
+                      slug: activeSkill.slug,
+                    })}
                   </span>
                   <div className="memory-confirm-actions">
                     <button
@@ -1279,14 +1312,14 @@ export function SkillsWorkspacePanel({
                       disabled={saving}
                       onClick={() => void handleDeleteSkill()}
                     >
-                      Confirmar exclusão
+                      {t('skills.confirmDelete')}
                     </button>
                     <button
                       type="button"
                       className="rail-action-btn"
                       onClick={() => setActiveAction(null)}
                     >
-                      Cancelar
+                      {t('common.cancel')}
                     </button>
                   </div>
                 </div>

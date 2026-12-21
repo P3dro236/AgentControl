@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AiAssistedEditBar } from '../../shared/components/AiAssistedEditBar';
 import { SparklesIcon } from '../../shared/components/Icons';
+import { getMemorySlotPurposeLocale, useI18n } from '../../shared/i18n';
 import type {
   ConsistencyCategory,
   ConsistencyReport,
@@ -21,22 +22,24 @@ interface CachedContextTabs {
   readonly activePath: string | null;
 }
 
-const CATEGORY_LABELS: Readonly<Record<ConsistencyCategory, string>> = {
-  broken_path: 'Caminho quebrado',
-  divergent_command: 'Comando divergente',
-  dependency_mismatch: 'Dependência divergente',
-  code_incompatibility: 'Incompatibilidade',
+const CATEGORY_LABEL_KEYS: Readonly<
+  Record<
+    ConsistencyCategory,
+    | 'memory.cat.brokenPath'
+    | 'memory.cat.divergentCommand'
+    | 'memory.cat.dependencyMismatch'
+    | 'memory.cat.codeIncompatibility'
+  >
+> = {
+  broken_path: 'memory.cat.brokenPath',
+  divergent_command: 'memory.cat.divergentCommand',
+  dependency_mismatch: 'memory.cat.dependencyMismatch',
+  code_incompatibility: 'memory.cat.codeIncompatibility',
 };
-
-const SLOT_STATUS_LABELS = {
-  present: '',
-  empty: 'vazio',
-  missing: '—',
-  too_large: '>512 KB',
-} as const;
 
 interface MemoryWorkspacePanelProps {
   readonly project: ProjectRecord | null;
+  readonly localeVersion?: number;
   readonly onProjectUpdated?: (project: ProjectRecord) => void;
 }
 
@@ -82,8 +85,26 @@ function resolveRelativeLinkPath(
 
 export function MemoryWorkspacePanel({
   project,
+  localeVersion = 0,
   onProjectUpdated,
 }: MemoryWorkspacePanelProps) {
+  const { locale, t } = useI18n();
+  const tRef = useRef(t);
+  tRef.current = t;
+  const slotStatusLabel = (
+    slotStatus: 'present' | 'empty' | 'missing' | 'too_large',
+  ) => {
+    if (slotStatus === 'empty') {
+      return t('memory.slotEmpty');
+    }
+    if (slotStatus === 'missing') {
+      return '—';
+    }
+    if (slotStatus === 'too_large') {
+      return '>512 KB';
+    }
+    return '';
+  };
   const [scope, setScope] = useState<MemoryScope>(
     project ? 'project' : 'global',
   );
@@ -109,6 +130,7 @@ export function MemoryWorkspacePanel({
   const statusReqRef = useRef(0);
   const fileReqRef = useRef(0);
   const consistencyReqRef = useRef(0);
+  const prevLocaleVersionRef = useRef(localeVersion);
   const effectiveScope: MemoryScope = project ? scope : 'global';
   const contextKey =
     effectiveScope === 'global'
@@ -195,7 +217,7 @@ export function MemoryWorkspacePanel({
           statusReqRef.current === reqId
         ) {
           setStatus(null);
-          setErrorMessage('Erro inesperado ao consultar memória operacional.');
+          setErrorMessage(tRef.current('memory.errorStatus'));
         }
       } finally {
         if (contextVersionRef.current === version) {
@@ -305,7 +327,7 @@ export function MemoryWorkspacePanel({
           contextVersionRef.current === version &&
           fileReqRef.current === reqId
         ) {
-          setErrorMessage('Erro inesperado ao ler arquivo Markdown.');
+          setErrorMessage(tRef.current('memory.errorRead'));
         }
       }
     },
@@ -339,7 +361,7 @@ export function MemoryWorkspacePanel({
       }
     } catch {
       if (contextVersionRef.current === version) {
-        setErrorMessage('Erro inesperado ao alterar localização da memória.');
+        setErrorMessage(tRef.current('memory.errorLocation'));
       }
     } finally {
       if (contextVersionRef.current === version) {
@@ -376,13 +398,13 @@ export function MemoryWorkspacePanel({
         return;
       }
       setStatus(res.data);
-      setFeedback('Pastas criadas.');
+      setFeedback(tRef.current('memory.foldersCreatedFeedback'));
     } catch {
       if (
         contextVersionRef.current === version &&
         statusReqRef.current === reqId
       ) {
-        setErrorMessage('Erro inesperado ao criar estrutura de pastas.');
+        setErrorMessage(tRef.current('memory.errorInit'));
       }
     } finally {
       if (contextVersionRef.current === version) {
@@ -451,7 +473,7 @@ export function MemoryWorkspacePanel({
       void loadStatus(effectiveScope, project);
     } catch {
       if (contextVersionRef.current === version) {
-        setErrorMessage('Erro inesperado ao criar novo arquivo.');
+        setErrorMessage(tRef.current('memory.errorCreate'));
       }
     } finally {
       if (contextVersionRef.current === version) {
@@ -563,11 +585,11 @@ export function MemoryWorkspacePanel({
             : item,
         ),
       );
-      setFeedback('Salvo.');
+      setFeedback(tRef.current('memory.saved'));
       void loadStatus(effectiveScope, project);
     } catch {
       if (contextVersionRef.current === version) {
-        setErrorMessage('Erro inesperado ao salvar arquivo Markdown.');
+        setErrorMessage(tRef.current('memory.errorSave'));
       }
     } finally {
       if (contextVersionRef.current === version) {
@@ -615,10 +637,10 @@ export function MemoryWorkspacePanel({
             : item,
         ),
       );
-      setFeedback('Recarregado do disco.');
+      setFeedback(tRef.current('memory.reloaded'));
     } catch {
       if (contextVersionRef.current === version) {
-        setErrorMessage('Erro inesperado ao recarregar arquivo.');
+        setErrorMessage(tRef.current('memory.errorReload'));
       }
     } finally {
       if (contextVersionRef.current === version) {
@@ -652,8 +674,8 @@ export function MemoryWorkspacePanel({
     }
     setFeedback(
       ok
-        ? 'Markdown bruto copiado.'
-        : 'Área de transferência indisponível neste ambiente.',
+        ? tRef.current('memory.copiedRaw')
+        : tRef.current('common.clipboardUnavailableEnv'),
     );
   };
 
@@ -689,7 +711,7 @@ export function MemoryWorkspacePanel({
         contextVersionRef.current === version &&
         consistencyReqRef.current === reqId
       ) {
-        setErrorMessage('Erro inesperado ao validar consistência da memória.');
+        setErrorMessage(tRef.current('memory.errorConsistency'));
       }
     } finally {
       if (contextVersionRef.current === version) {
@@ -697,6 +719,14 @@ export function MemoryWorkspacePanel({
       }
     }
   };
+
+  useEffect(() => {
+    if (prevLocaleVersionRef.current === localeVersion) {
+      return;
+    }
+    prevLocaleVersionRef.current = localeVersion;
+    void loadStatus(effectiveScope, project);
+  }, [localeVersion, effectiveScope, project, loadStatus]);
 
   const customFiles =
     status?.files.filter((f) => f.slotKind === 'custom') ?? [];
@@ -709,9 +739,12 @@ export function MemoryWorkspacePanel({
 
   return (
     <div className="memory-workspace">
-      <aside className="memory-sidebar" aria-label="Navegação da memória">
+      <aside className="memory-sidebar" aria-label={t('memory.navAria')}>
         <div className="files-block">
-          <fieldset className="memory-segmented" aria-label="Escopo da memória">
+          <fieldset
+            className="memory-segmented"
+            aria-label={t('memory.scopeAria')}
+          >
             <button
               type="button"
               aria-pressed={effectiveScope === 'project'}
@@ -723,7 +756,7 @@ export function MemoryWorkspacePanel({
               disabled={!project}
               onClick={() => setScope('project')}
             >
-              Projeto
+              {t('common.project')}
             </button>
             <button
               type="button"
@@ -735,22 +768,22 @@ export function MemoryWorkspacePanel({
               }
               onClick={() => setScope('global')}
             >
-              Global
+              {t('common.global')}
             </button>
           </fieldset>
 
           {effectiveScope === 'project' && project && (
             <select
               className="memory-location-select"
-              aria-label="Localização da memória do projeto"
+              aria-label={t('memory.locationAria')}
               value={project.memoryLocation}
               disabled={busy}
               onChange={(e) =>
                 void handleChangeLocation(e.target.value as MemoryLocation)
               }
             >
-              <option value="project">No projeto (.agent-control/)</option>
-              <option value="central">Pasta central</option>
+              <option value="project">{t('memory.locationProject')}</option>
+              <option value="central">{t('memory.locationCentral')}</option>
             </select>
           )}
 
@@ -766,7 +799,10 @@ export function MemoryWorkspacePanel({
           {status && effectiveScope === 'project' && (
             <div className="memory-progress-row">
               <span className="tabular">
-                {status.requiredPresent}/{status.requiredTotal} arquivos mínimos
+                {t('memory.progress', {
+                  present: status.requiredPresent,
+                  total: status.requiredTotal,
+                })}
               </span>
               <span
                 className={
@@ -775,7 +811,9 @@ export function MemoryWorkspacePanel({
                     : 'module-badge tabular'
                 }
               >
-                {status.onboardingCompleted ? 'Concluído' : 'Pendente'}
+                {status.onboardingCompleted
+                  ? t('memory.done')
+                  : t('memory.pending')}
               </span>
             </div>
           )}
@@ -793,7 +831,7 @@ export function MemoryWorkspacePanel({
                 setView('onboarding');
               }}
             >
-              Onboarding
+              {t('memory.onboarding')}
             </button>
             {effectiveScope === 'project' && project && (
               <button
@@ -806,7 +844,7 @@ export function MemoryWorkspacePanel({
                 disabled={busy}
                 onClick={() => void handleValidateConsistency()}
               >
-                Validar consistência
+                {t('memory.validateConsistency')}
               </button>
             )}
             <button
@@ -815,7 +853,7 @@ export function MemoryWorkspacePanel({
               disabled={busy || saving}
               onClick={() => setCreatingFile((prev) => !prev)}
             >
-              Novo arquivo
+              {t('memory.newFile')}
             </button>
             <button
               type="button"
@@ -823,7 +861,7 @@ export function MemoryWorkspacePanel({
               disabled={busy}
               onClick={() => void loadStatus(effectiveScope, project)}
             >
-              Atualizar
+              {t('common.refresh')}
             </button>
           </div>
 
@@ -838,8 +876,8 @@ export function MemoryWorkspacePanel({
               <input
                 type="text"
                 className="memory-new-file-input tabular"
-                aria-label="Caminho do novo arquivo Markdown"
-                placeholder="ex.: notes/ideias.md"
+                aria-label={t('memory.newFileAria')}
+                placeholder={t('memory.newFilePlaceholder')}
                 value={newFilePath}
                 onChange={(e) => setNewFilePath(e.target.value)}
               />
@@ -848,7 +886,7 @@ export function MemoryWorkspacePanel({
                 className="rail-action-btn rail-action-btn--primary"
                 disabled={saving || newFilePath.trim().length === 0}
               >
-                Criar
+                {t('memory.create')}
               </button>
             </form>
           )}
@@ -860,7 +898,7 @@ export function MemoryWorkspacePanel({
           )}
           {status?.truncated && (
             <p className="memory-field-caption" role="status">
-              Listagem truncada.
+              {t('memory.truncated')}
             </p>
           )}
         </div>
@@ -868,7 +906,9 @@ export function MemoryWorkspacePanel({
         <div className="files-block files-block--tree">
           {effectiveScope === 'project' ? (
             <>
-              <h3 className="memory-group-title">Essenciais</h3>
+              <h3 className="memory-group-title">
+                {t('memory.groupRequired')}
+              </h3>
               <ul className="tree-list">
                 {requiredSlots.map((slot) => (
                   <li key={slot.relativePath}>
@@ -882,7 +922,11 @@ export function MemoryWorkspacePanel({
                       disabled={
                         slot.status === 'missing' || slot.status === 'too_large'
                       }
-                      title={slot.purpose}
+                      title={getMemorySlotPurposeLocale(
+                        locale,
+                        slot.relativePath,
+                        slot.purpose,
+                      )}
                       onClick={() => void handleOpenFile(slot.relativePath)}
                     >
                       <span className="tree-file-name tabular">
@@ -892,7 +936,7 @@ export function MemoryWorkspacePanel({
                         <span
                           className={`memory-slot-status memory-slot-status--${slot.status} tabular`}
                         >
-                          {SLOT_STATUS_LABELS[slot.status]}
+                          {slotStatusLabel(slot.status)}
                         </span>
                       )}
                     </button>
@@ -900,7 +944,9 @@ export function MemoryWorkspacePanel({
                 ))}
               </ul>
 
-              <h3 className="memory-group-title">Opcionais</h3>
+              <h3 className="memory-group-title">
+                {t('memory.groupOptional')}
+              </h3>
               <ul className="tree-list">
                 {optionalSlots.map((slot) => (
                   <li key={slot.relativePath}>
@@ -914,7 +960,11 @@ export function MemoryWorkspacePanel({
                       disabled={
                         slot.status === 'missing' || slot.status === 'too_large'
                       }
-                      title={slot.purpose}
+                      title={getMemorySlotPurposeLocale(
+                        locale,
+                        slot.relativePath,
+                        slot.purpose,
+                      )}
                       onClick={() => void handleOpenFile(slot.relativePath)}
                     >
                       <span className="tree-file-name tabular">
@@ -924,7 +974,7 @@ export function MemoryWorkspacePanel({
                         <span
                           className={`memory-slot-status memory-slot-status--${slot.status} tabular`}
                         >
-                          {SLOT_STATUS_LABELS[slot.status]}
+                          {slotStatusLabel(slot.status)}
                         </span>
                       )}
                     </button>
@@ -934,7 +984,9 @@ export function MemoryWorkspacePanel({
             </>
           ) : (
             <>
-              <h3 className="memory-group-title">Recomendados</h3>
+              <h3 className="memory-group-title">
+                {t('memory.groupRecommended')}
+              </h3>
               <ul className="tree-list">
                 {recommendedSlots.map((slot) => (
                   <li key={slot.relativePath}>
@@ -948,7 +1000,11 @@ export function MemoryWorkspacePanel({
                       disabled={
                         slot.status === 'missing' || slot.status === 'too_large'
                       }
-                      title={slot.purpose}
+                      title={getMemorySlotPurposeLocale(
+                        locale,
+                        slot.relativePath,
+                        slot.purpose,
+                      )}
                       onClick={() => void handleOpenFile(slot.relativePath)}
                     >
                       <span className="tree-file-name tabular">
@@ -958,7 +1014,7 @@ export function MemoryWorkspacePanel({
                         <span
                           className={`memory-slot-status memory-slot-status--${slot.status} tabular`}
                         >
-                          {SLOT_STATUS_LABELS[slot.status]}
+                          {slotStatusLabel(slot.status)}
                         </span>
                       )}
                     </button>
@@ -971,7 +1027,7 @@ export function MemoryWorkspacePanel({
           {customFiles.length > 0 && (
             <>
               <h3 className="memory-group-title">
-                Outros ({customFiles.length})
+                {t('memory.groupExtra', { count: customFiles.length })}
               </h3>
               <ul className="tree-list">
                 {customFiles.map((file) => (
@@ -1001,14 +1057,16 @@ export function MemoryWorkspacePanel({
         {view === 'onboarding' && status && (
           <section
             className="memory-detail-pane"
-            aria-label="Onboarding de memória operacional"
+            aria-label={t('memory.onboardingAria')}
           >
             <div className="diff-header">
               <h2 className="panel-heading diff-header-title">
-                Onboarding de Memória ·{' '}
-                {effectiveScope === 'global'
-                  ? 'Contexto Global'
-                  : (project?.name ?? 'Projeto')}
+                {t('memory.onboardingTitle', {
+                  target:
+                    effectiveScope === 'global'
+                      ? t('memory.globalContextTitle')
+                      : (project?.name ?? t('common.project')),
+                })}
               </h2>
               <button
                 type="button"
@@ -1016,20 +1074,20 @@ export function MemoryWorkspacePanel({
                 disabled={busy}
                 onClick={() => void handleInitStructure()}
               >
-                Criar estrutura de pastas
+                {t('memory.createFolders')}
               </button>
             </div>
 
-            <p className="diagnostics-message">
-              Crie as pastas e envie o prompt ao agente.
-            </p>
+            <p className="diagnostics-message">{t('memory.onboardingDesc')}</p>
 
             <div className="memory-progress-row">
               <code className="command-text tabular">
                 {status.memoryRootPath}
               </code>
               <span className="module-badge tabular">
-                {status.directoriesExist ? 'Pastas criadas' : 'Pendente'}
+                {status.directoriesExist
+                  ? t('memory.foldersCreatedBadge')
+                  : t('memory.pending')}
               </span>
             </div>
 
@@ -1044,7 +1102,9 @@ export function MemoryWorkspacePanel({
 
             <div className="memory-prompt-block">
               <div className="diagnostics-header">
-                <h3 className="panel-heading">Prompt de onboarding</h3>
+                <h3 className="panel-heading">
+                  {t('memory.onboardingPromptHeading')}
+                </h3>
                 <button
                   type="button"
                   className="rail-action-btn"
@@ -1054,14 +1114,14 @@ export function MemoryWorkspacePanel({
                       if (contextVersionRef.current === version) {
                         setFeedback(
                           ok
-                            ? 'Prompt de onboarding copiado.'
-                            : 'Área de transferência indisponível.',
+                            ? tRef.current('memory.onboardingPromptCopied')
+                            : tRef.current('common.clipboardUnavailable'),
                         );
                       }
                     });
                   }}
                 >
-                  Copiar prompt
+                  {t('memory.copyPrompt')}
                 </button>
               </div>
               <pre className="memory-prompt-pre tabular">
@@ -1074,11 +1134,11 @@ export function MemoryWorkspacePanel({
         {view === 'consistency' && (
           <section
             className="memory-detail-pane"
-            aria-label="Diagnóstico de consistência da memória"
+            aria-label={t('memory.consistencyAria')}
           >
             <div className="diff-header">
               <h2 className="panel-heading diff-header-title">
-                Validação de consistência
+                {t('memory.consistencyHeading')}
               </h2>
               <button
                 type="button"
@@ -1086,18 +1146,21 @@ export function MemoryWorkspacePanel({
                 disabled={busy || !project}
                 onClick={() => void handleValidateConsistency()}
               >
-                Revalidar
+                {t('memory.revalidate')}
               </button>
             </div>
 
             {consistency ? (
               <>
                 <p className="diagnostics-message tabular">
-                  {consistency.filesChecked} arquivos analisados ·{' '}
-                  {consistency.findings.length}{' '}
-                  {consistency.findings.length === 1
-                    ? 'divergência'
-                    : 'divergências'}
+                  {t('memory.analyzedSummary', {
+                    files: consistency.filesChecked,
+                    findings: consistency.findings.length,
+                    findingWord:
+                      consistency.findings.length === 1
+                        ? t('memory.findingSingular')
+                        : t('memory.findingPlural'),
+                  })}
                 </p>
 
                 <p
@@ -1112,10 +1175,10 @@ export function MemoryWorkspacePanel({
                 {consistency.findings.length === 0 ? (
                   <div className="diff-state-card">
                     <span className="diff-state-title">
-                      Nenhuma divergência
+                      {t('memory.noDivergence')}
                     </span>
                     <span className="memory-field-caption">
-                      Caminhos, comandos e versões consistentes.
+                      {t('memory.allConsistent')}
                     </span>
                   </div>
                 ) : (
@@ -1124,7 +1187,7 @@ export function MemoryWorkspacePanel({
                       <li key={finding.id} className="inspector-card">
                         <div className="inspector-card-top">
                           <span className="source-badge source-badge--harness tabular">
-                            {CATEGORY_LABELS[finding.category]}
+                            {t(CATEGORY_LABEL_KEYS[finding.category])}
                           </span>
                           <span className="tree-file-meta tabular">
                             {finding.documentPath}
@@ -1151,7 +1214,7 @@ export function MemoryWorkspacePanel({
                               void handleOpenFile(finding.documentPath)
                             }
                           >
-                            Abrir no editor
+                            {t('memory.openInEditor')}
                           </button>
                         </div>
                       </li>
@@ -1162,7 +1225,9 @@ export function MemoryWorkspacePanel({
                 {consistency.findings.length > 0 && (
                   <div className="memory-prompt-block">
                     <div className="diagnostics-header">
-                      <h3 className="panel-heading">Prompt de reconciliação</h3>
+                      <h3 className="panel-heading">
+                        {t('memory.reconciliationPrompt')}
+                      </h3>
                       <button
                         type="button"
                         className="rail-action-btn"
@@ -1174,14 +1239,14 @@ export function MemoryWorkspacePanel({
                             if (contextVersionRef.current === version) {
                               setFeedback(
                                 ok
-                                  ? 'Prompt de reconciliação copiado.'
-                                  : 'Área de transferência indisponível.',
+                                  ? tRef.current('memory.reconciliationCopied')
+                                  : tRef.current('common.clipboardUnavailable'),
                               );
                             }
                           });
                         }}
                       >
-                        Copiar prompt
+                        {t('memory.copyPrompt')}
                       </button>
                     </div>
                     <pre className="memory-prompt-pre tabular">
@@ -1191,9 +1256,7 @@ export function MemoryWorkspacePanel({
                 )}
               </>
             ) : (
-              <p className="diagnostics-message">
-                Valide para checar referências e comandos.
-              </p>
+              <p className="diagnostics-message">{t('memory.validateHint')}</p>
             )}
           </section>
         )}
@@ -1216,7 +1279,7 @@ export function MemoryWorkspacePanel({
                         activeMemoryTab.relativePath,
                         updated,
                       );
-                      setFeedback('Aplicado ao editor.');
+                      setFeedback(tRef.current('memory.appliedToEditor'));
                     }}
                     onClose={() => setAiEditOpen(false)}
                   />
@@ -1234,7 +1297,7 @@ export function MemoryWorkspacePanel({
                         disabled={saving}
                         onClick={() => setAiEditOpen((prev) => !prev)}
                       >
-                        <SparklesIcon size={12} /> Editar com IA
+                        <SparklesIcon size={12} /> {t('aiEdit.heading')}
                       </button>
                     ) : undefined
                   }

@@ -40,6 +40,12 @@ import {
   type IntegrationHarnessId,
   type ProjectIntegrationRecord,
 } from '../core/domain/integration';
+import {
+  APP_LOCALE_PREF_KEY,
+  type AppLocaleId,
+  isAppLocaleId,
+  parseAppLocale,
+} from '../core/domain/locale';
 import type { MemoryLocation, ProjectRecord } from '../core/domain/project';
 import type {
   ProjectFileDiff,
@@ -196,7 +202,11 @@ export interface SystemStatusHandlerOptions extends TrustedOriginPolicy {
 }
 
 export interface MemoryStorePort {
-  getStatus(scope: MemoryScope, project?: ProjectRecord): MemoryStatusReport;
+  getStatus(
+    scope: MemoryScope,
+    project?: ProjectRecord,
+    locale?: AppLocaleId,
+  ): MemoryStatusReport;
   initializeStructure(
     scope: MemoryScope,
     project?: ProjectRecord,
@@ -506,6 +516,8 @@ export function registerIpcHandlers(
       ? { getSystemHealth: depsOrUseCase }
       : depsOrUseCase;
   const logError = options.onError ?? defaultErrorLogger;
+  const getActiveLocale = (): AppLocaleId =>
+    parseAppLocale(deps.preferences?.get(APP_LOCALE_PREF_KEY));
 
   const handleSystemStatus = createSystemStatusHandler(
     deps.getSystemHealth,
@@ -812,6 +824,7 @@ export function registerIpcHandlers(
             project,
             detailProfile: payload.detailProfile as DetailProfile,
             enableDiagnosticRule: payload.enableDiagnosticRule,
+            locale: getActiveLocale(),
           }),
         };
       },
@@ -933,6 +946,7 @@ export function registerIpcHandlers(
         const graph = getSessionGraph.execute({
           projectId: payload.projectId,
           sessionId: payload.sessionId,
+          locale: getActiveLocale(),
         });
         if (!graph) {
           return errorResult(
@@ -1026,6 +1040,42 @@ export function registerIpcHandlers(
         preferences.set(APP_THEME_PREF_KEY, theme, new Date().toISOString());
         deps.onThemeChanged?.(theme);
         return { ok: true, data: { theme } };
+      },
+    );
+
+    registerAuthorizedHandler(
+      IPC_CHANNELS.PREFERENCES_GET_LOCALE,
+      options,
+      logError,
+      'PREFERENCES_GET_ERROR',
+      'Falha ao consultar idioma da interface.',
+      (args) => {
+        if (args.length > 0) {
+          return invalidArgsResult('Este canal não aceita argumentos.');
+        }
+        const locale = parseAppLocale(preferences.get(APP_LOCALE_PREF_KEY));
+        return { ok: true, data: { locale } };
+      },
+    );
+
+    registerAuthorizedHandler(
+      IPC_CHANNELS.PREFERENCES_SET_LOCALE,
+      options,
+      logError,
+      'PREFERENCES_SET_ERROR',
+      'Falha ao salvar preferência de idioma da interface.',
+      (args) => {
+        const payload = args[0];
+        if (
+          args.length !== 1 ||
+          !isPlainObject(payload) ||
+          !isAppLocaleId(payload.locale)
+        ) {
+          return invalidArgsResult('Idioma da interface inválido.');
+        }
+        const locale = payload.locale;
+        preferences.set(APP_LOCALE_PREF_KEY, locale, new Date().toISOString());
+        return { ok: true, data: { locale } };
       },
     );
   }
@@ -1129,7 +1179,11 @@ export function registerIpcHandlers(
         }
         return {
           ok: true,
-          data: memoryStore.getStatus(resolved.scope, resolved.project),
+          data: memoryStore.getStatus(
+            resolved.scope,
+            resolved.project,
+            getActiveLocale(),
+          ),
         };
       },
     );
@@ -1767,8 +1821,11 @@ export function registerIpcHandlers(
           return resolved;
         }
         const parent = deps.getWindow?.() ?? null;
+        const isEn = getActiveLocale() === 'en-US';
         const dialogOpts = {
-          title: 'Importar skill Markdown (.md)',
+          title: isEn
+            ? 'Import Markdown skill (.md)'
+            : 'Importar skill Markdown (.md)',
           properties: ['openFile' as const],
           filters: [{ name: 'Markdown', extensions: ['md'] }],
         };
@@ -1841,8 +1898,9 @@ export function registerIpcHandlers(
         const slugHint =
           slugifySkillSegment(segments[segments.length - 2] ?? '') ?? 'skill';
         const parent = deps.getWindow?.() ?? null;
+        const isEn = getActiveLocale() === 'en-US';
         const saveOpts = {
-          title: 'Exportar skill Markdown',
+          title: isEn ? 'Export Markdown skill' : 'Exportar skill Markdown',
           defaultPath: `${slugHint}-SKILL.md`,
           filters: [{ name: 'Markdown', extensions: ['md'] }],
         };
@@ -1921,22 +1979,35 @@ export function registerIpcHandlers(
               })
             : await (async () => {
                 const parent = deps.getWindow?.() ?? null;
+                const isEn = getActiveLocale() === 'en-US';
+                const scopeLabel =
+                  resolved.scope === 'global'
+                    ? 'Global'
+                    : isEn
+                      ? 'Project'
+                      : 'Projeto';
                 const dialogOpts = {
                   type: 'warning' as const,
-                  title: 'Confirmar execução de comando local',
-                  message: 'Deseja executar este comando no sistema local?',
+                  title: isEn
+                    ? 'Confirm local command execution'
+                    : 'Confirmar execução de comando local',
+                  message: isEn
+                    ? 'Do you want to run this command on the local system?'
+                    : 'Deseja executar este comando no sistema local?',
                   detail: [
-                    `Escopo: ${resolved.scope === 'global' ? 'Global' : 'Projeto'}`,
-                    `Diretório: ${cwd}`,
-                    `Comando: ${command}`,
+                    `${isEn ? 'Scope' : 'Escopo'}: ${scopeLabel}`,
+                    `${isEn ? 'Directory' : 'Diretório'}: ${cwd}`,
+                    `${isEn ? 'Command' : 'Comando'}: ${command}`,
                     ...(hasShellMeta
                       ? [
                           '',
-                          'Atenção: o comando contém operadores de shell (| & ; < > ` $ ()). Revise cuidadosamente antes de continuar.',
+                          isEn
+                            ? 'Warning: this command contains shell operators (| & ; < > ` $ ()). Review carefully before continuing.'
+                            : 'Atenção: o comando contém operadores de shell (| & ; < > ` $ ()). Revise cuidadosamente antes de continuar.',
                         ]
                       : []),
                   ].join('\n'),
-                  buttons: ['Cancelar', 'Executar'],
+                  buttons: isEn ? ['Cancel', 'Run'] : ['Cancelar', 'Executar'],
                   defaultId: 0,
                   cancelId: 0,
                   noLink: true,
@@ -2062,7 +2133,7 @@ export function registerIpcHandlers(
         if (args.length > 0) {
           return invalidArgsResult('Este canal não aceita argumentos.');
         }
-        return { ok: true, data: credentialStore.getStatus() };
+        return { ok: true, data: credentialStore.getStatus(getActiveLocale()) };
       },
     );
 
@@ -2305,6 +2376,8 @@ export function registerIpcHandlers(
         const modelCheck = normalizeOrRejectModelId(
           payload.providerId,
           payload.model,
+          undefined,
+          getActiveLocale(),
         );
         if (!modelCheck.ok) {
           return errorResult(modelCheck.code, modelCheck.message);
@@ -2717,7 +2790,14 @@ export function registerIpcHandlers(
           return parsed;
         }
         try {
-          return { ok: true, data: history.getOverview.execute(parsed) };
+          return {
+            ok: true,
+            data: history.getOverview.execute(
+              parsed,
+              undefined,
+              getActiveLocale(),
+            ),
+          };
         } catch (error) {
           const mapped = mapHistoryError(error);
           if (mapped) {
@@ -2750,11 +2830,15 @@ export function registerIpcHandlers(
         try {
           return {
             ok: true,
-            data: history.compareSessions.execute({
-              projectId: payload.projectId,
-              baseSessionId: payload.baseSessionId,
-              candidateSessionId: payload.candidateSessionId,
-            }),
+            data: history.compareSessions.execute(
+              {
+                projectId: payload.projectId,
+                baseSessionId: payload.baseSessionId,
+                candidateSessionId: payload.candidateSessionId,
+              },
+              undefined,
+              getActiveLocale(),
+            ),
           };
         } catch (error) {
           const mapped = mapHistoryError(error);
@@ -2949,11 +3033,15 @@ export function registerIpcHandlers(
                 'Informe baseSessionId e candidateSessionId para exportar comparação.',
               );
             }
-            markdown = history.compareSessions.execute({
-              projectId: project.id,
-              baseSessionId: payload.baseSessionId,
-              candidateSessionId: payload.candidateSessionId,
-            }).markdownReport;
+            markdown = history.compareSessions.execute(
+              {
+                projectId: project.id,
+                baseSessionId: payload.baseSessionId,
+                candidateSessionId: payload.candidateSessionId,
+              },
+              undefined,
+              getActiveLocale(),
+            ).markdownReport;
           } else {
             if (
               payload.filter !== undefined &&
@@ -2968,7 +3056,11 @@ export function registerIpcHandlers(
             if ('ok' in parsed) {
               return parsed;
             }
-            markdown = history.getOverview.execute(parsed).markdownReport;
+            markdown = history.getOverview.execute(
+              parsed,
+              undefined,
+              getActiveLocale(),
+            ).markdownReport;
           }
         } catch (error) {
           const mapped = mapHistoryError<ExportHistoryReportResponse>(error);
@@ -2978,14 +3070,22 @@ export function registerIpcHandlers(
           throw error;
         }
 
-        const slug = slugifySkillSegment(project.name) ?? 'projeto';
+        const isEn = getActiveLocale() === 'en-US';
+        const slug =
+          slugifySkillSegment(project.name) ?? (isEn ? 'project' : 'projeto');
         const defaultName =
           payload.mode === 'comparison'
-            ? `${slug}-comparacao-execucoes.md`
-            : `${slug}-relatorio-historico.md`;
+            ? isEn
+              ? `${slug}-run-comparison.md`
+              : `${slug}-comparacao-execucoes.md`
+            : isEn
+              ? `${slug}-history-report.md`
+              : `${slug}-relatorio-historico.md`;
         const win = deps.getWindow?.() ?? null;
         const dialogOpts = {
-          title: 'Exportar relatório de histórico (Markdown)',
+          title: isEn
+            ? 'Export history report (Markdown)'
+            : 'Exportar relatório de histórico (Markdown)',
           defaultPath: defaultName,
           filters: [{ name: 'Markdown', extensions: ['md'] }],
         };
@@ -3033,10 +3133,14 @@ export function registerIpcHandlers(
             'Projeto informado não foi encontrado.',
           );
         }
-        const slug = slugifySkillSegment(project.name) ?? 'projeto';
+        const isEn = getActiveLocale() === 'en-US';
+        const slug =
+          slugifySkillSegment(project.name) ?? (isEn ? 'project' : 'projeto');
         const win = deps.getWindow?.() ?? null;
         const dialogOpts = {
-          title: 'Exportar backup local do histórico (JSON)',
+          title: isEn
+            ? 'Export local history backup (JSON)'
+            : 'Exportar backup local do histórico (JSON)',
           defaultPath: `${slug}-history-backup.json`,
           filters: [{ name: 'JSON', extensions: ['json'] }],
         };

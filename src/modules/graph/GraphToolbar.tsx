@@ -4,6 +4,12 @@ import {
   GridSnapIcon,
   ResetLayoutIcon,
 } from '../../shared/components/Icons';
+import {
+  getGraphLayoutBestFor,
+  getGraphLayoutLabel,
+  type TranslationKey,
+  useI18n,
+} from '../../shared/i18n';
 import type {
   GraphLayoutId,
   SessionGraphModel,
@@ -13,25 +19,25 @@ export type ConnectorDisplayMode = 'clean' | 'focus' | 'all';
 
 interface ConnectorModeSpec {
   readonly id: ConnectorDisplayMode;
-  readonly label: string;
-  readonly title: string;
+  readonly labelKey: TranslationKey;
+  readonly titleKey: TranslationKey;
 }
 
 const CONNECTOR_MODE_SPECS: readonly ConnectorModeSpec[] = [
   {
     id: 'clean',
-    label: 'Limpo',
-    title: 'Revela rótulos ao focar ou selecionar',
+    labelKey: 'graph.connector.clean',
+    titleKey: 'graph.connector.cleanTitle',
   },
   {
     id: 'focus',
-    label: 'Foco',
-    title: 'Destaca apenas o card em foco',
+    labelKey: 'graph.connector.focus',
+    titleKey: 'graph.connector.focusTitle',
   },
   {
     id: 'all',
-    label: 'Todos',
-    title: 'Exibe todos os rótulos',
+    labelKey: 'graph.connector.all',
+    titleKey: 'graph.connector.allTitle',
   },
 ] as const;
 
@@ -56,17 +62,17 @@ interface GraphToolbarProps {
   readonly onClearSession?: () => void;
 }
 
-function statusLabel(state: SessionGraphModel['state']): string {
+function statusLabelKey(state: SessionGraphModel['state']): TranslationKey {
   if (state === 'active') {
-    return 'Em execução';
+    return 'graph.status.running';
   }
   if (state === 'failed') {
-    return 'Falhou';
+    return 'graph.status.failed';
   }
   if (state === 'completed') {
-    return 'Concluída';
+    return 'graph.status.completed';
   }
-  return 'Sem sessão';
+  return 'graph.status.none';
 }
 
 export function GraphToolbar({
@@ -89,6 +95,7 @@ export function GraphToolbar({
   onRefresh,
   onClearSession,
 }: GraphToolbarProps) {
+  const { locale, t } = useI18n();
   return (
     <div className="graph-toolbar">
       <div className="graph-toolbar-left">
@@ -106,10 +113,10 @@ export function GraphToolbar({
                     : 'graph-badge tabular'
               }
             >
-              {statusLabel(graph.state)}
+              {t(statusLabelKey(graph.state))}
             </span>
             {graph.session.observedLate && (
-              <span className="late-badge">Observada tardiamente</span>
+              <span className="late-badge">{t('projects.observedLate')}</span>
             )}
             {onClearSession && (
               <button
@@ -117,7 +124,7 @@ export function GraphToolbar({
                 className="rail-link-btn graph-clear-btn"
                 onClick={onClearSession}
               >
-                Limpar seleção
+                {t('graph.clearSelection')}
               </button>
             )}
           </>
@@ -125,7 +132,10 @@ export function GraphToolbar({
       </div>
 
       <div className="graph-toolbar-right">
-        <fieldset className="layout-switcher" aria-label="Layout do fluxograma">
+        <fieldset
+          className="layout-switcher"
+          aria-label={t('graph.layoutAria')}
+        >
           {GRAPH_LAYOUT_SPECS.map((spec) => (
             <button
               key={spec.id}
@@ -136,17 +146,17 @@ export function GraphToolbar({
                   ? 'layout-btn layout-btn--active'
                   : 'layout-btn'
               }
-              title={spec.bestFor}
+              title={getGraphLayoutBestFor(locale, spec.id, spec.bestFor)}
               onClick={() => onChangeLayout(spec.id)}
             >
-              {spec.shortLabel}
+              {getGraphLayoutLabel(locale, spec.id, spec.shortLabel)}
             </button>
           ))}
         </fieldset>
 
         <fieldset
           className="layout-switcher graph-mode-switcher"
-          aria-label="Densidade de conectores"
+          aria-label={t('graph.connectorAria')}
         >
           {CONNECTOR_MODE_SPECS.map((spec) => (
             <button
@@ -158,10 +168,10 @@ export function GraphToolbar({
                   ? 'layout-btn layout-btn--active'
                   : 'layout-btn'
               }
-              title={spec.title}
+              title={t(spec.titleKey)}
               onClick={() => onChangeConnectorMode(spec.id)}
             >
-              {spec.label}
+              {t(spec.labelKey)}
             </button>
           ))}
         </fieldset>
@@ -175,8 +185,8 @@ export function GraphToolbar({
                 : 'rail-action-btn graph-tool-btn graph-snap-btn'
             }
             aria-pressed={snapEnabled}
-            aria-label="Alinhar cards à grade"
-            title="Grade 24px (Shift trava eixo · Alt livre)"
+            aria-label={t('graph.snapAria')}
+            title={t('graph.snapTitle')}
             onClick={onToggleSnap}
           >
             <GridSnapIcon size={13} />
@@ -184,8 +194,8 @@ export function GraphToolbar({
           <button
             type="button"
             className="rail-action-btn graph-tool-btn graph-fit-btn"
-            aria-label="Reorganizar cards"
-            title="Reorganizar posições"
+            aria-label={t('graph.resetLayoutAria')}
+            title={t('graph.resetLayoutTitle')}
             onClick={onResetLayout}
             disabled={!hasCustomPositions}
           >
@@ -197,7 +207,7 @@ export function GraphToolbar({
           <button
             type="button"
             className="rail-action-btn graph-tool-btn"
-            aria-label="Diminuir zoom"
+            aria-label={t('graph.zoomOutAria')}
             onClick={onZoomOut}
           >
             −
@@ -205,7 +215,7 @@ export function GraphToolbar({
           <button
             type="button"
             className="rail-action-btn graph-tool-btn graph-zoom-pct-btn tabular"
-            aria-label="Resetar zoom para 100%"
+            aria-label={t('graph.zoomResetAria')}
             onClick={onResetZoom}
           >
             {Math.round(zoom * 100)}%
@@ -213,7 +223,7 @@ export function GraphToolbar({
           <button
             type="button"
             className="rail-action-btn graph-tool-btn"
-            aria-label="Aumentar zoom"
+            aria-label={t('graph.zoomInAria')}
             onClick={onZoomIn}
           >
             +
@@ -221,8 +231,8 @@ export function GraphToolbar({
           <button
             type="button"
             className="rail-action-btn graph-tool-btn graph-fit-btn"
-            aria-label="Ajustar grafo à tela"
-            title="Ajustar à tela (0)"
+            aria-label={t('graph.fitAria')}
+            title={t('graph.fitTitle')}
             onClick={onFitToView}
             disabled={!canFit}
           >
@@ -236,7 +246,7 @@ export function GraphToolbar({
           onClick={onRefresh}
           disabled={loading}
         >
-          Atualizar
+          {t('common.refresh')}
         </button>
       </div>
     </div>
