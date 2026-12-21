@@ -14,6 +14,7 @@ import {
 import { AiScopeDisclosureCard } from '../../shared/components/AiScopeDisclosureCard';
 import { SparklesIcon } from '../../shared/components/Icons';
 import { MarkdownRenderer } from '../../shared/components/MarkdownRenderer';
+import { useI18n } from '../../shared/i18n';
 import type {
   AiAdaptiveQuestion,
   AiConfigSnapshot,
@@ -42,6 +43,7 @@ export function AiCreateSkillPanel({
   onCreated,
   onClose,
 }: AiCreateSkillPanelProps) {
+  const { locale, t } = useI18n();
   const [step, setStep] = useState<WizardStep>('describe');
   const [scope, setScope] = useState<SkillScope>(
     project ? defaultScope : 'global',
@@ -134,8 +136,9 @@ export function AiCreateSkillPanel({
       description,
       scope: effectiveScope,
       projectName: project?.name ?? null,
+      locale,
     });
-  }, [description, effectiveScope, project?.name]);
+  }, [description, effectiveScope, project?.name, locale]);
 
   const orderedAnswers: readonly AiQuestionAnswer[] = useMemo(
     () =>
@@ -156,8 +159,9 @@ export function AiCreateSkillPanel({
       scope: effectiveScope,
       answers: orderedAnswers,
       projectName: project?.name ?? null,
+      locale,
     });
-  }, [description, effectiveScope, orderedAnswers, project?.name]);
+  }, [description, effectiveScope, orderedAnswers, project?.name, locale]);
 
   const questionFieldRefs = useRef<
     Map<string, HTMLInputElement | HTMLSelectElement>
@@ -217,7 +221,7 @@ export function AiCreateSkillPanel({
       setStep('questions');
     } catch {
       if (mountedRef.current && activeRequestIdRef.current === requestId) {
-        setErrorMessage('Erro inesperado ao gerar questionário adaptativo.');
+        setErrorMessage(t('aiSkill.errorQuestions'));
       }
     } finally {
       if (activeRequestIdRef.current === requestId) {
@@ -279,7 +283,7 @@ export function AiCreateSkillPanel({
       setStep('review');
     } catch {
       if (mountedRef.current && activeRequestIdRef.current === requestId) {
-        setErrorMessage('Erro inesperado ao gerar Markdown da skill.');
+        setErrorMessage(t('aiSkill.errorGenerate'));
       }
     } finally {
       if (activeRequestIdRef.current === requestId) {
@@ -302,21 +306,19 @@ export function AiCreateSkillPanel({
         ? customCategory.trim()
         : categorySelect;
     if (!cleanSlug) {
-      setErrorMessage('Informe um slug válido para a skill.');
+      setErrorMessage(t('aiSkill.errorInvalidSlug'));
       return;
     }
     if (!chosenCategory) {
-      setErrorMessage('Informe uma categoria válida.');
+      setErrorMessage(t('aiSkill.errorInvalidCategory'));
       return;
     }
     if (markdownInput.trim().length === 0) {
-      setErrorMessage('O conteúdo Markdown da skill não pode ficar vazio.');
+      setErrorMessage(t('aiSkill.errorEmptyMarkdown'));
       return;
     }
     if (utf8ByteLength(markdownInput) > MAX_AI_DOCUMENT_BYTES) {
-      setErrorMessage(
-        'O conteúdo Markdown da skill excede o limite de 512 KB.',
-      );
+      setErrorMessage(t('aiSkill.errorTooLarge'));
       return;
     }
 
@@ -383,7 +385,7 @@ export function AiCreateSkillPanel({
       onCreated(writeRes.data, effectiveScope);
     } catch {
       if (mountedRef.current && projectIdRef.current === submitProjectId) {
-        setErrorMessage('Erro inesperado ao gravar a skill gerada.');
+        setErrorMessage(t('aiSkill.errorSave'));
       }
     } finally {
       if (mountedRef.current && projectIdRef.current === submitProjectId) {
@@ -393,14 +395,11 @@ export function AiCreateSkillPanel({
   };
 
   return (
-    <section
-      className="ai-wizard-panel"
-      aria-label="Assistente de criação de skill com IA"
-    >
+    <section className="ai-wizard-panel" aria-label={t('aiSkill.ariaLabel')}>
       <div className="ai-edit-header">
         <div className="rail-section-header">
           <SparklesIcon size={14} />
-          <h3 className="panel-heading">Criar skill com IA</h3>
+          <h3 className="panel-heading">{t('aiSkill.heading')}</h3>
         </div>
         <button
           type="button"
@@ -408,11 +407,14 @@ export function AiCreateSkillPanel({
           disabled={sending || saving}
           onClick={onClose}
         >
-          Fechar
+          {t('common.close')}
         </button>
       </div>
 
-      <ol className="ai-wizard-steps tabular" aria-label="Etapas da criação">
+      <ol
+        className="ai-wizard-steps tabular"
+        aria-label={t('aiSkill.stepsAria')}
+      >
         <li
           aria-current={
             step === 'describe' || step === 'scope-questions'
@@ -425,7 +427,7 @@ export function AiCreateSkillPanel({
               : 'ai-step'
           }
         >
-          1. Descrição e escopo
+          {t('aiSkill.step1')}
         </li>
         <li
           aria-current={
@@ -439,13 +441,13 @@ export function AiCreateSkillPanel({
               : 'ai-step'
           }
         >
-          2. Questionário adaptativo
+          {t('aiSkill.step2')}
         </li>
         <li
           aria-current={step === 'review' ? 'step' : undefined}
           className={step === 'review' ? 'ai-step ai-step--active' : 'ai-step'}
         >
-          3. Revisão e gravação
+          {t('aiSkill.step3')}
         </li>
       </ol>
 
@@ -463,7 +465,7 @@ export function AiCreateSkillPanel({
         >
           <fieldset
             className="memory-segmented"
-            aria-label="Escopo da skill a criar"
+            aria-label={t('aiSkill.scopeAria')}
           >
             <button
               type="button"
@@ -476,7 +478,7 @@ export function AiCreateSkillPanel({
               disabled={!project}
               onClick={() => setScope('project')}
             >
-              Projeto
+              {t('common.project')}
             </button>
             <button
               type="button"
@@ -488,14 +490,14 @@ export function AiCreateSkillPanel({
               }
               onClick={() => setScope('global')}
             >
-              Global
+              {t('common.global')}
             </button>
           </fieldset>
 
           <textarea
             className="memory-new-file-input ai-textarea"
-            aria-label="Descrição livre da skill"
-            placeholder="Ex.: checklist para revisar migrações SQLite."
+            aria-label={t('aiSkill.descAria')}
+            placeholder={t('aiSkill.descPlaceholder')}
             rows={4}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
@@ -507,7 +509,7 @@ export function AiCreateSkillPanel({
               className="rail-action-btn rail-action-btn--primary"
               disabled={description.trim().length === 0}
             >
-              Gerar questionário (3–10 perguntas)
+              {t('aiSkill.generateQuestionsBtn')}
             </button>
           </div>
         </form>
@@ -515,7 +517,7 @@ export function AiCreateSkillPanel({
 
       {step === 'scope-questions' && questionsPrompt && (
         <AiScopeDisclosureCard
-          title="Etapa 1: Gerar questionário adaptativo"
+          title={t('aiSkill.scopeQuestionsTitle')}
           provider={provider}
           model={model}
           credentialKey={credentialKey}
@@ -544,7 +546,9 @@ export function AiCreateSkillPanel({
             );
             if (firstMissing) {
               setErrorMessage(
-                `Preencha a pergunta obrigatória: "${firstMissing.prompt}"`,
+                t('aiSkill.errorMissingAnswer', {
+                  prompt: firstMissing.prompt,
+                }),
               );
               questionFieldRefs.current.get(firstMissing.id)?.focus();
               return;
@@ -608,7 +612,9 @@ export function AiCreateSkillPanel({
                       className="memory-new-file-input"
                       required={q.required}
                       aria-required={q.required}
-                      placeholder={q.placeholder ?? 'Sua resposta'}
+                      placeholder={
+                        q.placeholder ?? t('aiSkill.answerPlaceholder')
+                      }
                       value={answersById[q.id] ?? ''}
                       onChange={(e) => {
                         setErrorMessage(null);
@@ -628,14 +634,14 @@ export function AiCreateSkillPanel({
               type="submit"
               className="rail-action-btn rail-action-btn--primary"
             >
-              Revisar escopo e gerar Markdown
+              {t('aiSkill.reviewAndGenerateBtn')}
             </button>
             <button
               type="button"
               className="rail-action-btn"
               onClick={() => setStep('describe')}
             >
-              Voltar
+              {t('common.back')}
             </button>
           </div>
         </form>
@@ -643,7 +649,7 @@ export function AiCreateSkillPanel({
 
       {step === 'scope-generate' && generationPrompt && (
         <AiScopeDisclosureCard
-          title="Etapa 2: Gerar Markdown e classificação"
+          title={t('aiSkill.scopeGenerateTitle')}
           provider={provider}
           model={model}
           credentialKey={credentialKey}
@@ -664,11 +670,13 @@ export function AiCreateSkillPanel({
         <div className="ai-edit-form">
           <div className="ai-review-grid">
             <label className="ai-field">
-              <span className="memory-field-caption">Slug da skill</span>
+              <span className="memory-field-caption">
+                {t('aiSkill.slugLabel')}
+              </span>
               <input
                 type="text"
                 className="memory-new-file-input tabular"
-                aria-label="Slug da skill gerada"
+                aria-label={t('aiSkill.slugAria')}
                 value={slugInput}
                 onChange={(e) => setSlugInput(e.target.value)}
               />
@@ -676,11 +684,14 @@ export function AiCreateSkillPanel({
 
             <label className="ai-field">
               <span className="memory-field-caption">
-                Categoria {draft.isCustomCategory ? '(sugestão própria)' : ''}
+                {t('aiSkill.categoryLabel')}
+                {draft.isCustomCategory
+                  ? t('aiSkill.categoryCustomSuffix')
+                  : ''}
               </span>
               <select
                 className="memory-location-select"
-                aria-label="Categoria da skill gerada"
+                aria-label={t('aiSkill.categoryAria')}
                 value={categorySelect}
                 onChange={(e) => setCategorySelect(e.target.value)}
               >
@@ -689,19 +700,21 @@ export function AiCreateSkillPanel({
                     {cat.label}
                   </option>
                 ))}
-                <option value={CUSTOM_CATEGORY_VALUE}>Outra…</option>
+                <option value={CUSTOM_CATEGORY_VALUE}>
+                  {t('skills.otherCategory')}
+                </option>
               </select>
             </label>
 
             {categorySelect === CUSTOM_CATEGORY_VALUE && (
               <label className="ai-field">
                 <span className="memory-field-caption">
-                  Nome da categoria própria
+                  {t('aiSkill.customCategoryLabel')}
                 </span>
                 <input
                   type="text"
                   className="memory-new-file-input"
-                  aria-label="Nome da categoria própria"
+                  aria-label={t('aiSkill.customCategoryAria')}
                   value={customCategory}
                   onChange={(e) => setCustomCategory(e.target.value)}
                 />
@@ -713,7 +726,7 @@ export function AiCreateSkillPanel({
             <span className="memory-field-caption">{draft.summary}</span>
             <fieldset
               className="memory-segmented"
-              aria-label="Modo de pré-visualização da skill gerada"
+              aria-label={t('aiSkill.previewModeAria')}
             >
               <button
                 type="button"
@@ -725,7 +738,7 @@ export function AiCreateSkillPanel({
                 }
                 onClick={() => setPreviewMode('visual')}
               >
-                Visual
+                {t('common.visual')}
               </button>
               <button
                 type="button"
@@ -737,7 +750,7 @@ export function AiCreateSkillPanel({
                 }
                 onClick={() => setPreviewMode('raw')}
               >
-                Raw
+                {t('common.raw')}
               </button>
             </fieldset>
           </div>
@@ -749,7 +762,7 @@ export function AiCreateSkillPanel({
           ) : (
             <textarea
               className="memory-raw-textarea ai-preview-textarea tabular"
-              aria-label="Markdown bruto da skill gerada"
+              aria-label={t('aiSkill.rawMarkdownAria')}
               value={markdownInput}
               onChange={(e) => setMarkdownInput(e.target.value)}
               rows={12}
@@ -763,7 +776,7 @@ export function AiCreateSkillPanel({
               disabled={saving}
               onClick={() => void handleSaveSkill()}
             >
-              {saving ? 'Gravando…' : 'Confirmar e gravar skill'}
+              {saving ? t('aiSkill.saving') : t('aiSkill.confirmSave')}
             </button>
             <button
               type="button"
@@ -771,7 +784,7 @@ export function AiCreateSkillPanel({
               disabled={saving}
               onClick={() => setStep('questions')}
             >
-              Voltar
+              {t('common.back')}
             </button>
           </div>
         </div>

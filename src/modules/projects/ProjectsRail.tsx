@@ -1,5 +1,6 @@
 import { type FormEvent, useState } from 'react';
 import { FolderIcon } from '../../shared/components/Icons';
+import { getSessionStatusLabel, useI18n } from '../../shared/i18n';
 import type { ProjectRecord, SessionRecord } from '../../shared/ipc/contracts';
 
 interface ProjectsRailProps {
@@ -29,6 +30,7 @@ export function ProjectsRail({
   onPickProject,
   onRegisterProjectPath,
 }: ProjectsRailProps) {
+  const { locale, t } = useI18n();
   const [manualOpen, setManualOpen] = useState(false);
   const [manualPath, setManualPath] = useState('');
   const [sessionFilter, setSessionFilter] = useState('');
@@ -61,7 +63,7 @@ export function ProjectsRail({
             : 'projects-rail'
           : 'projects-rail projects-rail--collapsed'
       }
-      aria-label="Projetos e histórico"
+      aria-label={t('projects.ariaLabel')}
       aria-hidden={!open}
       inert={!open}
     >
@@ -69,14 +71,14 @@ export function ProjectsRail({
         <div className="rail-section-row">
           <div className="rail-section-header">
             <FolderIcon size={14} />
-            <h2 className="panel-heading">Projetos</h2>
+            <h2 className="panel-heading">{t('projects.heading')}</h2>
           </div>
           <button
             type="button"
             className="rail-action-btn"
             onClick={onPickProject}
           >
-            Adicionar
+            {t('projects.add')}
           </button>
         </div>
 
@@ -86,7 +88,9 @@ export function ProjectsRail({
           aria-expanded={manualOpen}
           onClick={() => setManualOpen((open) => !open)}
         >
-          {manualOpen ? 'Ocultar caminho manual' : 'Informar caminho manual'}
+          {manualOpen
+            ? t('projects.hideManualPath')
+            : t('projects.showManualPath')}
         </button>
 
         {manualOpen && (
@@ -94,13 +98,13 @@ export function ProjectsRail({
             <input
               type="text"
               className="rail-input"
-              aria-label="Caminho do diretório do projeto"
-              placeholder="C:\caminho ou /caminho"
+              aria-label={t('projects.pathAriaLabel')}
+              placeholder={t('projects.pathPlaceholder')}
               value={manualPath}
               onChange={(event) => setManualPath(event.target.value)}
             />
             <button type="submit" className="rail-action-btn">
-              Salvar
+              {t('common.save')}
             </button>
           </form>
         )}
@@ -112,7 +116,7 @@ export function ProjectsRail({
         )}
 
         {projects.length === 0 ? (
-          <p className="rail-empty">Nenhum projeto.</p>
+          <p className="rail-empty">{t('projects.empty')}</p>
         ) : (
           <ul className="rail-list">
             {projects.map((project) => {
@@ -140,11 +144,11 @@ export function ProjectsRail({
       </section>
 
       <section className="rail-section rail-section--history">
-        <h2 className="panel-heading">Sessões</h2>
+        <h2 className="panel-heading">{t('projects.sessionsHeading')}</h2>
         {!selectedProjectId ? (
-          <p className="rail-empty">Selecione um projeto.</p>
+          <p className="rail-empty">{t('common.selectProject')}</p>
         ) : sessions.length === 0 ? (
-          <p className="rail-empty">Sem sessões.</p>
+          <p className="rail-empty">{t('projects.sessionsEmpty')}</p>
         ) : (
           (() => {
             const q = sessionFilter.trim().toLowerCase();
@@ -154,7 +158,10 @@ export function ProjectsRail({
                     session.id.toLowerCase().includes(q) ||
                     (session.title?.toLowerCase().includes(q) ?? false) ||
                     session.harness.toLowerCase().includes(q) ||
-                    session.status.toLowerCase().includes(q),
+                    session.status.toLowerCase().includes(q) ||
+                    getSessionStatusLabel(locale, session.status)
+                      .toLowerCase()
+                      .includes(q),
                 )
               : sessions;
             const showFilter =
@@ -165,14 +172,16 @@ export function ProjectsRail({
                   <input
                     type="search"
                     className="rail-input rail-session-filter"
-                    aria-label="Filtrar histórico lateral de sessões"
-                    placeholder="Filtrar sessões…"
+                    aria-label={t('projects.filterAriaLabel')}
+                    placeholder={t('projects.filterPlaceholder')}
                     value={sessionFilter}
                     onChange={(event) => setSessionFilter(event.target.value)}
                   />
                 )}
                 {filteredSessions.length === 0 ? (
-                  <p className="rail-empty">Nenhum resultado.</p>
+                  <p className="rail-empty">
+                    {t('projects.sessionsNoResults')}
+                  </p>
                 ) : (
                   <ul className="rail-list">
                     {filteredSessions.map((session) => {
@@ -201,7 +210,7 @@ export function ProjectsRail({
                                     : 'module-badge tabular'
                                 }
                               >
-                                {session.status}
+                                {getSessionStatusLabel(locale, session.status)}
                               </span>
                             </div>
                             <div className="session-item-meta">
@@ -210,7 +219,7 @@ export function ProjectsRail({
                               </span>
                               {session.observedLate && (
                                 <span className="late-badge">
-                                  Observada tardiamente
+                                  {t('projects.observedLate')}
                                 </span>
                               )}
                             </div>

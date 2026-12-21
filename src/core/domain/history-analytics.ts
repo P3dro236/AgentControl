@@ -15,6 +15,7 @@ import {
   formatSignedNumber,
   MAX_ANALYTICS_EVENTS,
 } from './history-reports';
+import { type AppLocaleId, DEFAULT_APP_LOCALE } from './locale';
 import type { SessionRecord, SessionStatus } from './session';
 import { normalizeProjectRelativePath } from './session-graph';
 
@@ -814,11 +815,13 @@ export interface BuildProjectAnalyticsOverviewInput {
   readonly filter: HistoryFilterCriteria;
   readonly isTruncated: boolean;
   readonly generatedAt?: string;
+  readonly locale?: AppLocaleId;
 }
 
 export function buildProjectAnalyticsOverview(
   input: BuildProjectAnalyticsOverviewInput,
 ): ProjectAnalyticsOverview {
+  const locale = input.locale ?? DEFAULT_APP_LOCALE;
   const generatedAt = input.generatedAt ?? new Date().toISOString();
   const factsBySession = new Map<string, AnalyticsEventFact[]>();
   let unassignedEventCount = 0;
@@ -974,6 +977,7 @@ export function buildProjectAnalyticsOverview(
     totalAgentFailures,
     tools,
     isTruncated: input.isTruncated,
+    locale,
   });
 
   const baseOverview: Omit<ProjectAnalyticsOverview, 'markdownReport'> = {
@@ -1012,7 +1016,7 @@ export function buildProjectAnalyticsOverview(
 
   return {
     ...baseOverview,
-    markdownReport: buildOverviewMarkdownReport(baseOverview),
+    markdownReport: buildOverviewMarkdownReport(baseOverview, locale),
   };
 }
 
@@ -1027,11 +1031,14 @@ export interface CompareSessionExecutionsInput {
   readonly isTruncatedBase?: boolean;
   readonly isTruncatedCandidate?: boolean;
   readonly generatedAt?: string;
+  readonly locale?: AppLocaleId;
 }
 
 export function compareSessionExecutions(
   input: CompareSessionExecutionsInput,
 ): SessionComparisonReport {
+  const locale = input.locale ?? DEFAULT_APP_LOCALE;
+  const isEn = locale === 'en-US';
   const generatedAt = input.generatedAt ?? new Date().toISOString();
   const baseBundle = computeSessionBundle(
     input.baseSession,
@@ -1108,26 +1115,36 @@ export function compareSessionExecutions(
     candBundle.summary.session.observedLate
   ) {
     caveats.push(
-      'Sessão observada tardiamente: duração e contagens podem ser parciais.',
+      isEn
+        ? 'Session observed late: duration and counts may be partial.'
+        : 'Sessão observada tardiamente: duração e contagens podem ser parciais.',
     );
   }
   if (
     baseBundle.summary.session.status === 'running' ||
     candBundle.summary.session.status === 'running'
   ) {
-    caveats.push('Sessão em andamento: deltas parciais.');
+    caveats.push(
+      isEn
+        ? 'Session still running: partial deltas.'
+        : 'Sessão em andamento: deltas parciais.',
+    );
   }
   if (
     baseBundle.summary.inferredEventCount > 0 ||
     candBundle.summary.inferredEventCount > 0
   ) {
     caveats.push(
-      `Eventos inferidos: ${baseBundle.summary.inferredEventCount} em A, ${candBundle.summary.inferredEventCount} em B.`,
+      isEn
+        ? `Inferred events: ${baseBundle.summary.inferredEventCount} in A, ${candBundle.summary.inferredEventCount} in B.`
+        : `Eventos inferidos: ${baseBundle.summary.inferredEventCount} em A, ${candBundle.summary.inferredEventCount} em B.`,
     );
   }
   if (input.isTruncatedBase || input.isTruncatedCandidate) {
     caveats.push(
-      `Limite de ${MAX_ANALYTICS_EVENTS.toLocaleString('pt-BR')} eventos excedido.`,
+      isEn
+        ? `Limit of ${MAX_ANALYTICS_EVENTS.toLocaleString(locale)} events exceeded.`
+        : `Limite de ${MAX_ANALYTICS_EVENTS.toLocaleString(locale)} eventos excedido.`,
     );
   }
 
@@ -1164,9 +1181,15 @@ export function compareSessionExecutions(
     recommendations.push({
       id: 'compare-tool-regression',
       priority: 'alta',
-      title: 'Mais falhas de ferramenta em B',
-      evidence: `${formatSignedNumber(deltas.toolFailureDelta)} falhas em B vs A: ${regressed}.`,
-      action: 'Revise tool.failed e arquivos exclusivos de B.',
+      title: isEn
+        ? 'More tool failures in B'
+        : 'Mais falhas de ferramenta em B',
+      evidence: isEn
+        ? `${formatSignedNumber(deltas.toolFailureDelta)} failures in B vs A: ${regressed}.`
+        : `${formatSignedNumber(deltas.toolFailureDelta)} falhas em B vs A: ${regressed}.`,
+      action: isEn
+        ? 'Review tool.failed events and files exclusive to B.'
+        : 'Revise tool.failed e arquivos exclusivos de B.',
     });
   }
   if (deltas.durationDeltaMs > 0 && baseBundle.summary.durationMs > 0) {
@@ -1175,9 +1198,11 @@ export function compareSessionExecutions(
       recommendations.push({
         id: 'compare-duration-regression',
         priority: 'media',
-        title: 'Maior duração em B',
+        title: isEn ? 'Longer duration in B' : 'Maior duração em B',
         evidence: `${formatDurationMs(baseBundle.summary.durationMs)} → ${formatDurationMs(candBundle.summary.durationMs)} (${formatSignedDurationMs(deltas.durationDeltaMs)}, +${(ratio * 100).toFixed(0)}%).`,
-        action: 'Verifique ferramentas com mais chamadas ou maior latência.',
+        action: isEn
+          ? 'Check tools with more calls or higher latency.'
+          : 'Verifique ferramentas com mais chamadas ou maior latência.',
       });
     }
   }
@@ -1185,9 +1210,13 @@ export function compareSessionExecutions(
     recommendations.push({
       id: 'compare-no-regression',
       priority: 'informativa',
-      title: 'Sem regressão em B',
-      evidence: `Falhas: ${formatSignedNumber(deltas.toolFailureDelta)} · Duração: ${formatSignedDurationMs(deltas.durationDeltaMs)}.`,
-      action: 'Mantenha a configuração de B.',
+      title: isEn ? 'No regression in B' : 'Sem regressão em B',
+      evidence: isEn
+        ? `Failures: ${formatSignedNumber(deltas.toolFailureDelta)} · Duration: ${formatSignedDurationMs(deltas.durationDeltaMs)}.`
+        : `Falhas: ${formatSignedNumber(deltas.toolFailureDelta)} · Duração: ${formatSignedDurationMs(deltas.durationDeltaMs)}.`,
+      action: isEn
+        ? 'Keep the configuration from B.'
+        : 'Mantenha a configuração de B.',
     });
   }
 
@@ -1206,6 +1235,6 @@ export function compareSessionExecutions(
 
   return {
     ...baseReport,
-    markdownReport: buildComparisonMarkdownReport(baseReport),
+    markdownReport: buildComparisonMarkdownReport(baseReport, locale),
   };
 }

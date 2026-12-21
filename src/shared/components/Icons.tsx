@@ -559,3 +559,26 @@ export function MoonIcon({ size = 14 }: IconProps) {
     </svg>
   );
 }
+
+export function GlobeIcon({ size = 14 }: IconProps) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 16 16"
+      fill="none"
+      aria-hidden="true"
+    >
+      <circle cx="8" cy="8" r="6" stroke="currentColor" strokeWidth="1.5" />
+      <ellipse
+        cx="8"
+        cy="8"
+        rx="2.6"
+        ry="6"
+        stroke="currentColor"
+        strokeWidth="1.5"
+      />
+      <path d="M2.25 8H13.75" stroke="currentColor" strokeWidth="1.5" />
+    </svg>
+  );
+}

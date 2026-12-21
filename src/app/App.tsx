@@ -5,6 +5,11 @@ import {
   useRef,
   useState,
 } from 'react';
+import {
+  APP_LOCALE_STORAGE_KEY,
+  type AppLocaleId,
+  parseAppLocale,
+} from '../core/domain/locale';
 import { parseTurnSessionId } from '../core/domain/session-turns';
 import { APP_THEME_STORAGE_KEY, parseAppTheme } from '../core/domain/theme';
 import {
@@ -22,6 +27,7 @@ import {
   PanelResizeHandle,
   useResizableWidth,
 } from '../shared/components/PanelResizeHandle';
+import { LocaleProvider, translate } from '../shared/i18n';
 import type {
   AppThemeId,
   GraphLayoutId,
@@ -96,6 +102,22 @@ function writeStoredTheme(theme: AppThemeId): void {
   }
 }
 
+function readStoredLocale(): AppLocaleId {
+  try {
+    return parseAppLocale(window.localStorage.getItem(APP_LOCALE_STORAGE_KEY));
+  } catch {
+    return parseAppLocale(undefined);
+  }
+}
+
+function writeStoredLocale(locale: AppLocaleId): void {
+  try {
+    window.localStorage.setItem(APP_LOCALE_STORAGE_KEY, locale);
+  } catch {
+    // Ignora bloqueio de localStorage em ambientes restritos.
+  }
+}
+
 export function App() {
   const [railOpen, setRailOpen] = useState<boolean>(readInitialRailOpen);
   const [rightSidebarWidth, setRightSidebarWidth] = useState(0);
@@ -127,6 +149,8 @@ export function App() {
   const [graphLoading, setGraphLoading] = useState(false);
   const [graphLayout, setGraphLayout] = useState<GraphLayoutId>('hierarchy');
   const [theme, setTheme] = useState<AppThemeId>(readStoredTheme);
+  const [locale, setLocale] = useState<AppLocaleId>(readStoredLocale);
+  const [localeVersion, setLocaleVersion] = useState(0);
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('graph');
   const [focusedDiffPath, setFocusedDiffPath] = useState<string | null>(null);
   const [openCreateSkillSignal, setOpenCreateSkillSignal] = useState(0);
@@ -139,6 +163,10 @@ export function App() {
   const layoutModifiedByUserRef = useRef(false);
   const themeModifiedByUserRef = useRef(false);
   const themeRequestIdRef = useRef(0);
+  const localeModifiedByUserRef = useRef(false);
+  const localeRequestIdRef = useRef(0);
+  const localeRef = useRef<AppLocaleId>(locale);
+  localeRef.current = locale;
   const selectedSessionIdRef = useRef<string | null>(null);
   const selectedProjectIdRef = useRef<string | null>(null);
   const optionsToggleRef = useRef<HTMLButtonElement>(null);
@@ -302,7 +330,7 @@ export function App() {
             pinnedHistorySessionIdRef.current = null;
           }
           setGraph(null);
-          setProjectError('Erro inesperado ao projetar fluxograma da sessão.');
+          setProjectError(translate(localeRef.current, 'shell.errorLoadGraph'));
         }
       } finally {
         if (graphRequestIdRef.current === reqId) {
@@ -370,7 +398,7 @@ export function App() {
       setSessions([]);
       setSelectedSessionId(null);
       setEvents([]);
-      setProjectError('Erro inesperado ao consultar sessões e eventos.');
+      setProjectError(translate(localeRef.current, 'shell.errorLoadSessions'));
     }
   }, []);
 
@@ -379,13 +407,17 @@ export function App() {
   }, [theme]);
 
   useEffect(() => {
+    document.documentElement.lang = locale;
+  }, [locale]);
+
+  useEffect(() => {
     let active = true;
     const bridge = window.agentControl;
 
     if (!bridge) {
       setStatusState({
         kind: 'error',
-        message: 'Ponte IPC indisponível fora do runtime Electron.',
+        message: translate(localeRef.current, 'shell.errorIpcUnavailable'),
       });
       return undefined;
     }
@@ -408,7 +440,7 @@ export function App() {
         }
         setStatusState({
           kind: 'error',
-          message: 'Erro inesperado ao consultar o processo local.',
+          message: translate(localeRef.current, 'shell.errorLoadStatus'),
         });
       });
 
@@ -437,6 +469,20 @@ export function App() {
       });
 
     bridge
+      .getLocale?.()
+      .then((result) => {
+        if (active && result.ok && !localeModifiedByUserRef.current) {
+          const nextLocale = parseAppLocale(result.data.locale);
+          setLocale(nextLocale);
+          writeStoredLocale(nextLocale);
+          setLocaleVersion((v) => v + 1);
+        }
+      })
+      .catch(() => {
+        // Mantém idioma local em caso de falha na leitura da preferência.
+      });
+
+    bridge
       .listProjects()
       .then((result) => {
         if (!active) {
@@ -454,7 +500,9 @@ export function App() {
       })
       .catch(() => {
         if (active) {
-          setProjectError('Erro ao carregar projetos registrados.');
+          setProjectError(
+            translate(localeRef.current, 'shell.errorLoadProjects'),
+          );
         }
       });
 
@@ -535,7 +583,7 @@ export function App() {
         setProjectError(null);
       }
     } catch {
-      setProjectError('Não foi possível persistir o layout do fluxograma.');
+      setProjectError(translate(localeRef.current, 'shell.errorPersistLayout'));
     }
   }, []);
 
@@ -560,10 +608,63 @@ export function App() {
       }
     } catch {
       if (themeRequestIdRef.current === reqId) {
-        setProjectError('Não foi possível persistir o tema da interface.');
+        setProjectError(
+          translate(localeRef.current, 'shell.errorPersistTheme'),
+        );
       }
     }
   }, []);
+
+  const handleChangeLocale = useCallback(
+    async (nextLocale: AppLocaleId) => {
+      const previousLocale = localeRef.current;
+      const reqId = localeRequestIdRef.current + 1;
+      localeRequestIdRef.current = reqId;
+      localeModifiedByUserRef.current = true;
+      const revertLocale = () => {
+        setLocale(previousLocale);
+        localeRef.current = previousLocale;
+        writeStoredLocale(previousLocale);
+        document.documentElement.lang = previousLocale;
+      };
+      setLocale(nextLocale);
+      localeRef.current = nextLocale;
+      writeStoredLocale(nextLocale);
+      document.documentElement.lang = nextLocale;
+      const bridge = window.agentControl;
+      if (!bridge?.setLocale) {
+        setLocaleVersion((v) => v + 1);
+        return;
+      }
+      try {
+        const result = await bridge.setLocale({ locale: nextLocale });
+        if (localeRequestIdRef.current !== reqId) {
+          return;
+        }
+        if (!result.ok) {
+          revertLocale();
+          setProjectError(result.error.message);
+          return;
+        }
+        setLocaleVersion((v) => v + 1);
+        if (selectedProjectIdRef.current && selectedSessionIdRef.current) {
+          void loadSessionGraph(
+            selectedProjectIdRef.current,
+            selectedSessionIdRef.current,
+            { silent: true },
+          );
+        }
+      } catch {
+        if (localeRequestIdRef.current === reqId) {
+          revertLocale();
+          setProjectError(
+            translate(previousLocale, 'shell.errorPersistLocale'),
+          );
+        }
+      }
+    },
+    [loadSessionGraph],
+  );
 
   const handleOpenFileDiff = useCallback((relativePath: string) => {
     setFocusedDiffPath(relativePath);
@@ -665,7 +766,9 @@ export function App() {
         handleSelectProject(project.id);
         return true;
       } catch {
-        setProjectError('Erro inesperado ao registrar projeto.');
+        setProjectError(
+          translate(localeRef.current, 'shell.errorRegisterProject'),
+        );
         return false;
       }
     },
@@ -688,7 +791,7 @@ export function App() {
         await registerPath(picked.data.directoryPath);
       }
     } catch {
-      setProjectError('Erro inesperado ao selecionar diretório.');
+      setProjectError(translate(localeRef.current, 'shell.errorPickDirectory'));
     }
   }, [registerPath]);
 
@@ -744,165 +847,182 @@ export function App() {
     projects.find((item) => item.id === selectedProjectId) ?? null;
 
   return (
-    <div className="app-shell">
-      <div
-        className="workspace-body"
-        style={{ '--rail-width': `${railResize.width}px` } as CSSProperties}
-        aria-hidden={optionsOpen}
-        inert={optionsOpen}
-      >
-        <ProjectsRail
-          open={railOpen}
-          resizing={railResize.isResizing}
-          projects={projects}
-          selectedProjectId={selectedProjectId}
-          sessions={sessions}
-          selectedSessionId={selectedSessionId}
-          errorMessage={projectError}
-          onSelectProject={handleSelectProject}
-          onSelectSession={handleSelectSession}
-          onPickProject={() => void handlePickProject()}
-          onRegisterProjectPath={registerPath}
-        />
-        {railOpen && (
-          <PanelResizeHandle
-            side="left"
-            label="Redimensionar barra lateral esquerda"
-            width={railResize.width}
-            minWidth={railResize.minWidth}
-            maxWidth={railResize.maxWidth}
-            isResizing={railResize.isResizing}
-            onStartResize={() => railResize.setIsResizing(true)}
-            onResize={railResize.setWidth}
-            onEndResize={(finalWidth) => {
-              railResize.setIsResizing(false);
-              railResize.commitWidth(finalWidth);
-            }}
-            onReset={railResize.resetWidth}
-          />
-        )}
-        <MonitoringStage
-          railOpen={railOpen}
-          leftSidebarWidth={railOpen ? railResize.width : 0}
-          liveSyncState={liveSync.state}
-          liveSyncPaused={liveSync.paused}
-          selectedProject={selectedProject}
-          events={events}
-          graph={graph}
-          graphLoading={graphLoading}
-          graphLayout={graphLayout}
-          activeTab={activeTab}
-          focusedDiffPath={focusedDiffPath}
-          openCreateSkillSignal={openCreateSkillSignal}
-          integrationVersion={integrationVersion}
-          optionsOpen={optionsOpen}
-          onToggleRail={toggleRail}
-          onRightSidebarWidthChange={setRightSidebarWidth}
-          onLiveSyncClick={handleLiveSyncClick}
-          onChangeTab={handleChangeTab}
-          onChangeGraphLayout={(layout) => void handleChangeGraphLayout(layout)}
-          onOpenFileDiff={handleOpenFileDiff}
-          onRefreshEvents={handleRefresh}
-          onClearSession={() => handleSelectSession(null)}
-          onProjectUpdated={handleProjectUpdated}
-          onInspectSessionInGraph={handleInspectSessionInGraph}
-          onSessionDeleted={handleSessionDeleted}
-          onOpenCaptureOptions={() => openOptions('capture')}
-        />
-      </div>
-
-      <footer
-        className="status-bar app-bottom-bar"
-        aria-hidden={optionsOpen}
-        inert={optionsOpen}
-      >
-        <button
-          ref={optionsToggleRef}
-          type="button"
-          className={
-            optionsOpen
-              ? 'options-corner-btn options-corner-btn--active'
-              : 'options-corner-btn'
-          }
-          title="Opções (Ctrl+.)"
-          aria-expanded={optionsOpen}
-          aria-controls="workspace-options-view"
-          onClick={toggleOptions}
+    <LocaleProvider locale={locale}>
+      <div className="app-shell">
+        <div
+          className="workspace-body"
+          style={{ '--rail-width': `${railResize.width}px` } as CSSProperties}
+          aria-hidden={optionsOpen}
+          inert={optionsOpen}
         >
-          <SettingsIcon size={14} />
-          <span>Opções</span>
-        </button>
-
-        <span className="status-bar-divider" aria-hidden="true" />
-
-        {statusState.kind === 'loading' && (
-          <span className="status-bar-item" role="status">
-            <span className="status-dot status-dot--muted" aria-hidden="true" />
-            Verificando runtime…
-          </span>
-        )}
-        {statusState.kind === 'error' && (
-          <span className="status-bar-item status-bar-item--error" role="alert">
-            <span className="status-dot status-dot--error" aria-hidden="true" />
-            {statusState.message}
-          </span>
-        )}
-        {statusState.kind === 'ready' && (
-          <span
-            className={
-              statusState.status.persistence.healthy &&
-              statusState.status.ipc.contextIsolated &&
-              statusState.status.ipc.sandboxed
-                ? 'status-bar-item status-bar-item--ok'
-                : 'status-bar-item status-bar-item--warning'
+          <ProjectsRail
+            open={railOpen}
+            resizing={railResize.isResizing}
+            projects={projects}
+            selectedProjectId={selectedProjectId}
+            sessions={sessions}
+            selectedSessionId={selectedSessionId}
+            errorMessage={projectError}
+            onSelectProject={handleSelectProject}
+            onSelectSession={handleSelectSession}
+            onPickProject={() => void handlePickProject()}
+            onRegisterProjectPath={registerPath}
+          />
+          {railOpen && (
+            <PanelResizeHandle
+              side="left"
+              label={translate(locale, 'shell.resizeLeftRail')}
+              width={railResize.width}
+              minWidth={railResize.minWidth}
+              maxWidth={railResize.maxWidth}
+              isResizing={railResize.isResizing}
+              onStartResize={() => railResize.setIsResizing(true)}
+              onResize={railResize.setWidth}
+              onEndResize={(finalWidth) => {
+                railResize.setIsResizing(false);
+                railResize.commitWidth(finalWidth);
+              }}
+              onReset={railResize.resetWidth}
+            />
+          )}
+          <MonitoringStage
+            railOpen={railOpen}
+            leftSidebarWidth={railOpen ? railResize.width : 0}
+            liveSyncState={liveSync.state}
+            liveSyncPaused={liveSync.paused}
+            selectedProject={selectedProject}
+            events={events}
+            graph={graph}
+            graphLoading={graphLoading}
+            graphLayout={graphLayout}
+            activeTab={activeTab}
+            focusedDiffPath={focusedDiffPath}
+            openCreateSkillSignal={openCreateSkillSignal}
+            integrationVersion={integrationVersion}
+            localeVersion={localeVersion}
+            optionsOpen={optionsOpen}
+            onToggleRail={toggleRail}
+            onRightSidebarWidthChange={setRightSidebarWidth}
+            onLiveSyncClick={handleLiveSyncClick}
+            onChangeTab={handleChangeTab}
+            onChangeGraphLayout={(layout) =>
+              void handleChangeGraphLayout(layout)
             }
+            onOpenFileDiff={handleOpenFileDiff}
+            onRefreshEvents={handleRefresh}
+            onClearSession={() => handleSelectSession(null)}
+            onProjectUpdated={handleProjectUpdated}
+            onInspectSessionInGraph={handleInspectSessionInGraph}
+            onSessionDeleted={handleSessionDeleted}
+            onOpenCaptureOptions={() => openOptions('capture')}
+          />
+        </div>
+
+        <footer
+          className="status-bar app-bottom-bar"
+          aria-hidden={optionsOpen}
+          inert={optionsOpen}
+        >
+          <button
+            ref={optionsToggleRef}
+            type="button"
+            className={
+              optionsOpen
+                ? 'options-corner-btn options-corner-btn--active'
+                : 'options-corner-btn'
+            }
+            title={translate(locale, 'shell.optionsTitle')}
+            aria-expanded={optionsOpen}
+            aria-controls="workspace-options-view"
+            onClick={toggleOptions}
           >
+            <SettingsIcon size={14} />
+            <span>{translate(locale, 'shell.options')}</span>
+          </button>
+
+          <span className="status-bar-divider" aria-hidden="true" />
+
+          {statusState.kind === 'loading' && (
+            <span className="status-bar-item" role="status">
+              <span
+                className="status-dot status-dot--muted"
+                aria-hidden="true"
+              />
+              {translate(locale, 'shell.statusChecking')}
+            </span>
+          )}
+          {statusState.kind === 'error' && (
+            <span
+              className="status-bar-item status-bar-item--error"
+              role="alert"
+            >
+              <span
+                className="status-dot status-dot--error"
+                aria-hidden="true"
+              />
+              {statusState.message}
+            </span>
+          )}
+          {statusState.kind === 'ready' && (
             <span
               className={
                 statusState.status.persistence.healthy &&
                 statusState.status.ipc.contextIsolated &&
                 statusState.status.ipc.sandboxed
-                  ? 'status-dot status-dot--ok'
-                  : 'status-dot status-dot--warning'
+                  ? 'status-bar-item status-bar-item--ok'
+                  : 'status-bar-item status-bar-item--warning'
               }
-              aria-hidden="true"
-            />
-            {statusState.status.persistence.healthy &&
-            statusState.status.ipc.contextIsolated &&
-            statusState.status.ipc.sandboxed
-              ? 'Conectado'
-              : 'Atenção'}
-          </span>
-        )}
+            >
+              <span
+                className={
+                  statusState.status.persistence.healthy &&
+                  statusState.status.ipc.contextIsolated &&
+                  statusState.status.ipc.sandboxed
+                    ? 'status-dot status-dot--ok'
+                    : 'status-dot status-dot--warning'
+                }
+                aria-hidden="true"
+              />
+              {statusState.status.persistence.healthy &&
+              statusState.status.ipc.contextIsolated &&
+              statusState.status.ipc.sandboxed
+                ? translate(locale, 'shell.statusConnected')
+                : translate(locale, 'shell.statusAttention')}
+            </span>
+          )}
 
-        <span className="status-bar-spacer" />
+          <span className="status-bar-spacer" />
 
-        <button
-          type="button"
-          className="status-bar-action"
-          onClick={() => openOptions('diagnostics')}
-        >
-          Diagnósticos
-        </button>
-      </footer>
+          <button
+            type="button"
+            className="status-bar-action"
+            onClick={() => openOptions('diagnostics')}
+          >
+            {translate(locale, 'shell.diagnostics')}
+          </button>
+        </footer>
 
-      <OptionsView
-        open={optionsOpen}
-        initialCategory={optionsCategory}
-        openSignal={optionsOpenSignal}
-        selectedProject={selectedProject}
-        graphLayout={graphLayout}
-        theme={theme}
-        statusState={statusState}
-        integrationVersion={integrationVersion}
-        onClose={closeOptions}
-        onChangeGraphLayout={(layout) => void handleChangeGraphLayout(layout)}
-        onChangeTheme={(nextTheme) => void handleChangeTheme(nextTheme)}
-        onProjectUpdated={handleProjectUpdated}
-        onIntegrationChanged={handleIntegrationChanged}
-        onRefreshEvents={handleRefresh}
-        onOpenModule={handleOpenDrawerModule}
-      />
-    </div>
+        <OptionsView
+          open={optionsOpen}
+          initialCategory={optionsCategory}
+          openSignal={optionsOpenSignal}
+          selectedProject={selectedProject}
+          graphLayout={graphLayout}
+          theme={theme}
+          locale={locale}
+          localeVersion={localeVersion}
+          statusState={statusState}
+          integrationVersion={integrationVersion}
+          onClose={closeOptions}
+          onChangeGraphLayout={(layout) => void handleChangeGraphLayout(layout)}
+          onChangeTheme={(nextTheme) => void handleChangeTheme(nextTheme)}
+          onChangeLocale={(nextLocale) => void handleChangeLocale(nextLocale)}
+          onProjectUpdated={handleProjectUpdated}
+          onIntegrationChanged={handleIntegrationChanged}
+          onRefreshEvents={handleRefresh}
+          onOpenModule={handleOpenDrawerModule}
+        />
+      </div>
+    </LocaleProvider>
   );
 }

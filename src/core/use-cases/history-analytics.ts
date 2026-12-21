@@ -11,6 +11,7 @@ import {
   type ProjectAnalyticsOverview,
   type SessionComparisonReport,
 } from '../domain/history-analytics';
+import { type AppLocaleId, DEFAULT_APP_LOCALE } from '../domain/locale';
 import type {
   DeleteSessionResult,
   HistoryRepositoryPort,
@@ -51,12 +52,15 @@ export class GetProjectHistoryOverviewUseCase {
   execute(
     filter: HistoryFilterCriteria,
     generatedAt?: string,
+    locale: AppLocaleId = DEFAULT_APP_LOCALE,
   ): ProjectAnalyticsOverview {
     const project = this.#projects.findById(filter.projectId);
     if (!project) {
       throw new HistoryAnalyticsError(
         'PROJECT_NOT_FOUND',
-        'Projeto informado não foi encontrado.',
+        locale === 'en-US'
+          ? 'The specified project was not found.'
+          : 'Projeto informado não foi encontrado.',
       );
     }
 
@@ -84,6 +88,7 @@ export class GetProjectHistoryOverviewUseCase {
       filter,
       isTruncated,
       generatedAt,
+      locale,
     });
   }
 }
@@ -115,26 +120,34 @@ export class CompareSessionsUseCase {
   execute(
     input: CompareSessionsInput,
     generatedAt?: string,
+    locale: AppLocaleId = DEFAULT_APP_LOCALE,
   ): SessionComparisonReport {
+    const isEn = locale === 'en-US';
     const project = this.#projects.findById(input.projectId);
     if (!project) {
       throw new HistoryAnalyticsError(
         'PROJECT_NOT_FOUND',
-        'Projeto informado não foi encontrado.',
+        isEn
+          ? 'The specified project was not found.'
+          : 'Projeto informado não foi encontrado.',
       );
     }
     const baseSession = this.#sessions.findById(input.baseSessionId);
     if (!baseSession || baseSession.projectId !== project.id) {
       throw new HistoryAnalyticsError(
         'SESSION_NOT_FOUND',
-        'Sessão base não encontrada neste projeto.',
+        isEn
+          ? 'Base session not found in this project.'
+          : 'Sessão base não encontrada neste projeto.',
       );
     }
     const candidateSession = this.#sessions.findById(input.candidateSessionId);
     if (!candidateSession || candidateSession.projectId !== project.id) {
       throw new HistoryAnalyticsError(
         'SESSION_NOT_FOUND',
-        'Sessão comparada não encontrada neste projeto.',
+        isEn
+          ? 'Target session not found in this project.'
+          : 'Sessão comparada não encontrada neste projeto.',
       );
     }
 
@@ -158,6 +171,7 @@ export class CompareSessionsUseCase {
       isTruncatedBase: baseRes.isTruncated,
       isTruncatedCandidate: candRes.isTruncated,
       generatedAt,
+      locale,
     });
   }
 }

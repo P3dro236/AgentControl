@@ -29,6 +29,7 @@ import type {
   ListAiModelsPayload,
   ListProjectFilesPayload,
   ListSessionsPayload,
+  LocalePreferencePayload,
   QueryEventsPayload,
   ReadContextFilePayload,
   ReadSkillPayload,
@@ -83,6 +84,9 @@ const agentControlBridge: AgentControlBridge = {
   getTheme: () => ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_GET_THEME),
   setTheme: (payload: ThemePreferencePayload) =>
     ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_SET_THEME, payload),
+  getLocale: () => ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_GET_LOCALE),
+  setLocale: (payload: LocalePreferencePayload) =>
+    ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_SET_LOCALE, payload),
   listProjectFiles: (payload: ListProjectFilesPayload) =>
     ipcRenderer.invoke(IPC_CHANNELS.FILES_LIST_TREE, payload),
   getProjectFileDiff: (payload: GetProjectFileDiffPayload) =>

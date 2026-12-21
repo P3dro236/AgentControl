@@ -7,6 +7,7 @@ import {
 } from '../../core/domain/ai';
 import { AiScopeDisclosureCard } from '../../shared/components/AiScopeDisclosureCard';
 import { SparklesIcon } from '../../shared/components/Icons';
+import { useI18n } from '../../shared/i18n';
 import type {
   AiConfigSnapshot,
   AiProviderId,
@@ -24,6 +25,9 @@ export function AiSettingsSection({
   open,
   credentialsVersion,
 }: AiSettingsSectionProps) {
+  const { locale, t } = useI18n();
+  const tRef = useRef(t);
+  tRef.current = t;
   const [snapshot, setSnapshot] = useState<AiConfigSnapshot | null>(null);
   const [credentials, setCredentials] = useState<
     readonly CredentialReference[]
@@ -92,7 +96,7 @@ export function AiSettingsSection({
       }
     } catch {
       if (reqSeqRef.current === seq) {
-        setErrorMessage('Falha ao carregar configurações de IA.');
+        setErrorMessage(tRef.current('aiSettings.errorLoad'));
       }
     }
   }, []);
@@ -153,17 +157,22 @@ export function AiSettingsSection({
   const availableModels = useMemo(() => {
     const set = new Set<string>();
     for (const model of [...activeSpec.curatedModels, ...discovered]) {
-      const check = normalizeOrRejectModelId(providerId, model);
+      const check = normalizeOrRejectModelId(
+        providerId,
+        model,
+        undefined,
+        locale,
+      );
       if (check.ok) {
         set.add(check.model);
       }
     }
     return Array.from(set);
-  }, [activeSpec, discovered, providerId]);
+  }, [activeSpec, discovered, providerId, locale]);
 
   const modelValidation = useMemo(
-    () => normalizeOrRejectModelId(providerId, modelInput),
-    [providerId, modelInput],
+    () => normalizeOrRejectModelId(providerId, modelInput, undefined, locale),
+    [providerId, modelInput, locale],
   );
 
   const handleProviderChange = (nextId: AiProviderId) => {
@@ -196,9 +205,9 @@ export function AiSettingsSection({
       }
       setSnapshot((prev) => (prev ? { ...prev, config: res.data } : prev));
       setModelInput(res.data.model);
-      setFeedback('Configuração de IA salva localmente.');
+      setFeedback(t('aiSettings.saved'));
     } catch {
-      setErrorMessage('Erro inesperado ao salvar configuração de IA.');
+      setErrorMessage(t('aiSettings.errorSave'));
     } finally {
       setSaving(false);
     }
@@ -242,11 +251,14 @@ export function AiSettingsSection({
       );
       setConfirmingListModels(false);
       setFeedback(
-        `${res.data.models.length} modelos retornados por ${activeSpec.label}.`,
+        t('aiSettings.modelsReturned', {
+          count: res.data.models.length,
+          provider: activeSpec.label,
+        }),
       );
     } catch {
       if (mountedRef.current && listReqIdRef.current === requestId) {
-        setErrorMessage('Erro inesperado ao consultar modelos na API.');
+        setErrorMessage(t('aiSettings.errorListModels'));
       }
     } finally {
       if (listReqIdRef.current === requestId) {
@@ -264,14 +276,12 @@ export function AiSettingsSection({
   };
 
   return (
-    <section className="drawer-section" aria-label="Configuração de IA">
+    <section className="drawer-section" aria-label={t('aiSettings.ariaLabel')}>
       <div className="rail-section-header">
         <SparklesIcon size={14} />
-        <h2 className="panel-heading">Provedor de IA</h2>
+        <h2 className="panel-heading">{t('aiSettings.heading')}</h2>
       </div>
-      <p className="drawer-item-detail">
-        Opcional. Envio após confirmação; chaves no cofre do SO.
-      </p>
+      <p className="drawer-item-detail">{t('aiSettings.description')}</p>
 
       <form
         className="skills-create-form"
@@ -281,10 +291,12 @@ export function AiSettingsSection({
         }}
       >
         <label className="ai-field">
-          <span className="memory-field-caption">Provedor</span>
+          <span className="memory-field-caption">
+            {t('aiSettings.providerLabel')}
+          </span>
           <select
             className="memory-location-select"
-            aria-label="Provedor de IA"
+            aria-label={t('aiSettings.providerAria')}
             value={providerId}
             onChange={(e) =>
               handleProviderChange(e.target.value as AiProviderId)
@@ -299,10 +311,12 @@ export function AiSettingsSection({
         </label>
 
         <div className="ai-field">
-          <span className="memory-field-caption">Modelo</span>
+          <span className="memory-field-caption">
+            {t('aiSettings.modelLabel')}
+          </span>
           <select
             className="memory-location-select tabular"
-            aria-label="Selecionar modelo sugerido"
+            aria-label={t('aiSettings.modelSelectAria')}
             value={availableModels.includes(modelInput) ? modelInput : ''}
             onChange={(e) => {
               if (e.target.value) {
@@ -310,7 +324,7 @@ export function AiSettingsSection({
               }
             }}
           >
-            <option value="">Personalizado</option>
+            <option value="">{t('aiSettings.modelCustomOption')}</option>
             {availableModels.map((m) => (
               <option key={m} value={m}>
                 {m}
@@ -320,7 +334,7 @@ export function AiSettingsSection({
           <input
             type="text"
             className="memory-new-file-input tabular"
-            aria-label="Identificador do modelo de IA"
+            aria-label={t('aiSettings.modelInputAria')}
             value={modelInput}
             onChange={(e) => setModelInput(e.target.value)}
             placeholder={activeSpec.defaultModel}
@@ -334,17 +348,21 @@ export function AiSettingsSection({
         )}
 
         <label className="ai-field">
-          <span className="memory-field-caption">Credencial (cofre do SO)</span>
+          <span className="memory-field-caption">
+            {t('aiSettings.credentialLabel')}
+          </span>
           <select
             className="memory-location-select tabular"
-            aria-label="Referência de credencial de IA"
+            aria-label={t('aiSettings.credentialAria')}
             value={credentialKey}
             onChange={(e) => setCredentialKey(e.target.value)}
           >
-            <option value="">Nenhuma selecionada</option>
+            <option value="">{t('common.none')}</option>
             {isCredentialOrphan && (
               <option value={credentialKey}>
-                Credencial removida ({credentialKey})
+                {t('aiSettings.credentialRemovedOption', {
+                  key: credentialKey,
+                })}
               </option>
             )}
             {credentials.map((ref) => (
@@ -357,8 +375,7 @@ export function AiSettingsSection({
 
         {isCredentialOrphan && (
           <p className="rail-error" role="alert">
-            A credencial selecionada foi removida. Selecione outra ou escolha
-            &ldquo;Nenhuma selecionada&rdquo;.
+            {t('aiSettings.credentialRemovedAlert')}
           </p>
         )}
 
@@ -368,7 +385,7 @@ export function AiSettingsSection({
             className="rail-action-btn rail-action-btn--primary"
             disabled={saving || !modelValidation.ok || isCredentialOrphan}
           >
-            {saving ? 'Salvando…' : 'Salvar configuração de IA'}
+            {saving ? t('common.saving') : t('aiSettings.saveBtn')}
           </button>
           <button
             type="button"
@@ -378,21 +395,21 @@ export function AiSettingsSection({
             }
             onClick={() => setConfirmingListModels(true)}
           >
-            Consultar modelos na API
+            {t('aiSettings.listModelsBtn')}
           </button>
         </div>
       </form>
 
       {confirmingListModels && (
         <AiScopeDisclosureCard
-          title="Listar modelos remotos"
+          title={t('aiSettings.scopeTitle')}
           provider={activeSpec}
           model={modelInput}
           credentialKey={credentialKey.trim() || null}
           endpointPath={activeSpec.modelsPath}
           scopeItems={[
             {
-              label: 'Requisição GET sem payload de texto',
+              label: t('aiSettings.scopeItemGet'),
               source: 'list-models',
               bytes: 0,
             },

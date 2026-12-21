@@ -668,6 +668,7 @@ export class AntigravityAdapter implements HarnessAdapterPort {
       this.#dataDir,
       options.detailProfile,
       options.enableDiagnosticRule,
+      options.locale,
     );
   }
 

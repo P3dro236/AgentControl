@@ -1,3 +1,4 @@
+import { type AppLocaleId, DEFAULT_APP_LOCALE } from './locale';
 import type { MemoryLocation } from './project';
 
 export const MEMORY_SCOPES = ['project', 'global'] as const;
@@ -187,29 +188,72 @@ export interface ProjectOnboardingPromptParams {
   readonly memoryLocation: MemoryLocation;
   readonly existingProjectDocs: readonly string[];
   readonly existingMemoryFiles: readonly string[];
+  readonly locale?: AppLocaleId;
 }
 
 export function buildProjectOnboardingPrompt(
   params: ProjectOnboardingPromptParams,
 ): string {
-  const locationLabel =
-    params.memoryLocation === 'project'
+  const isEn = (params.locale ?? DEFAULT_APP_LOCALE) === 'en-US';
+  const locationLabel = isEn
+    ? params.memoryLocation === 'project'
+      ? 'inside project (.agent-control/)'
+      : 'central Agent Control folder (outside the repository)'
+    : params.memoryLocation === 'project'
       ? 'dentro do projeto (.agent-control/)'
       : 'pasta central do Agent Control (fora do repositório)';
   const docsList =
     params.existingProjectDocs.length > 0
       ? params.existingProjectDocs.map((d) => `  - ${d}`).join('\n')
-      : '  - (nenhum arquivo README/docs detectado automaticamente)';
+      : isEn
+        ? '  - (no README/docs files detected automatically)'
+        : '  - (nenhum arquivo README/docs detectado automaticamente)';
   const memList =
     params.existingMemoryFiles.length > 0
       ? params.existingMemoryFiles.map((f) => `  - ${f}`).join('\n')
-      : '  - (nenhum arquivo Markdown preenchido ainda)';
+      : isEn
+        ? '  - (no Markdown files populated yet)'
+        : '  - (nenhum arquivo Markdown preenchido ainda)';
   const requiredList = REQUIRED_PROJECT_MEMORY_FILES.map(
     (s) => `  - \`${s.relativePath}\` — ${s.purpose}`,
   ).join('\n');
   const optionalList = OPTIONAL_PROJECT_MEMORY_FILES.map(
     (s) => `  - \`${s.relativePath}\` — ${s.purpose}`,
   ).join('\n');
+
+  if (isEn) {
+    return [
+      `# Operational Memory Onboarding — ${params.projectName}`,
+      '',
+      'You are initializing or updating this project’s Markdown operational memory for **Agent Control**.',
+      '',
+      '## Exact paths',
+      `- **Project root:** \`${params.projectRootPath}\``,
+      `- **Memory directory (${locationLabel}):** \`${params.memoryRootPath}\``,
+      '',
+      '## Existing documentation detected in project',
+      docsList,
+      '',
+      '## Files already present in the memory folder',
+      memList,
+      '',
+      '## Minimum required files to complete onboarding (7)',
+      requiredList,
+      '',
+      '## Complementary / conditional files (4)',
+      optionalList,
+      '',
+      '## Mandatory instructions',
+      '1. Inspect the source code, config files, and existing documentation before proposing any content.',
+      '2. **Do not invent** technologies, requirements, endpoints, decisions, or missing behaviors.',
+      '3. **Do not overwrite** valid existing information without comparing first.',
+      '4. Clearly separate confirmed facts, explicit decisions, hypotheses, and open questions.',
+      '5. Never store secrets, tokens, passwords, or API keys in Markdown files.',
+      '6. **Before writing or changing any file, present a summary of what will be created/updated and wait for explicit confirmation.**',
+      '7. After confirmation, write the Markdown files to the memory path above. Then I will click refresh in Agent Control to validate the minimum files.',
+      '8. In future tasks, consult these documents before starting and update `CURRENT_STATE.md`, `TODO.md`, and `DECISIONS.md` after relevant changes.',
+    ].join('\n');
+  }
 
   return [
     `# Onboarding de Memória Operacional — ${params.projectName}`,
@@ -247,18 +291,42 @@ export function buildProjectOnboardingPrompt(
 export interface GlobalOnboardingPromptParams {
   readonly globalMemoryRootPath: string;
   readonly existingFiles: readonly string[];
+  readonly locale?: AppLocaleId;
 }
 
 export function buildGlobalOnboardingPrompt(
   params: GlobalOnboardingPromptParams,
 ): string {
+  const isEn = (params.locale ?? DEFAULT_APP_LOCALE) === 'en-US';
   const existing =
     params.existingFiles.length > 0
       ? params.existingFiles.map((f) => `  - ${f}`).join('\n')
-      : '  - (nenhum arquivo Markdown criado ainda)';
+      : isEn
+        ? '  - (no Markdown files created yet)'
+        : '  - (nenhum arquivo Markdown criado ainda)';
   const recommended = GLOBAL_RECOMMENDED_MEMORY_FILES.map(
     (s) => `  - \`${s.relativePath}\` — ${s.purpose}`,
   ).join('\n');
+
+  if (isEn) {
+    return [
+      '# Global Developer Context — Agent Control',
+      '',
+      'Organize my global operational memory in Markdown (shared across projects).',
+      '',
+      `- **Absolute directory:** \`${params.globalMemoryRootPath}\``,
+      '',
+      '## Existing files',
+      existing,
+      '',
+      '## Recommended files',
+      recommended,
+      '',
+      '## Rules',
+      '1. Keep files concise, objective, and free of secrets or credentials.',
+      '2. **Propose changes and wait for explicit confirmation before creating or overwriting any file.**',
+    ].join('\n');
+  }
 
   return [
     '# Contexto Global do Desenvolvedor — Agent Control',
@@ -283,14 +351,33 @@ export function buildConsistencyReconciliationPrompt(params: {
   readonly projectName: string;
   readonly memoryRootPath: string;
   readonly findings: readonly ConsistencyFinding[];
+  readonly locale?: AppLocaleId;
 }): string {
+  const isEn = (params.locale ?? DEFAULT_APP_LOCALE) === 'en-US';
   if (params.findings.length === 0) {
-    return `Nenhuma divergência de consistência detectada na memória de ${params.projectName}.`;
+    return isEn
+      ? `No consistency divergences detected in the memory of ${params.projectName}.`
+      : `Nenhuma divergência de consistência detectada na memória de ${params.projectName}.`;
   }
   const lines = params.findings.map(
     (f, idx) =>
       `${idx + 1}. [${f.category}] \`${f.documentPath}\`${f.reference ? ` (\`${f.reference}\`)` : ''}: ${f.message}`,
   );
+  if (isEn) {
+    return [
+      `# Memory Consistency Review — ${params.projectName}`,
+      '',
+      `Memory directory: \`${params.memoryRootPath}\``,
+      '',
+      'The automatic read-only diagnostic in Agent Control detected the following items:',
+      '',
+      ...lines,
+      '',
+      '## How to proceed',
+      '1. Verify each item against the current source code and `package.json`.',
+      '2. **Do not edit automatically without approval:** present a short fix plan (or explain why the item is historical/intentional) and wait for confirmation before updating the Markdown files.',
+    ].join('\n');
+  }
   return [
     `# Revisão de Consistência da Memória — ${params.projectName}`,
     '',

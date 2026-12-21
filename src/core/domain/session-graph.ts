@@ -9,6 +9,7 @@ import {
   type ToolStatus,
 } from '../events/canonical-event';
 import type { PersistedEvent } from './event-query';
+import { type AppLocaleId, DEFAULT_APP_LOCALE } from './locale';
 import { cleanOptionalMessageText } from './message-text';
 import type { SessionRecord, SessionStatus } from './session';
 import { compareChronologicalRefs, toChronologicalRef } from './session-turns';
@@ -186,6 +187,7 @@ export interface ProjectSessionGraphInput {
   readonly sessionEvents: readonly PersistedEvent[];
   readonly projectFileEvents?: readonly PersistedEvent[];
   readonly isTruncated?: boolean;
+  readonly locale?: AppLocaleId;
 }
 
 const WINDOWS_DRIVE_REGEX = /^[a-zA-Z]:\//;
@@ -554,6 +556,7 @@ export function projectSessionGraph(
   input: ProjectSessionGraphInput,
 ): SessionGraphModel {
   const { projectId, projectRootPath, session } = input;
+  const isEn = (input.locale ?? DEFAULT_APP_LOCALE) === 'en-US';
   const isTruncated = Boolean(input.isTruncated);
   const projectFileChanges = collectProjectFileChanges(
     input.projectFileEvents ?? [],
@@ -1332,20 +1335,32 @@ export function projectSessionGraph(
   const incompleteDataReasons: string[] = [];
   if (effectiveSession.observedLate) {
     incompleteDataReasons.push(
-      'Sessão observada tardiamente: faltam eventos iniciais.',
+      isEn
+        ? 'Session observed late: initial events are missing.'
+        : 'Sessão observada tardiamente: faltam eventos iniciais.',
     );
   }
   if (isTruncated) {
-    incompleteDataReasons.push('Limitado a 5.000 eventos.');
+    incompleteDataReasons.push(
+      isEn ? 'Limited to 5,000 events.' : 'Limitado a 5.000 eventos.',
+    );
   }
   if (hasMissingToolStart) {
-    incompleteDataReasons.push('Chamadas sem evento inicial.');
+    incompleteDataReasons.push(
+      isEn ? 'Tool calls missing start event.' : 'Chamadas sem evento inicial.',
+    );
   }
   if (hasInferred || actorList.some((a) => a.fidelity === 'inferred')) {
-    incompleteDataReasons.push('Contém dados inferidos.');
+    incompleteDataReasons.push(
+      isEn ? 'Contains inferred data.' : 'Contém dados inferidos.',
+    );
   }
   if (hasHiddenMessages) {
-    incompleteDataReasons.push('Mensagens restritas a metadados.');
+    incompleteDataReasons.push(
+      isEn
+        ? 'Messages restricted to metadata.'
+        : 'Mensagens restritas a metadados.',
+    );
   }
 
   const allFileChanges = [...fileChangesByEventId.values()].sort((a, b) =>

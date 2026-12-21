@@ -19,6 +19,7 @@ import {
   MAX_CREDENTIAL_LABEL_LENGTH,
   MAX_CREDENTIAL_SECRET_BYTES,
 } from '../../core/domain/credentials';
+import { type AppLocaleId, DEFAULT_APP_LOCALE } from '../../core/domain/locale';
 import type {
   CredentialStorePort,
   SetCredentialInput,
@@ -89,11 +90,12 @@ export class SafeStorageCredentialStore implements CredentialStorePort {
     this.#now = params.now ?? (() => new Date());
   }
 
-  #inspectBackend(): {
+  #inspectBackend(locale: AppLocaleId = DEFAULT_APP_LOCALE): {
     readonly available: boolean;
     readonly backend: string;
     readonly reason?: string;
   } {
+    const isEn = locale === 'en-US';
     let available = false;
     try {
       available = this.#backend.isEncryptionAvailable();
@@ -101,7 +103,9 @@ export class SafeStorageCredentialStore implements CredentialStorePort {
       return {
         available: false,
         backend: 'unavailable',
-        reason: 'Falha ao consultar o cofre seguro do sistema operacional.',
+        reason: isEn
+          ? 'Failed to query the operating system secure vault.'
+          : 'Falha ao consultar o cofre seguro do sistema operacional.',
       };
     }
 
@@ -123,16 +127,18 @@ export class SafeStorageCredentialStore implements CredentialStorePort {
       return {
         available: false,
         backend: backendName,
-        reason:
-          'Cofre de criptografia do sistema operacional indisponível. Nenhum segredo será salvo em texto puro.',
+        reason: isEn
+          ? 'Operating system encryption vault is unavailable. No secret will be stored in plaintext.'
+          : 'Cofre de criptografia do sistema operacional indisponível. Nenhum segredo será salvo em texto puro.',
       };
     }
     if (backendName === 'basic_text' || backendName === 'unknown') {
       return {
         available: false,
         backend: backendName,
-        reason:
-          'Keyring nativo do sistema operacional não detectado (backend basic_text/unknown recusado).',
+        reason: isEn
+          ? 'Native operating system keyring not detected (basic_text/unknown backend rejected).'
+          : 'Keyring nativo do sistema operacional não detectado (backend basic_text/unknown recusado).',
       };
     }
     return { available: true, backend: backendName };
@@ -298,8 +304,8 @@ export class SafeStorageCredentialStore implements CredentialStorePort {
     }
   }
 
-  getStatus(): CredentialStoreStatus {
-    const info = this.#inspectBackend();
+  getStatus(locale: AppLocaleId = DEFAULT_APP_LOCALE): CredentialStoreStatus {
+    const info = this.#inspectBackend(locale);
     let vaultReason: string | undefined;
     try {
       this.#readVault();
@@ -307,7 +313,9 @@ export class SafeStorageCredentialStore implements CredentialStorePort {
       vaultReason =
         error instanceof Error
           ? error.message
-          : 'Arquivo do cofre de credenciais inválido ou corrompido.';
+          : locale === 'en-US'
+            ? 'Credential vault file is invalid or corrupted.'
+            : 'Arquivo do cofre de credenciais inválido ou corrompido.';
     }
     if (vaultReason) {
       return {

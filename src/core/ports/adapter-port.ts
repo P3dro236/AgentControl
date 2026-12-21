@@ -8,6 +8,7 @@ import type {
   IntegrationHarnessId,
   ProjectIntegrationRecord,
 } from '../domain/integration';
+import type { AppLocaleId } from '../domain/locale';
 import type { ProjectRecord } from '../domain/project';
 
 export type {
@@ -27,6 +28,7 @@ export interface ConfigureAdapterOptions {
   readonly project: ProjectRecord;
   readonly detailProfile: DetailProfile;
   readonly enableDiagnosticRule: boolean;
+  readonly locale?: AppLocaleId;
 }
 
 export interface ApplyAdapterConfigurationOptions

@@ -9,6 +9,13 @@ import {
   useState,
 } from 'react';
 import { ActivityIcon } from '../../shared/components/Icons';
+import {
+  getActorDisplayLabel,
+  getActorKindLabel,
+  getActorPhaseLabel,
+  getEdgeLabelLocale,
+  useI18n,
+} from '../../shared/i18n';
 import type {
   GraphActorNode,
   GraphLayoutId,
@@ -173,16 +180,6 @@ function getTimestampMs(): number {
     : Date.now();
 }
 
-function actorKindLabel(kind: 'user' | 'agent' | 'subagent'): string {
-  if (kind === 'user') {
-    return 'Usuário';
-  }
-  if (kind === 'subagent') {
-    return 'Subagente';
-  }
-  return 'Agente';
-}
-
 function actorStatusSymbol(
   status: GraphActorNode['status'],
   isActive: boolean,
@@ -259,6 +256,7 @@ export function SessionGraphCanvas({
   onClearSession,
   onOpenIntegration,
 }: SessionGraphCanvasProps) {
+  const { locale, t } = useI18n();
   const [view, setView] = useState<CanvasViewState>(DEFAULT_VIEW);
   const [isPanning, setIsPanning] = useState(false);
   const [isSpacePanning, setIsSpacePanning] = useState(false);
@@ -1689,10 +1687,7 @@ export function SessionGraphCanvas({
   const dotOpacity = Math.max(0.28, Math.min(0.6, view.zoom * 0.58));
 
   return (
-    <section
-      className="graph-stage"
-      aria-label="Fluxograma de execução da sessão"
-    >
+    <section className="graph-stage" aria-label={t('graph.sectionAria')}>
       {(!isEmpty || loading) && (
         <GraphToolbar
           graph={graph}
@@ -1718,14 +1713,14 @@ export function SessionGraphCanvas({
 
       {graph && graph.incompleteDataReasons.length > 0 && (
         <div className="graph-incomplete-banner" role="note">
-          <strong>Dados incompletos:</strong>{' '}
+          <strong>{t('graph.incompleteData')}</strong>{' '}
           {graph.incompleteDataReasons.join(' ')}
         </div>
       )}
 
       {loading && (
         <div className="graph-canvas graph-canvas--dimmed" role="status">
-          <p className="diagnostics-message">Carregando…</p>
+          <p className="diagnostics-message">{t('common.loading')}</p>
         </div>
       )}
 
@@ -1737,12 +1732,9 @@ export function SessionGraphCanvas({
           <div className="stage-empty-state graph-empty-card">
             <div className="stage-empty-header">
               <ActivityIcon size={16} />
-              <h1 className="stage-title">Sem agentes ativos</h1>
+              <h1 className="stage-title">{t('graph.emptyTitle')}</h1>
             </div>
-            <p className="stage-description">
-              Nenhuma sessão selecionada. Escolha uma na barra lateral ou
-              conecte uma integração.
-            </p>
+            <p className="stage-description">{t('graph.emptyDescription')}</p>
             {onOpenIntegration && (
               <div className="graph-empty-actions">
                 <button
@@ -1750,7 +1742,7 @@ export function SessionGraphCanvas({
                   className="rail-action-btn rail-action-btn--primary"
                   onClick={onOpenIntegration}
                 >
-                  Abrir integração
+                  {t('graph.openIntegration')}
                 </button>
               </div>
             )}
@@ -1773,7 +1765,7 @@ export function SessionGraphCanvas({
           data-testid="graph-active-canvas"
           // biome-ignore lint/a11y/noNoninteractiveTabindex: canvas interativo de pan/zoom por teclado
           tabIndex={0}
-          aria-label="Canvas do fluxograma"
+          aria-label={t('graph.canvasAria')}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={endPointerInteraction}
@@ -1795,9 +1787,9 @@ export function SessionGraphCanvas({
             }
             width="100%"
             height="100%"
-            aria-label={`Fluxograma da sessão no layout ${layout}`}
+            aria-label={t('graph.svgAria', { layout })}
           >
-            <title>{`Fluxograma da sessão no layout ${layout}`}</title>
+            <title>{t('graph.svgAria', { layout })}</title>
             <defs>
               <pattern
                 id={gridPatternId}
@@ -1974,7 +1966,11 @@ export function SessionGraphCanvas({
                     role="button"
                     tabIndex={0}
                     aria-pressed={selected}
-                    aria-label={`Conexão ${edge.label} de ${edge.fromNodeId} para ${edge.toNodeId}`}
+                    aria-label={t('graph.edgeAria', {
+                      label: getEdgeLabelLocale(locale, edge.label),
+                      from: edge.fromNodeId,
+                      to: edge.toNodeId,
+                    })}
                     onClick={selectEdge}
                     onKeyDown={(e) => handleSvgKey(e, selectEdge)}
                     onPointerEnter={() =>
@@ -2071,7 +2067,10 @@ export function SessionGraphCanvas({
                         textAnchor="middle"
                         className="graph-edge-label"
                       >
-                        {truncateSvg(edge.label, 18)}
+                        {truncateSvg(
+                          getEdgeLabelLocale(locale, edge.label),
+                          18,
+                        )}
                       </text>
                     </g>
                   );
@@ -2126,7 +2125,18 @@ export function SessionGraphCanvas({
                     role="button"
                     tabIndex={0}
                     aria-pressed={selected}
-                    aria-label={`Ferramenta ${tool.toolName}, ${tool.invocationCount} ${tool.invocationCount === 1 ? 'invocação' : 'invocações'}${tool.failedCount > 0 ? `, ${tool.failedCount} ${tool.failedCount === 1 ? 'falha' : 'falhas'}` : ''}`}
+                    aria-label={t('graph.toolAria', {
+                      name: tool.toolName,
+                      count: tool.invocationCount,
+                      invWord:
+                        tool.invocationCount === 1
+                          ? t('graph.invSingular')
+                          : t('graph.invPlural'),
+                      failedPart:
+                        tool.failedCount > 0
+                          ? `, ${tool.failedCount} ${tool.failedCount === 1 ? t('graph.failSingular') : t('graph.failPlural')}`
+                          : '',
+                    })}
                     onPointerDown={(e) =>
                       startCardDrag(e, posKey, 'tool', x, y)
                     }
@@ -2243,7 +2253,7 @@ export function SessionGraphCanvas({
                     role="button"
                     tabIndex={0}
                     aria-pressed={selected}
-                    aria-label={`${actorKindLabel(actor.kind)} ${actor.label}`}
+                    aria-label={`${getActorKindLabel(locale, actor.kind)} ${getActorDisplayLabel(locale, actor.label)}`}
                     onPointerDown={(e) =>
                       startCardDrag(e, posKey, 'actor', x, y)
                     }
@@ -2296,8 +2306,10 @@ export function SessionGraphCanvas({
                       />
                     )}
                     <text x={x + 12} y={y + 16.5} className="graph-actor-kind">
-                      {actorKindLabel(actor.kind)}
-                      {actor.fidelity === 'inferred' ? ' · inferido' : ''}
+                      {getActorKindLabel(locale, actor.kind)}
+                      {actor.fidelity === 'inferred'
+                        ? ` · ${t('common.inferred')}`
+                        : ''}
                     </text>
                     {actor.phase && (
                       <text
@@ -2306,11 +2318,18 @@ export function SessionGraphCanvas({
                         textAnchor="end"
                         className="graph-actor-phase"
                       >
-                        {truncateSvg(actor.phase, 12)}
+                        {truncateSvg(
+                          getActorPhaseLabel(locale, actor.phase) ??
+                            actor.phase,
+                          12,
+                        )}
                       </text>
                     )}
                     <text x={x + 12} y={y + 47} className="graph-actor-label">
-                      {truncateSvg(actor.label, 26)}
+                      {truncateSvg(
+                        getActorDisplayLabel(locale, actor.label),
+                        26,
+                      )}
                     </text>
                     <text x={x + 12} y={y + 68} className={statusClass}>
                       {symbol}{' '}
@@ -2318,7 +2337,9 @@ export function SessionGraphCanvas({
                         ? `${actor.messageSentCount}↑`
                         : `${actor.messageSentCount}↑ ${actor.messageReceivedCount}↓ · ${actor.toolInvocationCount}×`}
                       {actor.failedToolCount > 0
-                        ? ` · ${actor.failedToolCount} erro`
+                        ? t('graph.actorErrors', {
+                            count: actor.failedToolCount,
+                          })
                         : ''}
                     </text>
                   </g>

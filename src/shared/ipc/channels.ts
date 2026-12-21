@@ -15,6 +15,8 @@ export const IPC_CHANNELS = {
   PREFERENCES_SET_GRAPH_LAYOUT: 'preferences:set-graph-layout',
   PREFERENCES_GET_THEME: 'preferences:get-theme',
   PREFERENCES_SET_THEME: 'preferences:set-theme',
+  PREFERENCES_GET_LOCALE: 'preferences:get-locale',
+  PREFERENCES_SET_LOCALE: 'preferences:set-locale',
   FILES_LIST_TREE: 'files:list-tree',
   FILES_GET_DIFF: 'files:get-diff',
   CONTEXT_GET_STATUS: 'context:get-status',

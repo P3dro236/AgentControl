@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { useI18n } from '../i18n';
 import {
   replaceMarkdownBlockText,
   toggleMarkdownTaskAtLine,
@@ -58,8 +59,8 @@ export function MarkdownEditorPane({
   activePath,
   saving,
   feedback,
-  emptyMessage = 'Selecione um arquivo.',
-  editorAriaLabel = 'Editor de memória Markdown',
+  emptyMessage,
+  editorAriaLabel,
   showPathInToolbar = true,
   extraActions,
   extraBanner,
@@ -74,6 +75,10 @@ export function MarkdownEditorPane({
   onCopyRaw,
   onOpenRelativeLink,
 }: MarkdownEditorPaneProps) {
+  const { t } = useI18n();
+  const resolvedEmptyMessage = emptyMessage ?? t('markdown.selectFile');
+  const resolvedEditorAriaLabel =
+    editorAriaLabel ?? t('markdown.defaultEditorAria');
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirmClosePath, setConfirmClosePath] = useState<string | null>(null);
   const [confirmReloadPath, setConfirmReloadPath] = useState<string | null>(
@@ -138,7 +143,7 @@ export function MarkdownEditorPane({
   if (tabs.length === 0 || !activeTab) {
     return (
       <div className="memory-editor-empty">
-        <p className="diagnostics-message">{emptyMessage}</p>
+        <p className="diagnostics-message">{resolvedEmptyMessage}</p>
       </div>
     );
   }
@@ -146,7 +151,7 @@ export function MarkdownEditorPane({
   return (
     <section
       className="memory-editor-pane"
-      aria-label={editorAriaLabel}
+      aria-label={resolvedEditorAriaLabel}
       onKeyDown={(event) => {
         if (
           (event.ctrlKey || event.metaKey) &&
@@ -159,7 +164,11 @@ export function MarkdownEditorPane({
         }
       }}
     >
-      <div className="memory-tabs" role="tablist" aria-label="Arquivos abertos">
+      <div
+        className="memory-tabs"
+        role="tablist"
+        aria-label={t('markdown.openTabsAria')}
+      >
         {tabs.map((tab, index) => {
           const selected = tab.relativePath === activeTab.relativePath;
           const tabDirty = tab.content !== tab.savedContent;
@@ -221,13 +230,15 @@ export function MarkdownEditorPane({
                       : 'memory-tab-dirty'
                   }
                   aria-hidden="true"
-                  title={tabDirty ? 'Alterações não salvas' : undefined}
+                  title={tabDirty ? t('markdown.unsavedTitle') : undefined}
                 />
               </button>
               <button
                 type="button"
                 className="memory-tab-close"
-                aria-label={`Fechar ${tab.relativePath}`}
+                aria-label={t('markdown.closeTabAria', {
+                  path: tab.relativePath,
+                })}
                 onClick={() => handleRequestClose(tab)}
               >
                 ×
@@ -240,7 +251,7 @@ export function MarkdownEditorPane({
       {confirmClosePath && (
         <div className="memory-confirm-bar" role="alert">
           <span>
-            Descartar alterações em{' '}
+            {t('markdown.discardPromptPrefix')}
             <code className="tabular">{getTabLabel(confirmClosePath)}</code>?
           </span>
           <div className="memory-confirm-actions">
@@ -253,14 +264,14 @@ export function MarkdownEditorPane({
                 onCloseTab(target);
               }}
             >
-              Descartar e fechar
+              {t('markdown.discardAndClose')}
             </button>
             <button
               type="button"
               className="rail-action-btn"
               onClick={() => setConfirmClosePath(null)}
             >
-              Manter aberto
+              {t('markdown.keepOpen')}
             </button>
           </div>
         </div>
@@ -277,7 +288,7 @@ export function MarkdownEditorPane({
             </span>
           )}
           <span className="module-badge tabular">
-            {activeTab.mode === 'visual' ? 'Visual' : 'Raw'}
+            {activeTab.mode === 'visual' ? t('common.visual') : t('common.raw')}
           </span>
           <span
             className={feedback ? 'memory-feedback' : 'memory-feedback sr-only'}
@@ -295,7 +306,7 @@ export function MarkdownEditorPane({
             disabled={activeTab.past.length === 0 || saving}
             onClick={() => onUndo(activeTab.relativePath)}
           >
-            Desfazer
+            {t('markdown.undo')}
           </button>
           <button
             type="button"
@@ -303,14 +314,14 @@ export function MarkdownEditorPane({
             disabled={activeTab.future.length === 0 || saving}
             onClick={() => onRedo(activeTab.relativePath)}
           >
-            Refazer
+            {t('markdown.redo')}
           </button>
           <button
             type="button"
             className="rail-action-btn"
             onClick={() => onCopyRaw(activeTab.relativePath)}
           >
-            Copiar
+            {t('common.copy')}
           </button>
           <button
             type="button"
@@ -318,7 +329,7 @@ export function MarkdownEditorPane({
             disabled={!isDirty || saving}
             onClick={() => onSave(activeTab.relativePath)}
           >
-            {saving ? 'Salvando…' : 'Salvar'}
+            {saving ? t('common.saving') : t('common.save')}
           </button>
 
           <div className="memory-menu-wrap" ref={menuRef}>
@@ -326,7 +337,7 @@ export function MarkdownEditorPane({
               ref={menuTriggerRef}
               type="button"
               className="memory-menu-trigger"
-              aria-label="Mais opções do editor"
+              aria-label={t('markdown.moreOptionsAria')}
               aria-haspopup="menu"
               aria-expanded={menuOpen}
               onClick={() => setMenuOpen((prev) => !prev)}
@@ -345,8 +356,8 @@ export function MarkdownEditorPane({
                   }}
                 >
                   {activeTab.mode === 'visual'
-                    ? 'Alternar para modo Raw'
-                    : 'Alternar para modo Visual'}
+                    ? t('markdown.switchToRaw')
+                    : t('markdown.switchToVisual')}
                 </button>
                 <button
                   type="button"
@@ -362,7 +373,7 @@ export function MarkdownEditorPane({
                     }
                   }}
                 >
-                  Recarregar do disco
+                  {t('markdown.reloadFromDisk')}
                 </button>
               </div>
             )}
@@ -372,10 +383,7 @@ export function MarkdownEditorPane({
 
       {isDirty && confirmReloadPath === activeTab.relativePath && (
         <div className="memory-dirty-banner" role="alert">
-          <span>
-            Recarregar do disco substituirá as alterações não salvas (o texto
-            anterior ficará disponível em Desfazer).
-          </span>
+          <span>{t('markdown.reloadConfirmText')}</span>
           <div className="memory-dirty-actions">
             <button
               type="button"
@@ -386,14 +394,14 @@ export function MarkdownEditorPane({
                 onReload(activeTab.relativePath);
               }}
             >
-              Confirmar recarga
+              {t('markdown.confirmReload')}
             </button>
             <button
               type="button"
               className="rail-action-btn"
               onClick={() => setConfirmReloadPath(null)}
             >
-              Cancelar
+              {t('common.cancel')}
             </button>
           </div>
         </div>
@@ -405,7 +413,9 @@ export function MarkdownEditorPane({
         {activeTab.mode === 'raw' ? (
           <textarea
             className="memory-raw-textarea tabular"
-            aria-label={`Editor Markdown Raw de ${activeTab.relativePath}`}
+            aria-label={t('markdown.rawEditorAria', {
+              path: activeTab.relativePath,
+            })}
             value={activeTab.content}
             spellCheck={false}
             onChange={(event) =>
