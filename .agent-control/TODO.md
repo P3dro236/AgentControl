@@ -24,6 +24,7 @@ Somente o que está aberto. O que já foi entregue está em [IMPLEMENTATION_HIST
 
 ## Dívida técnica
 
+- [ ] Traduzir o resumo "Delegação: ..." quando o aplicativo está em inglês (`src/core/domain/session-graph.ts`).
 - [ ] Dividir `src/main/ipc-handlers.ts` por domínio. Tem mais de 3 mil linhas.
 - [ ] Separar funções menores em `src/core/domain/session-graph.ts`.
 - [ ] Remover o arquivo temporário quando `closeSync` falhar em `src/infrastructure/filesystem/safe-export-writer.ts`.
