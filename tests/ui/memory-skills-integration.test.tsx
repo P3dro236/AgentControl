@@ -12,6 +12,7 @@ import {
   BUILTIN_AI_PROVIDERS,
   createDefaultAiConfig,
 } from '../../src/core/domain/ai';
+import { DEFAULT_USAGE_SETTINGS } from '../../src/core/domain/usage-settings';
 import { IntegrationPanel } from '../../src/modules/monitoring/IntegrationPanel';
 import {
   MonitoringStage,
@@ -167,6 +168,14 @@ function createBridge(
     }),
     getTheme: vi.fn().mockResolvedValue({ ok: true, data: { theme: 'dark' } }),
     setTheme: vi.fn().mockResolvedValue({ ok: true, data: { theme: 'dark' } }),
+    getUsageSettings: vi.fn().mockResolvedValue({
+      ok: true,
+      data: { settings: DEFAULT_USAGE_SETTINGS, observedModels: [] },
+    }),
+    saveUsageSettings: vi.fn().mockImplementation(async (settings) => ({
+      ok: true,
+      data: { settings, observedModels: [] },
+    })),
     getLocale: vi
       .fn()
       .mockResolvedValue({ ok: true, data: { locale: 'pt-BR' } }),

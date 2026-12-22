@@ -26,6 +26,7 @@ import {
   ListSessionsUseCase,
   QueryEventsUseCase,
 } from '../core/use-cases/query-events';
+import { SessionInsightsReader } from '../core/use-cases/session-insights';
 import { SafeStorageCredentialStore } from '../infrastructure/credentials';
 import {
   inspectSqliteStorageBytes,
@@ -148,7 +149,11 @@ export function bootstrapMainRuntime(
     persistence.events,
   );
   const queryEvents = new QueryEventsUseCase(persistence.events);
-  const getSessionGraph = new GetSessionGraphUseCase(persistence);
+  const sessionInsights = new SessionInsightsReader(persistence);
+  const getSessionGraph = new GetSessionGraphUseCase(
+    persistence,
+    sessionInsights,
+  );
   const getHistoryOverview = new GetProjectHistoryOverviewUseCase(
     persistence.projects,
     persistence.sessions,
@@ -158,6 +163,7 @@ export function bootstrapMainRuntime(
     persistence.projects,
     persistence.sessions,
     persistence.history,
+    { insights: sessionInsights },
   );
   const searchHistoryEvents = new SearchHistoryEventsUseCase(
     persistence.projects,

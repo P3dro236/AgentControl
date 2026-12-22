@@ -21,6 +21,7 @@ import {
   normalizeProjectRelativePath,
   type ProjectRootPaths,
 } from './session-graph';
+import type { SessionInsights } from './session-usage';
 
 export {
   buildComparisonMarkdownReport,
@@ -218,6 +219,11 @@ export interface SessionComparisonReport {
   readonly base: SessionAnalyticsSummary;
   readonly candidate: SessionAnalyticsSummary;
   readonly deltas: SessionComparisonDeltas;
+  /** Consumo e loops das duas execuções, com os subagentes delas. */
+  readonly insights?: {
+    readonly base: SessionInsights;
+    readonly candidate: SessionInsights;
+  };
   readonly toolComparisons: readonly ToolComparisonRow[];
   readonly files: {
     readonly shared: readonly string[];
@@ -1033,6 +1039,7 @@ export interface CompareSessionExecutionsInput {
   readonly candidateFacts: readonly AnalyticsEventFact[];
   readonly isTruncatedBase?: boolean;
   readonly isTruncatedCandidate?: boolean;
+  readonly insights?: SessionComparisonReport['insights'];
   readonly generatedAt?: string;
   readonly locale?: AppLocaleId;
 }
@@ -1230,6 +1237,7 @@ export function compareSessionExecutions(
     base: baseBundle.summary,
     candidate: candBundle.summary,
     deltas,
+    ...(input.insights ? { insights: input.insights } : {}),
     toolComparisons,
     files: { shared, onlyBase, onlyCandidate },
     caveats,

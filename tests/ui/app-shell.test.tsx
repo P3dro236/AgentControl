@@ -14,6 +14,7 @@ import {
   BUILTIN_AI_PROVIDERS,
   createDefaultAiConfig,
 } from '../../src/core/domain/ai';
+import { DEFAULT_USAGE_SETTINGS } from '../../src/core/domain/usage-settings';
 import { ProjectFilesPanel } from '../../src/modules/files/ProjectFilesPanel';
 import type {
   AgentControlBridge,
@@ -166,6 +167,14 @@ function createBridge(
     setTheme: vi.fn().mockImplementation(async ({ theme }) => ({
       ok: true,
       data: { theme },
+    })),
+    getUsageSettings: vi.fn().mockResolvedValue({
+      ok: true,
+      data: { settings: DEFAULT_USAGE_SETTINGS, observedModels: [] },
+    }),
+    saveUsageSettings: vi.fn().mockImplementation(async (settings) => ({
+      ok: true,
+      data: { settings, observedModels: [] },
     })),
     getLocale: vi
       .fn()
@@ -3233,6 +3242,7 @@ describe('App shell da Fase 1', () => {
     const sectionTops: Record<string, number> = {
       'options-section-capture': 100,
       'options-section-general': 400,
+      'options-section-usage': 560,
       'options-section-ai': 700,
       'options-section-credentials': 1020,
       'options-section-diagnostics': 1350,

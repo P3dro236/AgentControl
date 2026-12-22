@@ -1,5 +1,7 @@
 import { GRAPH_LAYOUT_SPECS } from '../../core/domain/session-graph';
+import { formatTokenCount } from '../../core/domain/usage-format';
 import {
+  ChartIcon,
   FitViewIcon,
   GridSnapIcon,
   ResetLayoutIcon,
@@ -60,6 +62,8 @@ interface GraphToolbarProps {
   readonly onFitToView: () => void;
   readonly onRefresh: () => void;
   readonly onClearSession?: () => void;
+  readonly usageOpen?: boolean;
+  readonly onToggleUsage?: () => void;
 }
 
 function statusLabelKey(state: SessionGraphModel['state']): TranslationKey {
@@ -94,8 +98,12 @@ export function GraphToolbar({
   onFitToView,
   onRefresh,
   onClearSession,
+  usageOpen = false,
+  onToggleUsage,
 }: GraphToolbarProps) {
   const { locale, t } = useI18n();
+  const usage = graph?.insights?.usage;
+  const loopCount = graph?.insights?.loops.length ?? 0;
   return (
     <div className="graph-toolbar">
       <div className="graph-toolbar-left">
@@ -239,6 +247,36 @@ export function GraphToolbar({
             <FitViewIcon size={13} />
           </button>
         </div>
+
+        {onToggleUsage && graph?.session && (
+          <button
+            type="button"
+            className={
+              usageOpen
+                ? 'rail-action-btn graph-tool-btn graph-usage-btn graph-snap-btn--active'
+                : 'rail-action-btn graph-tool-btn graph-usage-btn'
+            }
+            aria-pressed={usageOpen}
+            title={t('usage.openTitle')}
+            onClick={onToggleUsage}
+          >
+            <ChartIcon size={13} />
+            <span>
+              {t('usage.heading')}
+              {usage && (
+                <span className="tabular">
+                  {' '}
+                  {formatTokenCount(usage.total.totalTokens, locale)}
+                </span>
+              )}
+            </span>
+            {loopCount > 0 && (
+              <span className="graph-usage-loops tabular">
+                ↻ {t('usage.loopCount', { count: loopCount })}
+              </span>
+            )}
+          </button>
+        )}
 
         <button
           type="button"

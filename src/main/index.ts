@@ -137,6 +137,7 @@ function startApplication(): void {
           }),
       },
       preferences: activeRuntime.persistence.preferences,
+      listUsageModels: () => activeRuntime.persistence.usage.listModels(),
       onThemeChanged: (theme) => {
         currentTheme = theme;
         nativeTheme.themeSource = theme;

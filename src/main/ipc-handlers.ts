@@ -74,6 +74,7 @@ import {
   isAppThemeId,
   parseAppTheme,
 } from '../core/domain/theme';
+import { parseUsageSettings } from '../core/domain/usage-settings';
 import {
   EVENT_FIDELITIES,
   type EventFidelity,
@@ -98,6 +99,10 @@ import type {
   RelocateProjectUseCase,
   UpdateProjectMemoryLocationUseCase,
 } from '../core/use-cases/manage-projects';
+import {
+  loadUsageSettings,
+  saveUsageSettings,
+} from '../core/use-cases/manage-usage-settings';
 import type {
   ListSessionsUseCase,
   QueryEventsUseCase,
@@ -335,6 +340,7 @@ export interface IpcHandlersDependencies {
   readonly getSessionGraph?: GetSessionGraphUseCase;
   readonly history?: HistoryIpcDependencies;
   readonly preferences?: PreferencesRepositoryPort;
+  readonly listUsageModels?: () => readonly string[];
   readonly onThemeChanged?: (theme: AppThemeId) => void;
   readonly listProjectFiles?: (project: ProjectRecord) => ProjectFileTree;
   readonly getProjectFileDiff?: (
@@ -1195,6 +1201,38 @@ export function registerIpcHandlers(
         const locale = payload.locale;
         preferences.set(APP_LOCALE_PREF_KEY, locale, new Date().toISOString());
         return { ok: true, data: { locale } };
+      },
+    );
+
+    const describeUsageSettings = () => ({
+      settings: loadUsageSettings(preferences),
+      observedModels: deps.listUsageModels?.() ?? [],
+    });
+    registerAuthorizedHandler(
+      IPC_CHANNELS.USAGE_GET_SETTINGS,
+      options,
+      logError,
+      'USAGE_SETTINGS_GET_ERROR',
+      'Falha ao consultar as opções de consumo.',
+      (args) =>
+        args.length > 0
+          ? invalidArgsResult('Este canal não aceita argumentos.')
+          : { ok: true, data: describeUsageSettings() },
+    );
+
+    registerAuthorizedHandler(
+      IPC_CHANNELS.USAGE_SAVE_SETTINGS,
+      options,
+      logError,
+      'USAGE_SETTINGS_SAVE_ERROR',
+      'Falha ao salvar as opções de consumo.',
+      (args) => {
+        const settings = args.length === 1 ? parseUsageSettings(args[0]) : null;
+        if (!settings) {
+          return invalidArgsResult('Preços ou limites de consumo inválidos.');
+        }
+        saveUsageSettings(preferences, settings, new Date().toISOString());
+        return { ok: true, data: describeUsageSettings() };
       },
     );
   }

@@ -21,6 +21,7 @@ import type {
   ProjectRepositoryPort,
   SessionRepositoryPort,
 } from '../ports/persistence-port';
+import type { SessionInsightsReader } from './session-insights';
 
 export class HistoryAnalyticsError extends Error {
   readonly code: string;
@@ -105,17 +106,22 @@ export class CompareSessionsUseCase {
   readonly #sessions: SessionRepositoryPort;
   readonly #history: HistoryRepositoryPort;
   readonly #maxEvents: number;
+  readonly #insights?: SessionInsightsReader;
 
   constructor(
     projects: ProjectRepositoryPort,
     sessions: SessionRepositoryPort,
     history: HistoryRepositoryPort,
-    options: { readonly maxEvents?: number } = {},
+    options: {
+      readonly maxEvents?: number;
+      readonly insights?: SessionInsightsReader;
+    } = {},
   ) {
     this.#projects = projects;
     this.#sessions = sessions;
     this.#history = history;
     this.#maxEvents = options.maxEvents ?? MAX_ANALYTICS_EVENTS;
+    this.#insights = options.insights;
   }
 
   execute(
@@ -171,6 +177,17 @@ export class CompareSessionsUseCase {
       candidateFacts: candRes.facts,
       isTruncatedBase: baseRes.isTruncated,
       isTruncatedCandidate: candRes.isTruncated,
+      ...(this.#insights
+        ? {
+            insights: {
+              base: this.#insights.read({ project, session: baseSession }),
+              candidate: this.#insights.read({
+                project,
+                session: candidateSession,
+              }),
+            },
+          }
+        : {}),
       generatedAt,
       locale,
     });

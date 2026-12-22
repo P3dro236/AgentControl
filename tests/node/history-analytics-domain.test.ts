@@ -166,7 +166,7 @@ describe('history-analytics domain', () => {
     });
     expect(overview.improvementRecommendations[0]?.priority).toBe('alta');
     expect(overview.markdownReport).toContain('Plano de Melhoria');
-    expect(overview.markdownReport).toContain('tokens, custo estimado');
+    expect(overview.markdownReport).toContain('tokens e custo estimado');
   });
 
   it('compares two sessions with deltas, file overlap, caveats, and regression plan', () => {

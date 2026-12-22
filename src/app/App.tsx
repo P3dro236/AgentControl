@@ -1005,6 +1005,7 @@ export function App() {
             onInspectSessionInGraph={handleInspectSessionInGraph}
             onSessionDeleted={handleSessionDeleted}
             onOpenCaptureOptions={() => openOptions('capture')}
+            onOpenUsageOptions={() => openOptions('usage')}
             onAddFirstProject={
               projectsState === 'ready' && projects.length === 0
                 ? () => {

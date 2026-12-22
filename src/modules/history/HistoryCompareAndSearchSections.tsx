@@ -4,6 +4,10 @@ import {
   UNASSIGNED_SESSION_FILTER,
 } from '../../core/domain/history-analytics';
 import {
+  buildUsageComparisonRows,
+  type UsageComparisonMetric,
+} from '../../core/domain/usage-format';
+import {
   EVENT_FIDELITIES,
   type EventFidelity,
 } from '../../core/events/canonical-event';
@@ -15,6 +19,7 @@ import {
   getEventFidelityLabel,
   getRecommendationPriorityLabel,
   getSessionStatusLabel,
+  type TranslationKey,
   useI18n,
 } from '../../shared/i18n';
 import type {
@@ -23,6 +28,15 @@ import type {
   SessionComparisonReport,
 } from '../../shared/ipc/contracts';
 import { formatShortIso, summarizeEvent } from './history-formatters';
+
+const USAGE_METRIC_KEYS: Readonly<
+  Record<UsageComparisonMetric, TranslationKey>
+> = {
+  tokens: 'history.metric.tokens',
+  cost: 'history.metric.cost',
+  loops: 'history.metric.loops',
+  loopTokens: 'history.metric.loopTokens',
+};
 
 interface HistoryCompareSectionProps {
   readonly sessions: ProjectAnalyticsOverview['sessions'];
@@ -54,6 +68,13 @@ export function HistoryCompareSection({
     formatSignedDurationMsLocale(locale, deltaMs);
   const formatSignedNumber = (delta: number) =>
     formatSignedNumberLocale(locale, delta);
+  const usageRows = comparison?.insights
+    ? buildUsageComparisonRows(
+        comparison.insights.base,
+        comparison.insights.candidate,
+        locale,
+      )
+    : [];
   return (
     <div className="history-section-stack">
       <div className="history-compare-controls">
@@ -262,6 +283,26 @@ export function HistoryCompareSection({
                       {formatSignedNumber(comparison.deltas.fileChangeDelta)}
                     </td>
                   </tr>
+                  {usageRows.map((row) => (
+                    <tr key={row.metric}>
+                      <th scope="row">{t(USAGE_METRIC_KEYS[row.metric])}</th>
+                      <td className="num tabular">
+                        {row.base ?? t('usage.noDataShort')}
+                      </td>
+                      <td className="num tabular">
+                        {row.candidate ?? t('usage.noDataShort')}
+                      </td>
+                      <td
+                        className={
+                          row.isWorse && row.metric !== 'tokens'
+                            ? 'num tabular history-text-warn'
+                            : 'num tabular'
+                        }
+                      >
+                        {row.delta ?? '—'}
+                      </td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </section>

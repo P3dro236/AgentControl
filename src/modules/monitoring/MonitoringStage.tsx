@@ -2,6 +2,7 @@ import {
   type CSSProperties,
   type KeyboardEvent,
   type ReactNode,
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -36,6 +37,7 @@ import {
 } from '../graph/SessionGraphCanvas';
 import { HistoryWorkspacePanel } from '../history/HistoryWorkspacePanel';
 import { SkillsWorkspacePanel } from '../skills/SkillsWorkspacePanel';
+import { UsagePanel } from '../usage/UsagePanel';
 import { HarnessEventsSection } from './HarnessEventsSection';
 import { IntegrationPanel } from './IntegrationPanel';
 
@@ -114,6 +116,7 @@ interface MonitoringStageProps {
   readonly onInspectSessionInGraph?: (sessionId: string) => void;
   readonly onSessionDeleted?: (sessionId: string) => void;
   readonly onOpenCaptureOptions?: () => void;
+  readonly onOpenUsageOptions?: () => void;
   /** Informado apenas quando ainda não há projetos cadastrados. */
   readonly onAddFirstProject?: () => void;
 }
@@ -181,6 +184,7 @@ export function MonitoringStage({
   onInspectSessionInGraph,
   onSessionDeleted,
   onOpenCaptureOptions,
+  onOpenUsageOptions,
   onAddFirstProject,
 }: MonitoringStageProps) {
   const { t } = useI18n();
@@ -226,9 +230,31 @@ export function MonitoringStage({
           );
         })()));
 
+  // O inspetor cobre o painel de consumo; ao fechá-lo, o painel volta.
+  const [usageOpen, setUsageOpen] = useState(false);
+  const [timelineFocus, setTimelineFocus] = useState<string | null>(null);
+  const usageVisible =
+    activeTab === 'graph' &&
+    usageOpen &&
+    !inspectorVisible &&
+    Boolean(graph?.session);
+  const rightPanelVisible = inspectorVisible || usageVisible;
+  const closeUsage = useCallback(() => {
+    setUsageOpen(false);
+    setTimelineFocus(null);
+  }, []);
+  const toggleUsage = () => {
+    if (usageVisible) {
+      closeUsage();
+      return;
+    }
+    setSelection(null);
+    setUsageOpen(true);
+  };
+
   useEffect(() => {
-    onRightSidebarWidthChange?.(inspectorVisible ? inspectorResize.width : 0);
-  }, [inspectorVisible, inspectorResize.width, onRightSidebarWidthChange]);
+    onRightSidebarWidthChange?.(rightPanelVisible ? inspectorResize.width : 0);
+  }, [rightPanelVisible, inspectorResize.width, onRightSidebarWidthChange]);
   const tabRefs = useRef<
     Partial<Record<WorkspaceTab, HTMLButtonElement | null>>
   >({});
@@ -387,10 +413,12 @@ export function MonitoringStage({
                 onChangeLayout={onChangeGraphLayout}
                 onRefresh={onRefreshEvents}
                 onClearSession={graph?.session ? onClearSession : undefined}
+                usageOpen={usageVisible}
+                onToggleUsage={toggleUsage}
                 onOpenIntegration={() => onChangeTab('integration')}
                 onAddFirstProject={onAddFirstProject}
               />
-              {inspectorVisible && graph && selection && (
+              {rightPanelVisible && graph && (
                 <>
                   <PanelResizeHandle
                     side="right"
@@ -407,14 +435,30 @@ export function MonitoringStage({
                     }}
                     onReset={inspectorResize.resetWidth}
                   />
-                  <GraphInspectorPanel
-                    key={selection.id}
-                    graph={graph}
-                    selection={selection}
-                    escapeDisabled={optionsOpen}
-                    onClose={() => setSelection(null)}
-                    onOpenFileDiff={onOpenFileDiff}
-                  />
+                  {inspectorVisible && selection ? (
+                    <GraphInspectorPanel
+                      key={selection.id}
+                      graph={graph}
+                      selection={selection}
+                      escapeDisabled={optionsOpen}
+                      onClose={() => setSelection(null)}
+                      onOpenFileDiff={onOpenFileDiff}
+                    />
+                  ) : (
+                    <UsagePanel
+                      graph={graph}
+                      focusedEventId={timelineFocus}
+                      escapeDisabled={optionsOpen}
+                      onFocusEvent={setTimelineFocus}
+                      onSelect={setSelection}
+                      onOpenSession={(sessionId, eventId) => {
+                        setTimelineFocus(eventId ?? null);
+                        onInspectSessionInGraph?.(sessionId);
+                      }}
+                      onOpenSettings={onOpenUsageOptions}
+                      onClose={closeUsage}
+                    />
+                  )}
                 </>
               )}
             </div>

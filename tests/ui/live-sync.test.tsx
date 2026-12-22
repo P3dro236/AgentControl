@@ -8,6 +8,7 @@ import {
 } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/app/App';
+import { DEFAULT_USAGE_SETTINGS } from '../../src/core/domain/usage-settings';
 import type { AgentControlBridge } from '../../src/shared/ipc/contracts';
 
 /** Só o Antigravity está habilitado; os demais harnesses respondem sem integração. */
@@ -135,6 +136,14 @@ function createLiveSyncBridge(
     }),
     getTheme: vi.fn().mockResolvedValue({ ok: true, data: { theme: 'dark' } }),
     setTheme: vi.fn().mockResolvedValue({ ok: true, data: { theme: 'dark' } }),
+    getUsageSettings: vi.fn().mockResolvedValue({
+      ok: true,
+      data: { settings: DEFAULT_USAGE_SETTINGS, observedModels: [] },
+    }),
+    saveUsageSettings: vi.fn().mockImplementation(async (settings) => ({
+      ok: true,
+      data: { settings, observedModels: [] },
+    })),
     getLocale: vi
       .fn()
       .mockResolvedValue({ ok: true, data: { locale: 'pt-BR' } }),
