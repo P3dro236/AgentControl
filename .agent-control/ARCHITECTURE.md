@@ -92,7 +92,7 @@ Contrato `HarnessAdapterPort`, em `src/core/ports/adapter-port.ts` ([docs/integr
 - Canais IPC ativos da Fase 5 (total de 39 invoke + 1 push): `skills:{list,read,create,write,duplicate,delete,transfer,import,export}`, `skills:terminal:{run,write-stdin,cancel,get-state}` (+ push `skills:terminal:event`), `credentials:{status,list,set,delete}` (write-only, sem `credentials:get`).
 - Canais IPC ativos da Fase 6 (total de 46 invoke + 1 push): `ai:{get-config,set-config,list-models,generate-skill-questions,generate-skill-markdown,edit-markdown,cancel}` (4 chamadas externas exigindo `confirmed === true`, allowlist fixa HTTPS no `main`, `store: false`, `safeAiLogger`).
 - Canais IPC ativos da Fase 7 (total de 53 invoke + 1 push): `history:{get-overview,compare-sessions,search-events,get-storage-info,export-report,export-project-json,delete-session}` (`delete-session` exige `confirmed === true`; `export-*` usa diálogos nativos no `main` e escrita atômica `.tmp` + `renameSync`).
-- Desde então entraram canais de tema, idioma, troca de pasta do projeto e integrações do Claude Code e do Codex. Entraram também `usage:get-settings` e `usage:save-settings`. Total atual: 70 invoke + 1 push. Os totais das linhas acima são os de cada fase.
+- Desde então entraram canais de tema, idioma, troca de pasta do projeto e integrações do Claude Code e do Codex. Entraram também `usage:get-settings`, `usage:save-settings` e `usage:get-overview`. Total atual: 71 invoke + 1 push. Os totais das linhas acima são os de cada fase.
 
 ## Modelo Canônico de Eventos (Conceitual)
 

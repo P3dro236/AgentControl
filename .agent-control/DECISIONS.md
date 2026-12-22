@@ -136,6 +136,6 @@ Este documento registra **apenas** decisões de arquitetura, produto e processo 
 
 ## DEC-023 — Consumo de Tokens e Detecção de Loops
 - **Status:** Confirmada pelo mantenedor em 2026-12-22
-- **Decisão:** Gravar o consumo informado por cada ferramenta e apontar trechos repetitivos. Nenhum preço vem no aplicativo e nenhum consumo é estimado.
+- **Decisão:** Gravar o consumo informado por cada ferramenta e apontar trechos repetitivos. Nenhum preço vem no aplicativo e nenhum consumo é estimado. O painel do fluxograma mostra só a sessão aberta; o total por período fica na aba **Consumo**.
 - **Consequências:** Substitui a parte dos ADRs 0006, 0012 e 0013 que excluía tokens e custo.
 - **Referências:** [ADR-0015](../docs/decisions/ADR-0015-token-usage-and-loop-detection.md).

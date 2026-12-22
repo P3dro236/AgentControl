@@ -2,6 +2,10 @@
 
 Registro cronológico conciso de acontecimentos e marcos técnicos relevantes do projeto. **Não** transforme este arquivo em transcrição integral de conversas.
 
+## 2026-12-22 — Consumo da sessão e consumo total
+- Em uma sessão real do Codex, um pedido simples mostrou 682 mil tokens de cache lido. O valor estava certo: quatro respostas releram cerca de 170 mil tokens de contexto cada. A tela é que não separava isso dos tokens novos.
+- O consumo de um subagente reutilizado ia todo para o primeiro turno; agora segue cada pedido.
+
 ## 2026-12-22 — Consumo por agente e detecção de loops
 - A ideia veio de um comentário no TabNews: ver tokens por subagente e onde a sessão andou em círculos.
 - O consumo sai dos mesmos transcripts, que são relidos uma vez para preencher sessões antigas. O banco passa para `v6`.

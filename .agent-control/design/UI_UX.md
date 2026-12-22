@@ -16,7 +16,7 @@ Este documento registra **somente** decisões de experiência, navegação e flu
 - **Mapa de atalhos de teclado:**
   - `Ctrl+B`: Alternar barra de projetos
   - `Ctrl+.`: Alternar configurações
-  - `Ctrl+1..6`: Trocar aba do palco
+  - `Ctrl+1..7`: Trocar aba do palco
   - `Esc`: Fechar painel ou inspetor
 
 ### Fluxograma de Execução

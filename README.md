@@ -59,11 +59,15 @@ As decisões de arquitetura estão nos [ADRs](docs/README.md#decisões).
 
 ![Fluxograma com tokens e custo em cada agente e o painel Consumo com dois possíveis loops](docs/assets/screenshots/usage-loops.png)
 
-O aplicativo mostra quantos tokens cada agente e cada passo gastaram e aponta trechos repetitivos, como o mesmo arquivo editado várias vezes com o mesmo erro. A imagem usa um projeto e preços fictícios.
+O aplicativo mostra quantos tokens cada agente e cada passo gastaram e aponta trechos repetitivos, como o mesmo arquivo editado várias vezes com o mesmo erro. As imagens usam projetos e preços fictícios.
 
+- O painel aberto no fluxograma mostra só aquela sessão. A aba **Consumo** mostra o total, por período e por projeto.
+- O número em destaque são os tokens novos. O contexto relido do cache aparece à parte, porque cresce com o tamanho da conversa e não com o pedido.
 - O consumo vem dos registros que as ferramentas já gravam. Sem esse dado, a sessão mostra "sem dado".
 - O custo é sempre estimado e só aparece depois que você cadastra os preços em **Opções > Consumo e Loops**. O aplicativo não traz preços.
 - Os limites dos loops são editáveis no mesmo lugar.
+
+![Aba Consumo com o total de sete dias, um gráfico por dia e a divisão por ferramenta, modelo e projeto](docs/assets/screenshots/usage-total.png)
 
 As regras estão no [ADR-0015](docs/decisions/ADR-0015-token-usage-and-loop-detection.md). O código começa em `src/core/domain/session-usage.ts` e `src/core/domain/loop-detection.ts`.
 

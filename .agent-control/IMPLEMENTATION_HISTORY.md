@@ -17,6 +17,12 @@ Registro cronológico das entregas realizadas no projeto. Mantenha novas entrada
 
 ---
 
+## 2026-12-22 — Fase 8: Consumo da Sessão e Consumo Total
+- **Objetivo:** separar o que um pedido gastou do que a conversa já trazia, e mostrar o total por período em um lugar próprio.
+- **Alterações realizadas:** tokens novos como número principal, com o cache relido à parte; painel do fluxograma restrito à sessão aberta; aba **Consumo** com período e projeto; consumo de subagentes reutilizados dividido entre os turnos que os usaram; canal `usage:get-overview`.
+- **Decisões:** itens 6 a 8 do [ADR-0015](../docs/decisions/ADR-0015-token-usage-and-loop-detection.md).
+- **Testes:** `tests/node/session-usage.test.ts`, `tests/node/ipc-handlers.test.ts` e `tests/ui/usage.test.tsx`, além da suíte completa.
+
 ## 2026-12-22 — Fase 8: Consumo por Agente e Detecção de Loops
 - **Objetivo:** mostrar qual agente e qual passo consumiram mais contexto e onde a execução andou em círculos.
 - **Alterações realizadas:** evento `usage.reported` nos três adaptadores e tabela `usage_records`; soma por agente, passo, modelo e turno; preços e limites em Opções; detecção de edição repetida, mesmo erro e vaivém; selo nos nós do grafo, painel de consumo com linha do tempo e linhas novas na comparação.
