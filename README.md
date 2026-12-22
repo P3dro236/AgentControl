@@ -64,6 +64,7 @@ As decisões de arquitetura estão nos [ADRs](docs/README.md#decisões).
 | Apagar o arquivo temporário quando o fechamento falhar na exportação | `src/infrastructure/filesystem/safe-export-writer.ts` |
 | Cobrir symlinks e diretórios no observador de arquivos | `tests/node/file-observer.test.ts` |
 | Cobrir entrada fechada e corte do buffer do terminal | `tests/node/skills-terminal-runner.test.ts` |
+| Traduzir o resumo "Delegação: ..." quando o aplicativo está em inglês | `src/core/domain/session-graph.ts` |
 | Revisar os textos em inglês | `src/shared/i18n/en-US.ts` |
 
 ### Frentes maiores
