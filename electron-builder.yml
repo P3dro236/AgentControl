@@ -19,9 +19,24 @@ electronFuses:
 win:
   icon: build/icon.ico
   target:
+    - target: nsis
+      arch:
+        - x64
+    - target: zip
+      arch:
+        - x64
     - target: portable
       arch:
         - x64
+  artifactName: AgentControl-${version}-portable.${ext}
+nsis:
+  oneClick: true
+  perMachine: false
+  artifactName: AgentControl-${version}-setup.${ext}
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Agent Control
+  deleteAppDataOnUninstall: false
 portable:
   artifactName: AgentControl-${version}-portable.${ext}
   # Workaround for electron-builder@26.18.0 (NsisTarget.js): undefined/false

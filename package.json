@@ -12,7 +12,10 @@
   "scripts": {
     "dev": "electron-vite dev",
     "build": "electron-vite build",
-    "dist:portable": "npm run build && electron-builder --win portable",
+    "dist": "npm run build && node scripts/package-windows.cjs --win nsis zip portable --x64 --publish never",
+    "dist:installer": "npm run build && node scripts/package-windows.cjs --win nsis --x64 --publish never",
+    "dist:zip": "npm run build && node scripts/package-windows.cjs --win zip --x64 --publish never",
+    "dist:portable": "npm run build && node scripts/package-windows.cjs --win portable --x64 --publish never",
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "lint": "biome check src tests electron.vite.config.ts vitest.config.ts",

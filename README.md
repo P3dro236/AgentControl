@@ -5,6 +5,7 @@ Branch de integração com as **últimas alterações validadas** antes de publi
 ## Últimas alterações incorporadas
 
 ### Empacotamento Windows, inspetor e contraste do mapa
+- **Instalador, ZIP e portátil para Windows x64:** `npm run dist` gera em `release/` o instalador por usuário (`AgentControl-0.1.0-setup.exe`), o ZIP para extrair uma única vez (`AgentControl-0.1.0-portable.zip`) e o executável único (`AgentControl-0.1.0-portable.exe`). Cada formato também tem seu script: `dist:installer`, `dist:zip` e `dist:portable`. O empacotamento tenta novamente quando o Windows bloqueia o executável (`EBUSY`). Medições de abertura em [auditoria de abertura](docs/testes/auditoria-startup.md).
 - **Executável standalone portátil (`a42a62a`):** configuração do `electron-builder` (`electron-builder.yml`, script `npm run dist:portable`) gerando `AgentControl-0.1.0-portable.exe` (x64, `asar: true`, `electronFuses` de hardening, `unpackDirName: true`) com o ícone próprio do chapéu de espião (`build/icon.svg`, `build/icon.png`, `build/icon.ico` multi-resolução).
 - **Inspetor do agente simplificado + abas Recebidas/Enviadas (`11f6a3c`, `c6b9dc6`):** remoção da faixa duplicada de chips, filtro e aba `Histórico`; ocultação de abas vazias; ferramentas agrupadas e recolhíveis com um único botão de expandir por chamada; linha de arquivo abrindo diff direto; separação das mensagens em `Recebidas (n)` e `Enviadas (n)` com acessibilidade e estabilidade de foco em grafo ao vivo.
 - **Contraste mais escuro no mapa (`d1cbf44`):** novo token semântico `--color-bg-canvas` (`#070807` no modo escuro e `#dcd8ce` no modo claro) aplicado em `.graph-canvas` e `.graph-canvas--dimmed` para destacar claramente o mapa frente às barras laterais.
@@ -32,7 +33,7 @@ Branch de integração com as **últimas alterações validadas** antes de publi
 
 ## Estado da validação
 
-- **Testes:** 36 suítes / 248 testes passando (`npm run test`).
+- **Testes:** 38 suítes / 260 testes passando (`npm run test`).
 - **Checks:** `npm run lint`, `npm run typecheck` e `npm run build` verdes.
 - **IPC / SQLite:** 55 canais invoke + 1 push (`56` no total) e 4 migrações (`v1`–`v4`).
 
