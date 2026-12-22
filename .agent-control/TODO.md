@@ -9,6 +9,7 @@ Somente o que está aberto. O que já foi entregue está em [IMPLEMENTATION_HIST
 - [ ] Assinar os executáveis do Windows.
 - [ ] Publicar a primeira release.
 - [ ] Verificar lint, typecheck, testes e build automaticamente em cada pull request, no Windows e no Linux.
+- [ ] Conferir consumo e loops com sessões reais das três ferramentas e ajustar os limites padrão se houver alarmes falsos.
 - [ ] Decidir a captura contínua com a interface fechada: bandeja ou apenas retomada por cursor.
 - [ ] Correlacionar delegações quando a ferramenta não fornecer IDs.
 

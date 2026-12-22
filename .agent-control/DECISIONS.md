@@ -133,3 +133,9 @@ Este documento registra **apenas** decisões de arquitetura, produto e processo 
 - **Decisão:** Pastas, arquivos e mensagens de commit usam inglês. O texto da documentação continua em português.
 - **Consequências:** As pastas de `docs/` foram renomeadas e as mensagens dos commits de 2026-12-22 foram traduzidas, o que mudou os hashes desses commits.
 - **Referências:** [docs/README.md](../docs/README.md), [CONTRIBUTING.md](../CONTRIBUTING.md).
+
+## DEC-023 — Consumo de Tokens e Detecção de Loops
+- **Status:** Confirmada pelo mantenedor em 2026-12-22
+- **Decisão:** Gravar o consumo informado por cada ferramenta e apontar trechos repetitivos. Nenhum preço vem no aplicativo e nenhum consumo é estimado.
+- **Consequências:** Substitui a parte dos ADRs 0006, 0012 e 0013 que excluía tokens e custo.
+- **Referências:** [ADR-0015](../docs/decisions/ADR-0015-token-usage-and-loop-detection.md).

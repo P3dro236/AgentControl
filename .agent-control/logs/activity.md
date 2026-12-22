@@ -2,6 +2,11 @@
 
 Registro cronológico conciso de acontecimentos e marcos técnicos relevantes do projeto. **Não** transforme este arquivo em transcrição integral de conversas.
 
+## 2026-12-22 — Consumo por agente e detecção de loops
+- A ideia veio de um comentário no TabNews: ver tokens por subagente e onde a sessão andou em círculos.
+- O consumo sai dos mesmos transcripts, que são relidos uma vez para preencher sessões antigas. O banco passa para `v6`.
+- Edições seguidas do mesmo arquivo só contam como loop quando há uma falha não resolvida entre elas; sem isso, refinar um arquivo seria apontado.
+
 ## 2026-12-22 — Repositório preparado para contribuições
 - Contexto inicial para agentes em `AGENTS.md` e guia para pessoas em `CONTRIBUTING.md`.
 - `CURRENT_STATE.md` e `TODO.md` reescritos só com o que vale hoje; o detalhe das fases segue em `IMPLEMENTATION_HISTORY.md`.

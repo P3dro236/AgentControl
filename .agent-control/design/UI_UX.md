@@ -61,7 +61,7 @@ Este documento registra **somente** decisões de experiência, navegação e flu
 - **Aba `Histórico` (e atalho `Histórico e métricas` no `RightDrawer`):** 4 subvisões em padrão APG (`role="tablist"` / `role="tab"` / `role="tabpanel"` com `tabIndex` rotativo e navegação por `ArrowLeft`, `ArrowRight`, `Home`, `End`): `Visão geral`, `Comparar execuções`, `Pesquisa de eventos` e `Relatório e plano`.
 - **Filtros, retenção e copy sem jargão técnico:** barra de filtros (busca, status, harness, ferramenta, período De/Até, somente falhas), faixa de armazenamento (`Armazenamento local: … · Retenção indefinida`, `Exportar backup (.json)`) e região `role="status"` sempre montada no DOM para feedback de ações.
 - **Hierarquia e clareza:** KPI principal (`Sessões no recorte`) destacado visualmente sobre os indicadores secundários; exclusão de sessão exige confirmação inline clara (`confirmed === true`) sem expor termos internos de implementação.
-- **Transparência de escopo e truncamento:** indica explicitamente que tokens, custo estimado e métricas de skills não são coletados; sinaliza truncamento acima de 25.000 eventos no topo e `— (truncado)` em sessões omitidas.
+- **Transparência de escopo e truncamento:** indica que métricas de skills não são coletadas e que sessões sem medição ficam "sem dado" de consumo; identifica todo custo como estimado; sinaliza truncamento acima de 25.000 eventos no topo e `— (truncado)` em sessões omitidas.
 - **Filtro rápido lateral:** `ProjectsRail` inclui filtro rápido de sessões resetado automaticamente ao trocar de projeto.
 
 ## Pendente (Não Definido Ainda)

@@ -14,6 +14,7 @@ Implementada na Fase 8 por leitura passiva ([ADR-0013](../decisions/ADR-0013-pas
 | Arquivos | `Write`, `Edit` e equivalentes concluídos com sucesso |
 | Subagentes, inclusive aninhados e em segundo plano | pedido `Agent`/`Task`, que já mostra o subagente em espera, e metadados do subagente |
 | Resposta do subagente | `SubagentHandback` ou a última mensagem dele, exibida também na sessão pai |
+| Consumo de tokens e modelo | `message.usage` e `message.model`, uma vez por resposta mesmo que ela ocupe várias linhas ([ADR-0015](../decisions/ADR-0015-token-usage-and-loop-detection.md)) |
 | Fim da sessão | inferido por inatividade |
 
 ## Perfis

@@ -15,6 +15,13 @@ Monitoramento como tela inicial; projetos como unidade central; alternância ent
 - Grafo permanece após conclusão.
 - Seleção de agente abre painel lateral com mensagens, ferramentas, arquivos e histórico.
 
+## Consumo e loops
+- Cada agente mostra tokens, parcela do total e, com preço cadastrado, o custo estimado. Uma barra repete a parcela.
+- O botão **Consumo** abre um painel no lugar do inspetor: total, possíveis loops, agentes, passos que mais consumiram, modelos, turnos e linha do tempo.
+- Clicar em um loop abre a linha do tempo no primeiro evento dele, na sessão do agente que repetiu. O trecho fica marcado por cor, borda e ícone.
+- A comparação de execuções mostra tokens, custo e loops lado a lado, incluindo os subagentes.
+- Preços e limites ficam em **Opções > Consumo e Loops** ([ADR-0015](../decisions/ADR-0015-token-usage-and-loop-detection.md)).
+
 ## Configurabilidade
 Prototipar vários layouts com o mesmo modelo de dados. Usuário escolhe visualização nas configurações (persistida em `app_preferences`). Modos implementados ([ADR-0007](../decisions/ADR-0007-graph-engine-and-layouts.md)): **Hierárquico** (delegação) e **Radial** (hub de ferramentas). Comparar legibilidade de delegação, ida/volta, associação de ferramentas, desempenho e inspeção.
 

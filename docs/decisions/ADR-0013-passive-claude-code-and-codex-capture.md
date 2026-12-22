@@ -1,6 +1,6 @@
 # ADR-0013 — Captura Passiva de Claude Code e Codex por Transcripts Locais (Fase 8)
 
-- Status: Aceito, alterado por [ADR-0014](ADR-0014-transcripts-as-primary-source-and-real-time-capture.md)
+- Status: Aceito, alterado por [ADR-0014](ADR-0014-transcripts-as-primary-source-and-real-time-capture.md) e [ADR-0015](ADR-0015-token-usage-and-loop-detection.md)
 - Decisão: observar o Claude Code e o Codex somente pela leitura incremental dos transcripts JSONL que as duas ferramentas já gravam no computador, sem hooks, regras ou qualquer escrita em arquivos do projeto ou do harness.
 
 ## Contexto
