@@ -1,6 +1,6 @@
 {
   "name": "agent-control",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Aplicativo desktop local-first para observabilidade de agentes de programacao, memoria Markdown e gerenciamento de skills",
   "author": "Pedro Henrique Gonçalves",
