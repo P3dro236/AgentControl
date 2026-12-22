@@ -13,6 +13,7 @@ import {
   shapeToolOutput,
   trimNonEmpty,
 } from '../transcript/shaping';
+import { readTokenUsage } from '../transcript/usage';
 
 export const CLAUDE_CODE_ADAPTER_VERSION = '0.2.0';
 
@@ -235,7 +236,6 @@ function translateRecord(
     return [];
   }
 
-  // `message.usage` (tokens) é intencionalmente ignorado.
   const message = isPlainObject(raw.message) ? raw.message : {};
   const occurredAt =
     parseOptionalIso(trimNonEmpty(raw.timestamp)) ?? receivedAt;
@@ -353,6 +353,22 @@ function translateRecord(
     if (state.failed) {
       state.failed = false;
       state.turnClosed = false;
+    }
+
+    const rawUsage = isPlainObject(message.usage) ? message.usage : {};
+    const usage = readTokenUsage({
+      input: rawUsage.input_tokens,
+      output: rawUsage.output_tokens,
+      cacheRead: rawUsage.cache_read_input_tokens,
+      cacheCreation: rawUsage.cache_creation_input_tokens,
+    });
+    if (usage) {
+      // Uma resposta ocupa várias linhas, todas com o mesmo `message.id` e o consumo dela.
+      emit(
+        `usage:${trimNonEmpty(message.id) ?? recordId}`,
+        CANONICAL_EVENT_TYPES.USAGE_REPORTED,
+        { ...usage, ...(model ? { model } : {}) },
+      );
     }
 
     const blocks = contentBlocks(message.content);

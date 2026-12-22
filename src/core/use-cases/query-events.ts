@@ -10,6 +10,7 @@ import {
   findTurnIndicesWithRunningChildren,
   normalizeDelegationLinks,
 } from '../domain/session-delegations';
+import type { KnownSubagentMetadata } from '../domain/session-graph';
 import {
   buildTurnWindows,
   compareChronologicalRefs,
@@ -103,6 +104,38 @@ export function loadSessionDelegations(
     }
   }
   return normalizeDelegationLinks(rawLinks);
+}
+
+function readTrimmed(value: unknown): string | undefined {
+  const trimmed = typeof value === 'string' ? value.trim() : '';
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+/** Papel e tipo dos subagentes que `sessionId` criou, pelos eventos de delegação. */
+export function loadKnownSubagentLabels(
+  events: EventRepositoryPort,
+  projectId: string,
+  sessionId: string,
+): ReadonlyMap<string, KnownSubagentMetadata> {
+  const labels = new Map<string, KnownSubagentMetadata>();
+  const delegations = queryAllEventsByType(
+    events,
+    projectId,
+    CANONICAL_EVENT_TYPES.AGENT_DELEGATED,
+    sessionId,
+  );
+  for (const { event } of delegations) {
+    const childId = readTrimmed(event.data.toAgentId);
+    const role = readTrimmed(event.data.role);
+    const typeName = readTrimmed(event.data.typeName);
+    if (childId && (role || typeName)) {
+      labels.set(childId, {
+        ...(role ? { label: role } : {}),
+        ...(typeName ? { sublabel: typeName } : {}),
+      });
+    }
+  }
+  return labels;
 }
 
 export function loadUserPromptEvents(

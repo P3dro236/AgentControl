@@ -11,6 +11,7 @@ import type {
 } from '../domain/integration';
 import type { ProjectRecord } from '../domain/project';
 import type { SessionRecord } from '../domain/session';
+import type { UsageRecord } from '../domain/session-usage';
 import type { DatabaseHealth } from '../domain/system-status';
 import type { CanonicalEvent } from '../events/canonical-event';
 
@@ -94,6 +95,20 @@ export interface EventRepositoryPort {
   ): ReadonlyMap<string, SessionVisibilityStats>;
 }
 
+export interface UsageRepositoryPort {
+  /**
+   * Grava o consumo de uma resposta. O harness pode repetir a mesma resposta com contagens
+   * maiores enquanto ela é escrita: vale a maior. Devolve `false` quando nada mudou.
+   */
+  record(event: CanonicalEvent, dedupKey: string): boolean;
+  listBySessions(
+    projectId: string,
+    sessionIds: readonly string[],
+  ): readonly UsageRecord[];
+  /** Modelos com consumo registrado, para o cadastro de preços. */
+  listModels(): readonly string[];
+}
+
 export interface CursorRepositoryPort {
   findByKey(sourceKey: string): IngestionCursor | null;
   save(cursor: IngestionCursor): void;
@@ -121,6 +136,7 @@ export interface PersistencePort extends HealthReadablePort {
   readonly projects: ProjectRepositoryPort;
   readonly sessions: SessionRepositoryPort;
   readonly events: EventRepositoryPort;
+  readonly usage: UsageRepositoryPort;
   readonly cursors: CursorRepositoryPort;
   readonly integrations: IntegrationRepositoryPort;
   readonly preferences: PreferencesRepositoryPort;

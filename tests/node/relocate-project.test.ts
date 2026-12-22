@@ -149,7 +149,7 @@ describe('troca da pasta do projeto', () => {
     });
     // Mesmo sem os cursores, reler os transcripts não duplica eventos.
     for (const id of [SESSION, '01a29b61-d393-7361-a908-067ce43069bc']) {
-      const key = `codex:transcript:${target.id}:${id}`;
+      const key = `codex:transcript:v2:${target.id}:${id}`;
       const cursor = context.persistence.cursors.findByKey(key);
       expect(cursor).not.toBeNull();
       if (cursor) {

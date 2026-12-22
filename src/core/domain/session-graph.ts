@@ -13,6 +13,7 @@ import { type AppLocaleId, DEFAULT_APP_LOCALE } from './locale';
 import { cleanOptionalMessageText } from './message-text';
 import type { SessionRecord, SessionStatus } from './session';
 import { compareChronologicalRefs, toChronologicalRef } from './session-turns';
+import type { SessionInsights } from './session-usage';
 
 export const GRAPH_LAYOUT_IDS = ['hierarchy', 'radial'] as const;
 
@@ -170,6 +171,8 @@ export interface SessionGraphModel {
   readonly messages: readonly GraphMessageItem[];
   readonly fileChanges: readonly GraphFileChangeItem[];
   readonly timeline: readonly GraphTimelineItem[];
+  /** Consumo e loops da sessão, com os subagentes dela. */
+  readonly insights?: SessionInsights;
 }
 
 export interface KnownSubagentMetadata {

@@ -706,7 +706,7 @@ describe('Codex ao vivo', () => {
     writer.say('Olá');
     context.sync();
     const before = context.events(PARENT).length;
-    const key = `claude-code:transcript:v2:${context.project.id}:${PARENT}`;
+    const key = `claude-code:transcript:v3:${context.project.id}:${PARENT}`;
     const cursor = context.persistence.cursors.findByKey(key);
     if (!cursor) {
       throw new Error('O cursor deveria existir.');
@@ -749,9 +749,7 @@ describe('Codex ao vivo', () => {
       context.sync();
       const suffix = `${context.project.id}:${sessionId}`;
       const current = cursors.findByKey(
-        isCodex
-          ? `codex:transcript:${suffix}`
-          : `${harness}:transcript:v2:${suffix}`,
+        `${harness}:transcript:${isCodex ? 'v2' : 'v3'}:${suffix}`,
       );
       if (!current) {
         throw new Error('O cursor deveria existir.');

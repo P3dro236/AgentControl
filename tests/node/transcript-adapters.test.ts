@@ -172,6 +172,14 @@ function fileChanges(context: Context, sessionId: string) {
     .sort();
 }
 
+function usageRecords(context: Context) {
+  const { persistence, project } = context;
+  return persistence.usage.listBySessions(
+    project.id,
+    persistence.sessions.listByProject(project.id).map(({ id }) => id),
+  );
+}
+
 function delegations(context: Context) {
   return context
     .events()
@@ -211,7 +219,7 @@ describe.each([
     expect(adapter.detect().detected).toBe(true);
   });
 
-  it('é idempotente, retoma após reinício e nunca coleta tokens', () => {
+  it('é idempotente, retoma após reinício e guarda os tokens fora dos eventos', () => {
     const context = setup(harness, [fixture]);
     context.enable('diagnostic');
     const first = context.adapter.syncProject(context.project);
@@ -221,14 +229,17 @@ describe.each([
       duplicatesSkipped: 0,
     });
     const count = context.events().length;
-    expect(first.eventsAccepted).toBe(count);
+    const responses = usageRecords(context).length;
+    expect(responses).toBeGreaterThan(0);
+    expect(first.eventsAccepted).toBe(count + responses);
     expect(
       context.createAdapter().syncProject(context.project).eventsAccepted,
     ).toBe(0);
     expect(context.events()).toHaveLength(count);
     expect(JSON.stringify(context.events())).not.toMatch(
-      /input_tokens|output_tokens|total_tokens/,
+      /input_tokens|output_tokens|total_tokens|inputTokens/,
     );
+    expect(usageRecords(context)).toHaveLength(responses);
   });
 
   it('produz o mesmo resultado lendo linha a linha com reinícios', () => {

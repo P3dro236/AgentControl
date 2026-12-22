@@ -7,7 +7,6 @@ import {
   computeDescendantEffectiveStatuses,
 } from '../domain/session-delegations';
 import {
-  type KnownSubagentMetadata,
   projectSessionGraph,
   type SessionGraphModel,
 } from '../domain/session-graph';
@@ -24,10 +23,11 @@ import {
 import { CANONICAL_EVENT_TYPES } from '../events/canonical-event';
 import type { PersistencePort } from '../ports/persistence-port';
 import {
+  loadKnownSubagentLabels,
   loadSessionDelegations,
   loadUserPromptEvents,
-  queryAllEventsByType,
 } from './query-events';
+import { SessionInsightsReader } from './session-insights';
 
 const PAGE_SIZE = 500;
 const MAX_SESSION_GRAPH_EVENTS = 5_000;
@@ -57,9 +57,14 @@ function comparableMessageText({ event }: PersistedEvent): string {
 
 export class GetSessionGraphUseCase {
   readonly #persistence: PersistencePort;
+  readonly #insights: SessionInsightsReader;
 
-  constructor(persistence: PersistencePort) {
+  constructor(
+    persistence: PersistencePort,
+    insights = new SessionInsightsReader(persistence),
+  ) {
     this.#persistence = persistence;
+    this.#insights = insights;
   }
 
   execute(input: GetSessionGraphInput): SessionGraphModel | null {
@@ -110,7 +115,11 @@ export class GetSessionGraphUseCase {
         ? extractPromptTitleFromEvent(firstUserPrompt.event)
         : undefined;
       const knownSubagentLabels = isTruncated
-        ? this.#loadKnownSubagentLabels(project.id, baseSession.id)
+        ? loadKnownSubagentLabels(
+            this.#persistence.events,
+            project.id,
+            baseSession.id,
+          )
         : undefined;
       const childSessionStatuses = this.#loadChildSessionStatuses(
         project.id,
@@ -127,7 +136,7 @@ export class GetSessionGraphUseCase {
         childSessionStatuses,
       );
 
-      return projectSessionGraph({
+      const graph = projectSessionGraph({
         projectId: project.id,
         projectRootPath: listProjectRoots(project),
         session: resolvedSession,
@@ -147,6 +156,14 @@ export class GetSessionGraphUseCase {
         isTruncated,
         locale: input.locale,
       });
+      return {
+        ...graph,
+        insights: this.#insights.read({
+          project,
+          session: baseSession,
+          rootEvents: events,
+        }),
+      };
     }
 
     const userPrompts = loadUserPromptEvents(
@@ -173,7 +190,8 @@ export class GetSessionGraphUseCase {
       targetWindow.toOccurredAt,
       targetWindow,
     );
-    const knownSubagentLabels = this.#loadKnownSubagentLabels(
+    const knownSubagentLabels = loadKnownSubagentLabels(
+      this.#persistence.events,
       project.id,
       baseSession.id,
     );
@@ -191,7 +209,7 @@ export class GetSessionGraphUseCase {
       childSessionStatuses,
     );
 
-    return projectSessionGraph({
+    const graph = projectSessionGraph({
       projectId: project.id,
       projectRootPath: listProjectRoots(project),
       session: scopedSession,
@@ -212,6 +230,16 @@ export class GetSessionGraphUseCase {
       isTruncated,
       locale: input.locale,
     });
+    return {
+      ...graph,
+      insights: this.#insights.read({
+        project,
+        session: baseSession,
+        rootEvents: scopedEvents,
+        turnEventId: targetWindow.turnEventId,
+        windows,
+      }),
+    };
   }
 
   #loadLatestSessionEvents(
@@ -501,42 +529,6 @@ export class GetSessionGraphUseCase {
       }
     }
     return scopedStatuses;
-  }
-
-  #loadKnownSubagentLabels(
-    projectId: string,
-    sessionId: string,
-  ): ReadonlyMap<string, KnownSubagentMetadata> {
-    const map = new Map<string, KnownSubagentMetadata>();
-    const delegations = queryAllEventsByType(
-      this.#persistence.events,
-      projectId,
-      CANONICAL_EVENT_TYPES.AGENT_DELEGATED,
-      sessionId,
-    );
-    for (const record of delegations) {
-      const toId = record.event.data.toAgentId;
-      if (typeof toId !== 'string' || toId.trim().length === 0) {
-        continue;
-      }
-      const role =
-        typeof record.event.data.role === 'string' &&
-        record.event.data.role.trim().length > 0
-          ? record.event.data.role.trim()
-          : undefined;
-      const typeName =
-        typeof record.event.data.typeName === 'string' &&
-        record.event.data.typeName.trim().length > 0
-          ? record.event.data.typeName.trim()
-          : undefined;
-      if (role || typeName) {
-        map.set(toId.trim(), {
-          ...(role ? { label: role } : {}),
-          ...(typeName ? { sublabel: typeName } : {}),
-        });
-      }
-    }
-    return map;
   }
 
   #loadProjectFileEvents(projectId: string): readonly PersistedEvent[] {

@@ -43,6 +43,7 @@ export const CANONICAL_EVENT_TYPES = {
   FILE_RENAMED: 'file.renamed',
   PHASE_CHANGED: 'phase.changed',
   ADAPTER_DIAGNOSTIC: 'adapter.diagnostic',
+  USAGE_REPORTED: 'usage.reported',
 } as const;
 
 export type KnownCanonicalEventType =
@@ -117,6 +118,21 @@ export interface FileChange {
   readonly source: FileChangeSource;
   readonly beforeHash?: string;
   readonly afterHash?: string;
+}
+
+/**
+ * Tokens de uma resposta do modelo, como o harness informou. As quatro contagens não se
+ * sobrepõem: `inputTokens` exclui o que veio do cache ou foi gravado nele.
+ */
+export interface TokenUsage {
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly cacheReadTokens: number;
+  readonly cacheCreationTokens: number;
+}
+
+export interface UsageReport extends TokenUsage {
+  readonly model?: string;
 }
 
 export interface IngestEventInput {
