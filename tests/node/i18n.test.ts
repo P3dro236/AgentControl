@@ -122,7 +122,9 @@ describe('i18n domain and dictionaries', () => {
     expect(formatBytesLocale('en-US', 2048)).toBe('2.0 KB');
     expect(formatPercentLocale('pt-BR', 0.25)).toBe('25,0%');
     expect(formatPercentLocale('en-US', 0.25)).toBe('25.0%');
-    expect(formatDurationMsLocale('pt-BR', 15_000)).toBe('15.0 s');
+    expect(formatDurationMsLocale('pt-BR', 15_000)).toBe('15,0 s');
+    expect(getSessionStatusLabel('pt-BR', 'completed')).toBe('concluída');
+    expect(getSessionStatusLabel('en-US', 'completed')).toBe('completed');
     expect(formatDurationMsLocale('en-US', 15_000)).toBe('15.0 s');
     expect(formatSignedDurationMsLocale('en-US', 15_000)).toBe('+15.0 s');
     expect(formatSignedDurationMsLocale('en-US', -5_000)).toBe('−5.0 s');
