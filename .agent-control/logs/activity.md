@@ -2,6 +2,10 @@
 
 Registro cronológico conciso de acontecimentos e marcos técnicos relevantes do projeto. **Não** transforme este arquivo em transcrição integral de conversas.
 
+## 2026-12-22 — Lista de eventos por ferramenta
+- No primeiro teste no Windows, a aba do Claude Code mostrava eventos do Antigravity: a lista pedia os 100 eventos mais antigos do projeto, sem filtrar por ferramenta.
+- `events:query` aceita `harness` e `order`; `src/modules/monitoring/HarnessEventsSection.tsx` mostra os 100 eventos mais recentes da ferramenta selecionada.
+
 ## 2026-12-22 — Adaptadores Claude Code e Codex (Fase 8)
 - Formatos confirmados com execuções reais do Claude Code 2.1.354 e do Codex 0.179.0 contra um servidor de modelo simulado; registros anonimizados viraram fixtures de teste.
 - Criados a base `PassiveTranscriptAdapter`, os dois adaptadores, os canais IPC por harness, o seletor na interface e a captura ao vivo de várias integrações.

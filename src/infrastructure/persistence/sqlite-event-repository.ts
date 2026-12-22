@@ -71,6 +71,10 @@ export class SqliteEventRepository implements EventRepositoryPort {
       clauses.push('fidelity = ?');
       params.push(filter.fidelity);
     }
+    if (filter.harness !== undefined) {
+      clauses.push('harness = ?');
+      params.push(filter.harness);
+    }
     if (filter.afterRowSeq !== undefined) {
       clauses.push('rowid_seq > ?');
       params.push(filter.afterRowSeq);

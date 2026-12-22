@@ -37,7 +37,7 @@ Branch de integração com as **últimas alterações validadas** antes de publi
 
 ## Estado da validação
 
-- **Testes:** 39 suítes / 285 testes passando (`npm run test`).
+- **Testes:** 39 suítes / 288 testes passando (`npm run test`).
 - **Checks:** `npm run lint`, `npm run typecheck` e `npm run build` verdes.
 - **IPC / SQLite:** 67 canais invoke + 1 push (`68` no total) e 4 migrações (`v1`–`v4`).
 

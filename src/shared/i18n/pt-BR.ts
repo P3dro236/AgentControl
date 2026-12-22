@@ -91,8 +91,12 @@ export const PT_BR_MESSAGES = {
     'Captura manual. Abrir opções de captura e detalhamento',
   'monitoring.sync.ariaPaused': 'Captura pausada. Clique para retomar',
   'monitoring.sync.ariaLive': 'Captura automática ativa. Clique para pausar',
-  'monitoring.eventsHeading': 'Eventos ({count})',
-  'monitoring.eventsEmpty': 'Sem eventos registrados.',
+  'monitoring.eventsHeading': 'Eventos · {harness} ({count})',
+  'monitoring.eventsHeadingRecent':
+    'Eventos · {harness} ({count} mais recentes)',
+  'monitoring.eventsError': 'Falha ao carregar os eventos.',
+  'monitoring.eventsEmpty':
+    'Sem eventos do {harness} registrados neste projeto.',
 
   // Harness integration panel
   'integration.headingOptions': 'Captura e Detalhamento · {harness}',

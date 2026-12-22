@@ -5,6 +5,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -21,7 +22,10 @@ import type { DetailProfile } from '../../src/core/domain/integration';
 import { GetSessionGraphUseCase } from '../../src/core/use-cases/get-session-graph';
 import { IngestEventsUseCase } from '../../src/core/use-cases/ingest-events';
 import { RegisterProjectUseCase } from '../../src/core/use-cases/manage-projects';
-import { ListSessionsUseCase } from '../../src/core/use-cases/query-events';
+import {
+  ListSessionsUseCase,
+  QueryEventsUseCase,
+} from '../../src/core/use-cases/query-events';
 import { sha256Hex } from '../../src/infrastructure/filesystem';
 import {
   ALL_MIGRATIONS,
@@ -61,17 +65,18 @@ function encodeDirectory(rootPath: string): string {
 }
 
 /** Regrava o caminho anonimizado para o projeto temporário e fixa o mtime. */
-function rewriteTree(directory: string, projectRoot: string): void {
+function rewriteTree(
+  directory: string,
+  projectRoot: string,
+  from = FIXTURE_ROOT,
+): void {
   for (const name of readdirSync(directory)) {
     const path = join(directory, name);
     if (statSync(path).isDirectory()) {
-      rewriteTree(path, projectRoot);
+      rewriteTree(path, projectRoot, from);
     } else {
       const escaped = JSON.stringify(projectRoot).slice(1, -1);
-      writeFileSync(
-        path,
-        readFileSync(path, 'utf8').replaceAll(FIXTURE_ROOT, escaped),
-      );
+      writeFileSync(path, readFileSync(path, 'utf8').replaceAll(from, escaped));
       utimesSync(path, FIXTURE_TIME / 1000, FIXTURE_TIME / 1000);
     }
   }
@@ -605,6 +610,64 @@ describe('Codex', () => {
       context.adapter.syncProject(context.project).sessionsDiscovered,
     ).toBe(0);
   });
+});
+
+describe('projeto com caminho do Windows', () => {
+  it.each([
+    ['claude-code', 'foreground-subagent', CLAUDE_SESSION],
+    ['codex', 'collab-v1', CODEX_V1],
+  ] as const)('%s encontra e captura as sessões', (harness, fixture, id) => {
+    const context = setup(harness, [fixture]);
+    const windowsRoot = 'C:\\Users\\Dev\\Desktop\\demo-app';
+    // O harness grava a unidade em minúscula; o projeto foi registrado em maiúscula.
+    rewriteTree(
+      context.transcriptDir,
+      'c:\\Users\\Dev\\Desktop\\demo-app',
+      context.projectRoot,
+    );
+    if (harness === 'claude-code') {
+      renameSync(
+        context.transcriptDir,
+        join(context.home, 'projects', encodeDirectory(windowsRoot)),
+      );
+    }
+    const options = {
+      persistence: context.persistence,
+      ingestEvents: new IngestEventsUseCase(context.persistence, sha256Hex),
+      now: () => new Date(FIXTURE_TIME),
+      platform: 'win32' as const,
+    };
+    const adapter =
+      harness === 'claude-code'
+        ? createClaudeCodeAdapter({ ...options, configDir: context.home })
+        : createCodexAdapter({ ...options, codexHome: context.home });
+    const project = { ...context.project, rootPath: windowsRoot };
+    adapter.applyConfiguration({
+      project,
+      detailProfile: 'diagnostic',
+      enableDiagnosticRule: false,
+      authorized: true,
+    });
+    expect(adapter.syncProject(project).sessionsDiscovered).toBe(2);
+    expect(toolOutcomes(context, id).length).toBeGreaterThan(3);
+  });
+});
+
+it('consulta só os eventos do harness pedido, dos mais novos aos mais antigos', () => {
+  const context = setup('codex', ['collab-v1']);
+  context.enable();
+  context.adapter.syncProject(context.project);
+  const query = (harness: 'codex' | 'antigravity') =>
+    new QueryEventsUseCase(context.persistence.events).execute({
+      projectId: context.project.id,
+      harness,
+      order: 'desc',
+      limit: 5,
+    });
+  const times = query('codex').map(({ event }) => event.occurredAt);
+  expect(times).toHaveLength(5);
+  expect(times).toEqual([...times].sort().reverse());
+  expect(query('antigravity')).toEqual([]);
 });
 
 describe('associação de caminhos', () => {

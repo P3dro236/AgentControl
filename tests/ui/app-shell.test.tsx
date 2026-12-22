@@ -859,6 +859,32 @@ describe('App shell da Fase 1', () => {
             },
           ],
         }),
+        queryEvents: vi.fn().mockImplementation(({ harness }) => {
+          const all = [
+            ['antigravity', 'read_file'],
+            ['codex', 'exec_command'],
+          ].map(([source, toolName]) => ({
+            rowSeq: 1,
+            dedupKey: source,
+            event: {
+              id: source,
+              schemaVersion: 1,
+              source: { harness: source, adapterVersion: '0.1.0' },
+              projectId: 'proj-1',
+              occurredAt: '2026-12-22T02:00:00.000Z',
+              receivedAt: '2026-12-22T02:00:00.000Z',
+              type: 'tool.completed',
+              data: { toolName, status: 'succeeded' },
+              fidelity: 'native',
+            },
+          }));
+          return Promise.resolve({
+            ok: true,
+            data: harness
+              ? all.filter(({ event }) => event.source.harness === harness)
+              : all,
+          });
+        }),
         previewIntegration: vi.fn().mockResolvedValue({
           ok: true,
           data: {
@@ -879,6 +905,17 @@ describe('App shell da Fase 1', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Integração e Eventos' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Codex' }));
     expect(await screen.findByText('Integração · Codex')).toBeTruthy();
+    // A lista de eventos acompanha a ferramenta selecionada.
+    expect(await screen.findByText('Eventos · Codex (1)')).toBeTruthy();
+    expect(screen.getByText('exec_command (succeeded)')).toBeTruthy();
+    expect(screen.queryByText('read_file (succeeded)')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Claude Code' }));
+    expect(
+      await screen.findByText(
+        'Sem eventos do Claude Code registrados neste projeto.',
+      ),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Codex' }));
     // A escolha acompanha o usuário até as Opções.
     fireEvent.click(
       await screen.findByRole('button', {
