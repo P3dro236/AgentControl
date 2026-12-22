@@ -1,5 +1,6 @@
 import type { DetailProfile } from '../../../core/domain/integration';
 import { cleanAgentMessageText } from '../../../core/domain/message-text';
+import { maskAndTruncate } from '../../../core/events';
 
 export const DETAILED_MAX_CHARS = 280;
 export const DIAGNOSTIC_MAX_CHARS = 16_384;
@@ -18,10 +19,6 @@ export function trimNonEmpty(value: unknown): string | undefined {
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
-export function truncateText(text: string, maxChars: number): string {
-  return text.length <= maxChars ? text : `${text.slice(0, maxChars)}…`;
-}
-
 export function shapeToolOutput(
   content: string | undefined,
   profile: DetailProfile,
@@ -30,15 +27,15 @@ export function shapeToolOutput(
     return undefined;
   }
   if (profile === 'detailed') {
-    return truncateText(content, DETAILED_MAX_CHARS);
+    return maskAndTruncate(content, DETAILED_MAX_CHARS);
   }
-  return truncateText(content, DIAGNOSTIC_MAX_CHARS);
+  return maskAndTruncate(content, DIAGNOSTIC_MAX_CHARS);
 }
 
 /** Listas e objetos longos viram texto cortado: o perfil Detalhado só guarda resumos. */
 function shapeDetailedValue(value: unknown): unknown {
   if (typeof value === 'string') {
-    return truncateText(value, DETAILED_MAX_CHARS);
+    return maskAndTruncate(value, DETAILED_MAX_CHARS);
   }
   const serialized = JSON.stringify(value) ?? '';
   if (serialized.length <= DETAILED_MAX_CHARS) {
@@ -46,7 +43,7 @@ function shapeDetailedValue(value: unknown): unknown {
   }
   const isTextList =
     Array.isArray(value) && value.every((part) => typeof part === 'string');
-  return truncateText(
+  return maskAndTruncate(
     isTextList ? value.join(' ') : serialized,
     DETAILED_MAX_CHARS,
   );
@@ -72,7 +69,7 @@ export function shapeToolArgs(
   const serialized = JSON.stringify(args);
   return serialized.length <= DIAGNOSTIC_MAX_CHARS
     ? args
-    : { truncated: truncateText(serialized, DIAGNOSTIC_MAX_CHARS) };
+    : { truncated: maskAndTruncate(serialized, DIAGNOSTIC_MAX_CHARS) };
 }
 
 export function shapeMessageData(
@@ -91,13 +88,13 @@ export function shapeMessageData(
     return {
       ...base,
       visibility: 'summary',
-      summary: truncateText(cleaned, DETAILED_MAX_CHARS),
+      summary: maskAndTruncate(cleaned, DETAILED_MAX_CHARS),
     };
   }
   return {
     ...base,
     visibility: 'full',
-    content: truncateText(cleaned, DIAGNOSTIC_MAX_CHARS),
+    content: maskAndTruncate(cleaned, DIAGNOSTIC_MAX_CHARS),
   };
 }
 

@@ -682,6 +682,14 @@ export function registerIpcHandlers(
         }
         deps.watchers?.unwatchProject(project.id);
         deps.watchers?.watchProject(project);
+        for (const adapter of deps.harnessAdapters ?? []) {
+          try {
+            adapter.handleProjectRelocated?.(project);
+          } catch (error) {
+            // A troca de pasta já foi gravada; a integração pode ser reativada na tela dela.
+            logError(IPC_CHANNELS.PROJECTS_RELOCATE, error);
+          }
+        }
         return {
           ok: true,
           data: {
@@ -1001,6 +1009,8 @@ export function registerIpcHandlers(
           if ('ok' in project) {
             return project;
           }
+          // Volta a observar arquivos de uma pasta que estava ausente e reapareceu.
+          deps.watchers?.watchProject(project);
           return {
             ok: true,
             data: adapter.syncProject(project),

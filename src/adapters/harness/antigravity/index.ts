@@ -9,9 +9,9 @@ export { parseAntigravityHookRecord } from './hook-parser';
 export {
   ANTIGRAVITY_CAPABILITIES,
   detectAntigravityInstallation,
-  discoverProjectTranscripts,
   isSafeExistingTranscriptPath,
   isTrustedTranscriptPath,
+  listTranscripts,
   textReferencesProjectRoot,
 } from './session-discovery';
 export {

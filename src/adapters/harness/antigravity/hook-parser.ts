@@ -23,7 +23,6 @@ export interface HookParseOutput {
   readonly events: readonly IngestEventInput[];
   readonly discoveredTranscriptPath?: string;
   readonly conversationId?: string;
-  readonly hasToolHook?: boolean;
 }
 
 export function parseAntigravityHookRecord(
@@ -85,7 +84,6 @@ export function parseAntigravityHookRecord(
     return {
       discoveredTranscriptPath,
       conversationId,
-      hasToolHook: true,
       events: [
         {
           nativeId: `ag-hook:${conversationId ?? 'none'}:pre:${callId}`,
@@ -124,7 +122,6 @@ export function parseAntigravityHookRecord(
     return {
       discoveredTranscriptPath,
       conversationId,
-      hasToolHook: true,
       events: [
         {
           nativeId: `ag-hook:${conversationId ?? 'none'}:post:${callId}`,

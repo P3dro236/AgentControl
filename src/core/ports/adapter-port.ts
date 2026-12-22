@@ -47,4 +47,6 @@ export interface HarnessAdapterPort {
   ): ProjectIntegrationRecord;
   syncProject(project: ProjectRecord): AdapterSyncSummary;
   uninstall(project: ProjectRecord): void;
+  /** Chamado depois que o projeto passou a apontar para outra pasta. */
+  handleProjectRelocated?(project: ProjectRecord): void;
 }

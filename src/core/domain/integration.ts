@@ -126,6 +126,8 @@ export interface ConfigurationPreview {
   readonly enableDiagnosticRule: boolean;
   readonly mayIncreaseTokens: boolean;
   readonly tokenWarning?: string;
+  /** Algo no computador impede parte da captura, como a falta do Node.js. */
+  readonly environmentWarning?: string;
   readonly files: readonly ConfigurationFilePreview[];
   readonly structuredPrompt: string;
 }

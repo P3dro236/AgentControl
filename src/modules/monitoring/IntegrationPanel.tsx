@@ -636,6 +636,11 @@ function HarnessPanel({
                       count: preview.files.length,
                     })}
               </h3>
+              {preview.environmentWarning && (
+                <div className="token-warning" role="note">
+                  {preview.environmentWarning}
+                </div>
+              )}
               {preview.files.length > 0 && (
                 <ul className="preview-files">
                   {preview.files.map((file) => (

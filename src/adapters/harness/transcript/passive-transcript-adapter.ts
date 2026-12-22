@@ -7,10 +7,7 @@ import type {
   IntegrationHarnessId,
   ProjectIntegrationRecord,
 } from '../../../core/domain/integration';
-import {
-  listProjectRoots,
-  type ProjectRecord,
-} from '../../../core/domain/project';
+import type { ProjectRecord } from '../../../core/domain/project';
 import {
   buildDelegationGraph,
   hasActiveRunningDescendant,
@@ -36,10 +33,10 @@ import {
   readCompressedLines,
   readIncrementalLines,
 } from './jsonl-reader';
+import { resolveCapturedProjectRoots } from './nested-projects';
 import {
   isRealDirectory,
   matchedRootLength,
-  projectRootCandidates,
   type TranscriptSource,
 } from './source-files';
 
@@ -212,7 +209,16 @@ export class PassiveTranscriptAdapter<State> implements HarnessAdapterPort {
 
     const nowDate = this.#now();
     const nowIso = nowDate.toISOString();
-    const belongsToNestedProject = this.#createNestedProjectCheck(project);
+    const roots = resolveCapturedProjectRoots(
+      this.#persistence,
+      project,
+      this.id,
+    );
+    const belongsToNestedProject = (cwd: string | undefined) =>
+      cwd !== undefined &&
+      roots.others.length > 0 &&
+      matchedRootLength(cwd, roots.others, this.#platform) >
+        matchedRootLength(cwd, roots.own, this.#platform);
     const sources = this.#harness.discover(project).filter((source) => {
       const existing = this.#persistence.sessions.findById(source.sessionId);
       return existing
@@ -272,29 +278,6 @@ export class PassiveTranscriptAdapter<State> implements HarnessAdapterPort {
 
   #sourceKey(projectId: string, sessionId: string): string {
     return `${this.#harness.cursorNamespace}:${projectId}:${sessionId}`;
-  }
-
-  /** Uma sessão pertence ao projeto capturado mais específico que contém a pasta dela. */
-  #createNestedProjectCheck(
-    project: ProjectRecord,
-  ): (cwd: string | undefined) => boolean {
-    const rootsOf = (item: ProjectRecord) =>
-      listProjectRoots(item).flatMap(projectRootCandidates);
-    const ownRoots = rootsOf(project);
-    const otherRoots = this.#persistence.projects
-      .listAll()
-      .filter(
-        ({ id }) =>
-          id !== project.id &&
-          this.#persistence.integrations.findByProjectAndHarness(id, this.id)
-            ?.enabled,
-      )
-      .flatMap(rootsOf);
-    return (cwd) =>
-      cwd !== undefined &&
-      otherRoots.length > 0 &&
-      matchedRootLength(cwd, otherRoots, this.#platform) >
-        matchedRootLength(cwd, ownRoots, this.#platform);
   }
 
   #syncSource(
