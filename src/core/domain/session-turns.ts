@@ -1,4 +1,9 @@
-import { CANONICAL_EVENT_TYPES, type CanonicalEvent } from '../events';
+import {
+  CANONICAL_EVENT_TYPES,
+  type CanonicalEvent,
+  maskSecrets,
+  SECRET_LOOKAHEAD_CHARS,
+} from '../events';
 import type { PersistedEvent, SessionEventMeta } from './event-query';
 import { cleanAgentMessageText } from './message-text';
 import type { SessionRecord, SessionStatus } from './session';
@@ -55,10 +60,11 @@ export function deriveSessionTitleFromPrompt(
   rawText: string | undefined,
   maxChars: number = DEFAULT_MAX_SESSION_TITLE_CHARS,
 ): string | undefined {
-  const cleaned = normalizePromptText(rawText);
-  if (!cleaned) {
+  const normalized = normalizePromptText(rawText);
+  if (!normalized) {
     return undefined;
   }
+  const cleaned = maskSecrets(normalized.slice(0, SECRET_LOOKAHEAD_CHARS));
   const safeMax = Number.isFinite(maxChars)
     ? Math.max(12, Math.trunc(maxChars))
     : DEFAULT_MAX_SESSION_TITLE_CHARS;

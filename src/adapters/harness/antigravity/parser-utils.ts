@@ -9,10 +9,9 @@ export {
   shapeMessageData,
   shapeToolOutput,
   trimNonEmpty,
-  truncateText,
 } from '../transcript/shaping';
 
-export const ADAPTER_VERSION = '0.2.0';
+export const ADAPTER_VERSION = '0.3.0';
 
 const DETAILED_ARG_KEYS = [
   'CommandLine',

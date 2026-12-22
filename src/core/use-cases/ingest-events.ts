@@ -6,6 +6,7 @@ import {
   type CanonicalEvent,
   deriveEventId,
   type HashFunction,
+  maskSecretsInRecord,
   type PrivacyFilterConfig,
   type ValidationIssue,
   validateIngestEventInput,
@@ -242,7 +243,13 @@ export class IngestEventsUseCase {
         validation.value.explicitId,
         this.#hashFn,
       );
-      const sanitized = applyPrivacyFilter(validation.value, this.#privacy);
+      const sanitized = applyPrivacyFilter(
+        {
+          ...validation.value,
+          data: maskSecretsInRecord(validation.value.data),
+        },
+        this.#privacy,
+      );
       const { explicitId: _id, nativeId: _nativeId, ...rest } = sanitized;
 
       prepared.push({

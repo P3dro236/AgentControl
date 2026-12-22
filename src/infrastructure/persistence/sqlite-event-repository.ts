@@ -290,44 +290,34 @@ export class SqliteEventRepository implements EventRepositoryPort {
 
     const rows = this.#db.connection
       .prepare(
-        `WITH agg AS (
-           SELECT
-             session_id,
-             MAX(CASE
-               WHEN type NOT IN ('adapter.diagnostic', 'session.started', 'session.completed', 'session.failed', 'phase.changed')
-               THEN 1 ELSE 0
-             END) AS has_non_diagnostic,
-             MAX(CASE WHEN type = 'session.started' THEN 1 ELSE 0 END) AS has_session_started,
-             MAX(CASE WHEN type = 'adapter.diagnostic' THEN 1 ELSE 0 END) AS has_diagnostic
-           FROM events
-           WHERE project_id = ? AND session_id IS NOT NULL
-           GROUP BY session_id
-         ),
-         first_ev AS (
-           SELECT
-             session_id,
-             type AS first_type,
-             actor_kind AS first_actor_kind,
-             ROW_NUMBER() OVER (
-               PARTITION BY session_id
-               ORDER BY occurred_at ASC, COALESCE(sequence, 9223372036854775807) ASC, rowid_seq ASC
-             ) AS rn
-           FROM events
-           WHERE project_id = ?
-             AND session_id IS NOT NULL
+        `SELECT
+           s.id AS session_id,
+           EXISTS (
+             SELECT 1 FROM events
+             WHERE project_id = s.project_id AND session_id = s.id
+               AND type NOT IN ('adapter.diagnostic', 'session.started', 'session.completed', 'session.failed', 'phase.changed')
+           ) AS has_non_diagnostic,
+           s.id IN (
+             SELECT session_id FROM events
+             WHERE project_id = ?1 AND type = 'session.started' AND session_id IS NOT NULL
+           ) AS has_session_started,
+           s.id IN (
+             SELECT session_id FROM events
+             WHERE project_id = ?1 AND type = 'adapter.diagnostic' AND session_id IS NOT NULL
+           ) AS has_diagnostic,
+           first_ev.type AS first_type,
+           first_ev.actor_kind AS first_actor_kind
+         FROM sessions s
+         LEFT JOIN events first_ev ON first_ev.rowid_seq = (
+           SELECT rowid_seq FROM events
+           WHERE project_id = s.project_id AND session_id = s.id
              AND type NOT IN ('session.started', 'adapter.diagnostic', 'phase.changed')
+           ORDER BY occurred_at ASC, COALESCE(sequence, 9223372036854775807) ASC, rowid_seq ASC
+           LIMIT 1
          )
-         SELECT
-           agg.session_id,
-           agg.has_non_diagnostic,
-           agg.has_session_started,
-           agg.has_diagnostic,
-           first_ev.first_type,
-           first_ev.first_actor_kind
-         FROM agg
-         LEFT JOIN first_ev ON first_ev.session_id = agg.session_id AND first_ev.rn = 1;`,
+         WHERE s.project_id = ?1;`,
       )
-      .all(projectId, projectId) as RawStatsRow[];
+      .all(projectId) as RawStatsRow[];
 
     const result = new Map<string, SessionVisibilityStats>();
     for (const row of rows) {

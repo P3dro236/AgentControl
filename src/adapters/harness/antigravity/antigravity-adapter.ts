@@ -5,6 +5,8 @@ import {
   lstatSync,
   openSync,
   readSync,
+  renameSync,
+  unlinkSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -35,30 +37,44 @@ import type {
   ConfigureAdapterOptions,
   HarnessAdapterPort,
 } from '../../../core/ports/adapter-port';
-import type { PersistencePort } from '../../../core/ports/persistence-port';
+import type {
+  IngestionCursor,
+  PersistencePort,
+} from '../../../core/ports/persistence-port';
 import type { IngestEventsUseCase } from '../../../core/use-cases/ingest-events';
 import { loadSessionDelegations } from '../../../core/use-cases/query-events';
 import {
   CHUNK_SIZE_BYTES,
   MAX_BATCH_BYTES,
   openSafeTranscriptFd,
+  type ReadIncrementalLinesResult,
+  type ReadLimits,
   readIncrementalLines,
   readRangeFromFd,
 } from '../transcript/jsonl-reader';
+import {
+  type CapturedProjectRoots,
+  resolveCapturedProjectRoots,
+} from '../transcript/nested-projects';
+import { statRegularFile } from '../transcript/source-files';
 import { parseAntigravityHookRecord } from './hook-parser';
 import {
   applyAntigravityConfiguration,
+  moveAntigravityHooks,
   previewAntigravityConfiguration,
+  refreshCollectorScript,
   resolveAntigravityProjectPaths,
   uninstallAntigravityConfiguration,
 } from './hooks-configurator';
 import { ADAPTER_VERSION } from './parser-utils';
 import {
   ANTIGRAVITY_CAPABILITIES,
+  type DiscoveredTranscript,
   detectAntigravityInstallation,
-  discoverProjectTranscripts,
   isSafeExistingTranscriptPath,
+  listTranscripts,
 } from './session-discovery';
+import { TranscriptOwnership } from './transcript-ownership';
 import {
   createTranscriptCorrelationState,
   extractSwarmRoleFromAssignment,
@@ -71,6 +87,20 @@ const INITIAL_TAIL_READ_BYTES = 16 * 1024;
 const MAX_TAIL_READ_BYTES = 512 * 1024;
 export const FINISHED_TURN_IDLE_MS = 2 * 60 * 1000;
 export const ABANDONED_SESSION_IDLE_MS = 15 * 60 * 1000;
+/** Mesmo limite dos outros harnesses: a leitura é síncrona no processo principal. */
+const SYNC_TIME_BUDGET_MS = 250;
+const READ_LIMITS: ReadLimits = {
+  batchBytes: 512 * 1024,
+  maxLineBytes: MAX_BATCH_BYTES,
+};
+/** Mudar a versão faz os transcripts já capturados serem relidos uma vez. */
+const TRANSCRIPT_CURSOR_NAMESPACE = 'antigravity:transcript:v2';
+const MAX_HOOK_STREAM_BYTES = 8 * 1024 * 1024;
+const TOOL_EVENT_TYPES = new Set<string>([
+  CANONICAL_EVENT_TYPES.TOOL_STARTED,
+  CANONICAL_EVENT_TYPES.TOOL_COMPLETED,
+  CANONICAL_EVENT_TYPES.TOOL_FAILED,
+]);
 
 export interface AntigravityAdapterOptions {
   readonly persistence: PersistencePort;
@@ -79,12 +109,50 @@ export interface AntigravityAdapterOptions {
   readonly geminiHomeDir?: string;
   readonly now?: () => Date;
   readonly platform?: string;
+  readonly syncTimeBudgetMs?: number;
+}
+
+interface SyncTotals {
+  eventsAccepted: number;
+  duplicatesSkipped: number;
+  diagnosticsEmitted: number;
+  sourcesRead: number;
+}
+
+interface SyncContext {
+  readonly projectId: string;
+  readonly detailProfile: DetailProfile;
+  readonly nowIso: string;
+  readonly totals: SyncTotals;
+  /** Falso quando o tempo do ciclo acabou; ao menos um lote é sempre lido. */
+  readonly hasTime: () => boolean;
+}
+
+function transcriptSourceKey(projectId: string, sessionId: string): string {
+  return `${TRANSCRIPT_CURSOR_NAMESPACE}:${projectId}:${sessionId}`;
+}
+
+function cloneCorrelationState(
+  state: TranscriptCorrelationState,
+): TranscriptCorrelationState {
+  return {
+    ...state,
+    pendingTools: [...state.pendingTools],
+    swarmWorkersByName: new Map(state.swarmWorkersByName),
+    backgroundTools: new Map(state.backgroundTools),
+  };
+}
+
+/** Os hooks informam o transcript completo; o acompanhado fica ao lado dele. */
+function toFollowedTranscriptPath(hookPath: string): string {
+  return hookPath.replace(/transcript_full\.jsonl$/, 'transcript.jsonl');
 }
 
 interface TranscriptTailInfo {
   readonly mtimeMs: number;
   readonly fileSize: number;
   readonly isFinishedTurn: boolean;
+  readonly hasFailed?: boolean;
   readonly isWaitingOnBoard?: boolean;
   readonly lastCreatedAt?: string;
 }
@@ -182,6 +250,7 @@ function inspectTranscriptTail(
         mtimeMs,
         fileSize,
         isFinishedTurn: summary.isFinishedTurn,
+        ...(summary.hasFailed ? { hasFailed: true } : {}),
         ...(summary.isWaitingOnBoard ? { isWaitingOnBoard: true } : {}),
         ...(summary.createdAt ? { lastCreatedAt: summary.createdAt } : {}),
       };
@@ -398,6 +467,9 @@ export class AntigravityAdapter implements HarnessAdapterPort {
   readonly #geminiHomeDir: string;
   readonly #now: () => Date;
   readonly #platform: string;
+  readonly #syncTimeBudgetMs: number;
+  readonly #ownership: TranscriptOwnership;
+  readonly #refreshedCollectors = new Set<string>();
   readonly #transcriptStates = new Map<
     string,
     { byteOffset: number; state: TranscriptCorrelationState }
@@ -413,6 +485,11 @@ export class AntigravityAdapter implements HarnessAdapterPort {
     this.#geminiHomeDir = options.geminiHomeDir ?? join(homedir(), '.gemini');
     this.#now = options.now ?? (() => new Date());
     this.#platform = options.platform ?? process.platform;
+    this.#syncTimeBudgetMs = options.syncTimeBudgetMs ?? SYNC_TIME_BUDGET_MS;
+    this.#ownership = new TranscriptOwnership(
+      this.#geminiHomeDir,
+      this.#platform,
+    );
   }
 
   detect(): HarnessDetectionResult {
@@ -465,301 +542,428 @@ export class AntigravityAdapter implements HarnessAdapterPort {
   }
 
   syncProject(project: ProjectRecord): AdapterSyncSummary {
+    const totals: SyncTotals = {
+      eventsAccepted: 0,
+      duplicatesSkipped: 0,
+      diagnosticsEmitted: 0,
+      sourcesRead: 0,
+    };
     const integration = this.#persistence.integrations.findByProjectAndHarness(
       project.id,
       'antigravity',
     );
-    const detailProfile: DetailProfile =
-      integration?.detailProfile ?? 'essential';
+    // Sem autorização registrada, nenhum transcript é aberto.
+    if (!integration?.enabled) {
+      return { sessionsDiscovered: 0, ...totals };
+    }
+
     const nowDate = this.#now();
     const nowIso = nowDate.toISOString();
     const nowMs = nowDate.getTime();
-    const paths = resolveAntigravityProjectPaths(project, this.#dataDir);
-
-    let eventsAccepted = 0;
-    let duplicatesSkipped = 0;
-    let diagnosticsEmitted = 0;
-    let sourcesRead = 0;
-
-    // Deduplica por conversationId (case-insensitive no Windows) para evitar leitura dupla.
-    const linkedTranscripts = new Map<
-      string,
-      { readonly conversationId: string; readonly transcriptPath: string }
-    >();
-    const normalizeConvKey = (id: string) =>
-      this.#platform === 'win32' ? id.toLowerCase() : id;
-    const sessionsWithHookTools = new Set<string>();
-    const sessionsWithPendingTranscriptBytes = new Set<string>();
-
-    // 1. Ler stream de hooks do projeto.
-    const hookSourceKey = `antigravity:hooks:${project.id}`;
-    const hookRead = readIncrementalLines(
-      paths.streamFilePath,
-      hookSourceKey,
-      project.id,
-      this.#persistence.cursors.findByKey(hookSourceKey),
+    const deadline = performance.now() + this.#syncTimeBudgetMs;
+    const context: SyncContext = {
+      projectId: project.id,
+      detailProfile: integration.detailProfile,
       nowIso,
-      this.#platform,
-    );
-    if (hookRead?.changed) {
-      sourcesRead += 1;
-      const hookEvents: IngestEventInput[] = [];
-      for (const { lineNumber, text } of hookRead.lines) {
-        try {
-          const parsed: unknown = JSON.parse(text);
-          const out = parseAntigravityHookRecord(parsed, {
-            projectId: project.id,
-            sourcePath: paths.streamFilePath,
-            detailProfile,
-            receivedAt: nowIso,
-            lineNumber,
-          });
-          if (out.hasToolHook && out.conversationId) {
-            sessionsWithHookTools.add(out.conversationId);
-          }
-          if (
-            out.discoveredTranscriptPath &&
-            isSafeExistingTranscriptPath(
-              out.discoveredTranscriptPath,
-              this.#geminiHomeDir,
-              this.#platform,
-            )
-          ) {
-            const convId = inferConversationIdFromPath(
-              out.discoveredTranscriptPath,
-            );
-            linkedTranscripts.set(normalizeConvKey(convId), {
-              conversationId: convId,
-              transcriptPath: out.discoveredTranscriptPath,
-            });
-          }
-          hookEvents.push(...out.events);
-        } catch {
-          diagnosticsEmitted += 1;
-          hookEvents.push(
-            this.#diagnosticEvent(
-              project.id,
-              paths.streamFilePath,
-              lineNumber,
-              nowIso,
-              'MALFORMED_HOOK_RECORD',
-            ),
-          );
-        }
-      }
-      if (hookRead.oversizedLinesSkipped > 0) {
-        diagnosticsEmitted += hookRead.oversizedLinesSkipped;
-        hookEvents.push(
-          this.#diagnosticEvent(
-            project.id,
-            paths.streamFilePath,
-            hookRead.nextCursor.lineNumber,
-            nowIso,
-            'OVERSIZED_RECORD_SKIPPED',
-          ),
-        );
-      }
-      const res = this.#ingestEvents.execute(hookEvents, {
-        cursor: hookRead.nextCursor,
-      });
-      eventsAccepted += res.acceptedCount;
-      duplicatesSkipped += res.duplicateCount;
-      diagnosticsEmitted += this.#recordRejectedDiagnostics(
-        project.id,
-        paths.streamFilePath,
-        hookRead.nextCursor.lineNumber,
-        nowIso,
-        res.rejected.length,
-      );
-    }
+      totals,
+      hasTime: () => totals.sourcesRead === 0 || performance.now() < deadline,
+    };
 
-    // 2. Descobrir transcripts em andamento no diretório brain do Antigravity.
-    const discovered = discoverProjectTranscripts(
-      this.#geminiHomeDir,
-      project.rootPath,
-      this.#platform,
-    );
-    for (const item of discovered) {
-      const key = normalizeConvKey(item.conversationId);
-      if (!linkedTranscripts.has(key)) {
-        linkedTranscripts.set(key, {
-          conversationId: item.conversationId,
-          transcriptPath: item.transcriptPath,
-        });
-      }
-    }
+    this.#refreshCollector(project, integration.detailProfile);
+    const transcripts = listTranscripts(this.#geminiHomeDir);
+    const hasPendingHooks = this.#syncHookStream(project, context, transcripts);
 
+    const roots = resolveCapturedProjectRoots(
+      this.#persistence,
+      project,
+      'antigravity',
+    );
     const inspectedTranscriptBySession = new Map<string, string>();
-    for (const {
-      conversationId,
-      transcriptPath,
-    } of linkedTranscripts.values()) {
+    const pendingSessions = new Set<string>();
+    for (const transcript of transcripts) {
+      const { conversationId, transcriptPath } = transcript;
       if (
-        !isSafeExistingTranscriptPath(
-          transcriptPath,
-          this.#geminiHomeDir,
-          this.#platform,
-        )
+        inspectedTranscriptBySession.has(conversationId) ||
+        !this.#ownsTranscript(transcript, project.id, roots)
       ) {
-        continue;
-      }
-      const existingSession =
-        this.#persistence.sessions.findById(conversationId);
-      if (existingSession && existingSession.projectId !== project.id) {
         continue;
       }
       inspectedTranscriptBySession.set(conversationId, transcriptPath);
-      const sourceKey = `antigravity:transcript:${project.id}:${conversationId}`;
-      const existingCursor = this.#persistence.cursors.findByKey(sourceKey);
-      const tRead = readIncrementalLines(
-        transcriptPath,
+      if (this.#syncTranscript(transcript, context)) {
+        pendingSessions.add(conversationId);
+      }
+    }
+
+    // Backfill idempotente de delegações ausentes (ex.: sessões de swarm já ingeridas antes do suporte).
+    const delegationBackfill = this.#backfillMissingDelegations(
+      project.id,
+      inspectedTranscriptBySession,
+      integration.detailProfile,
+      nowMs,
+      nowIso,
+    );
+    // Reconciliar sessões Antigravity presas em `running` (ex.: históricas sem hook `Stop`).
+    const reconciled = this.#reconcileStaleRunningSessions(
+      project.id,
+      inspectedTranscriptBySession,
+      pendingSessions,
+      nowMs,
+      nowIso,
+    );
+    for (const result of [delegationBackfill, reconciled]) {
+      totals.eventsAccepted += result.acceptedCount;
+      totals.duplicatesSkipped += result.duplicateCount;
+      totals.diagnosticsEmitted += result.diagnosticsEmitted;
+    }
+
+    // Preencher títulos ausentes em sessões históricas a partir do primeiro prompt do usuário.
+    this.#backfillMissingSessionTitles(
+      project.id,
+      integration.detailProfile,
+      nowIso,
+    );
+
+    return {
+      sessionsDiscovered: inspectedTranscriptBySession.size,
+      ...totals,
+      ...(hasPendingHooks || pendingSessions.size > 0
+        ? { hasPendingData: true }
+        : {}),
+    };
+  }
+
+  handleProjectRelocated(project: ProjectRecord): void {
+    const integration = this.#persistence.integrations.findByProjectAndHarness(
+      project.id,
+      'antigravity',
+    );
+    if (integration?.enabled) {
+      moveAntigravityHooks(project, this.#dataDir, integration);
+    }
+  }
+
+  #ownsTranscript(
+    transcript: DiscoveredTranscript,
+    projectId: string,
+    roots: CapturedProjectRoots,
+  ): boolean {
+    const session = this.#persistence.sessions.findById(
+      transcript.conversationId,
+    );
+    return session
+      ? session.projectId === projectId
+      : this.#ownership.belongsTo(transcript, projectId, roots);
+  }
+
+  /** O coletor gravado por uma versão anterior do aplicativo é trocado pelo atual. */
+  #refreshCollector(
+    project: ProjectRecord,
+    detailProfile: DetailProfile,
+  ): void {
+    if (this.#refreshedCollectors.has(project.id)) {
+      return;
+    }
+    this.#refreshedCollectors.add(project.id);
+    refreshCollectorScript(project, this.#dataDir, detailProfile);
+  }
+
+  #ingestBatch(
+    context: SyncContext,
+    sourcePath: string,
+    events: IngestEventInput[],
+    read: ReadIncrementalLinesResult,
+  ): void {
+    const { projectId, nowIso, totals } = context;
+    const { lineNumber } = read.nextCursor;
+    if (read.oversizedLinesSkipped > 0) {
+      totals.diagnosticsEmitted += read.oversizedLinesSkipped;
+      events.push(
+        this.#diagnosticEvent(
+          projectId,
+          sourcePath,
+          lineNumber,
+          nowIso,
+          'OVERSIZED_RECORD_SKIPPED',
+        ),
+      );
+    }
+    const result = this.#ingestEvents.execute(events, {
+      cursor: read.nextCursor,
+    });
+    totals.sourcesRead += 1;
+    totals.eventsAccepted += result.acceptedCount;
+    totals.duplicatesSkipped += result.duplicateCount;
+    totals.diagnosticsEmitted += this.#recordRejectedDiagnostics(
+      projectId,
+      sourcePath,
+      lineNumber,
+      nowIso,
+      result.rejected.length,
+    );
+  }
+
+  #parseLines(
+    context: SyncContext,
+    sourcePath: string,
+    read: ReadIncrementalLinesResult,
+    malformedCode: string,
+    parse: (record: unknown, lineNumber: number) => readonly IngestEventInput[],
+  ): IngestEventInput[] {
+    const events: IngestEventInput[] = [];
+    for (const { lineNumber, text } of read.lines) {
+      try {
+        events.push(...parse(JSON.parse(text), lineNumber));
+      } catch {
+        context.totals.diagnosticsEmitted += 1;
+        events.push(
+          this.#diagnosticEvent(
+            context.projectId,
+            sourcePath,
+            lineNumber,
+            context.nowIso,
+            malformedCode,
+          ),
+        );
+      }
+    }
+    return events;
+  }
+
+  /** Devolve `true` quando sobraram registros para o próximo ciclo. */
+  #syncHookStream(
+    project: ProjectRecord,
+    context: SyncContext,
+    transcripts: readonly DiscoveredTranscript[],
+  ): boolean {
+    const { streamFilePath } = resolveAntigravityProjectPaths(
+      project,
+      this.#dataDir,
+    );
+    const rotatedPath = `${streamFilePath}.rotated`;
+    const isRotated = statRegularFile(rotatedPath) !== null;
+    const sourcePath = isRotated ? rotatedPath : streamFilePath;
+    const sourceKey = `antigravity:hooks:${project.id}`;
+    const followedIds = new Set(
+      transcripts.map(({ conversationId }) => conversationId),
+    );
+    const usesTranscriptTools = new Map<string, boolean>();
+    const isToolFromTranscript = (event: IngestEventInput): boolean => {
+      const { sessionId } = event;
+      if (!sessionId || !TOOL_EVENT_TYPES.has(event.type)) {
+        return false;
+      }
+      let answer = usesTranscriptTools.get(sessionId);
+      if (answer === undefined) {
+        answer =
+          followedIds.has(sessionId) &&
+          !this.#hasPersistedHookToolEvents(project.id, sessionId);
+        usesTranscriptTools.set(sessionId, answer);
+      }
+      return answer;
+    };
+
+    let cursor = this.#persistence.cursors.findByKey(sourceKey);
+    while (context.hasTime()) {
+      const read = readIncrementalLines(
+        sourcePath,
         sourceKey,
         project.id,
-        existingCursor,
+        cursor,
+        context.nowIso,
+        this.#platform,
+        READ_LIMITS,
+      );
+      if (!read) {
+        return false;
+      }
+      if (read.changed) {
+        const events = this.#parseLines(
+          context,
+          sourcePath,
+          read,
+          'MALFORMED_HOOK_RECORD',
+          (record, lineNumber) => {
+            const output = parseAntigravityHookRecord(record, {
+              projectId: project.id,
+              sourcePath: streamFilePath,
+              detailProfile: context.detailProfile,
+              receivedAt: context.nowIso,
+              lineNumber,
+            });
+            const hookPath = output.discoveredTranscriptPath;
+            const transcriptPath =
+              hookPath && toFollowedTranscriptPath(hookPath);
+            if (
+              transcriptPath &&
+              isSafeExistingTranscriptPath(
+                transcriptPath,
+                this.#geminiHomeDir,
+                this.#platform,
+              )
+            ) {
+              followedIds.add(inferConversationIdFromPath(transcriptPath));
+            }
+            // O transcript traz as mesmas ferramentas com resultado e código de saída.
+            return output.events.filter(
+              (event) => !isToolFromTranscript(event),
+            );
+          },
+        );
+        this.#ingestBatch(context, sourcePath, events, read);
+        cursor = read.nextCursor;
+      }
+      const progressed =
+        read.lines.length > 0 || read.oversizedLinesSkipped > 0;
+      if (!read.hasMoreBytes || !progressed) {
+        this.#rotateHookStream(streamFilePath, rotatedPath, isRotated, cursor);
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * O stream lido por inteiro é renomeado e só apagado no ciclo seguinte, para não perder
+   * o que o coletor gravar entre a leitura e a troca.
+   */
+  #rotateHookStream(
+    streamFilePath: string,
+    rotatedPath: string,
+    isRotated: boolean,
+    cursor: IngestionCursor | null,
+  ): void {
+    try {
+      if (isRotated) {
+        unlinkSync(rotatedPath);
+        if (cursor) {
+          const { headerFingerprint: _header, ...rest } = cursor;
+          this.#persistence.cursors.save({
+            ...rest,
+            sourcePath: streamFilePath,
+            byteOffset: 0,
+            lineNumber: 0,
+            fileSize: 0,
+          });
+        }
+      } else if (cursor && cursor.byteOffset >= MAX_HOOK_STREAM_BYTES) {
+        renameSync(streamFilePath, rotatedPath);
+      }
+    } catch {
+      // Arquivo em uso pelo coletor: tenta de novo no próximo ciclo.
+    }
+  }
+
+  /** Devolve `true` quando sobraram registros para o próximo ciclo. */
+  #syncTranscript(
+    transcript: DiscoveredTranscript,
+    context: SyncContext,
+  ): boolean {
+    const { conversationId, transcriptPath, fileSize } = transcript;
+    const { projectId, nowIso } = context;
+    const sourceKey = transcriptSourceKey(projectId, conversationId);
+    let cursor = this.#persistence.cursors.findByKey(sourceKey);
+    if (cursor?.byteOffset === fileSize && cursor.fileSize === fileSize) {
+      return false;
+    }
+    if (
+      !isSafeExistingTranscriptPath(
+        transcriptPath,
+        this.#geminiHomeDir,
+        this.#platform,
+      )
+    ) {
+      return false;
+    }
+    const skipToolLifecycleEvents = this.#hasPersistedHookToolEvents(
+      projectId,
+      conversationId,
+    );
+
+    while (context.hasTime()) {
+      const read = readIncrementalLines(
+        transcriptPath,
+        sourceKey,
+        projectId,
+        cursor,
         nowIso,
         this.#platform,
+        READ_LIMITS,
       );
-      if (!tRead?.changed) {
-        continue;
+      if (!read?.changed) {
+        return false;
       }
-      if (
-        tRead.hasMoreBytes &&
-        (tRead.lines.length > 0 || tRead.oversizedLinesSkipped > 0)
-      ) {
-        sessionsWithPendingTranscriptBytes.add(conversationId);
-      }
-      sourcesRead += 1;
-      let state: TranscriptCorrelationState;
-      if (tRead.resetDetected) {
-        state = createTranscriptCorrelationState();
-        this.#hydrateSwarmWorkers(project.id, conversationId, state);
-      } else {
-        const cached = this.#transcriptStates.get(sourceKey);
-        if (cached && cached.byteOffset === (existingCursor?.byteOffset ?? 0)) {
-          // Clona o estado cacheado para que exceções em `execute()` nunca corrompam o cache.
-          state = {
-            pendingTools: [...cached.state.pendingTools],
-            swarmWorkersByName: new Map(cached.state.swarmWorkersByName),
-            ...(cached.state.lastStepIndex !== undefined
-              ? { lastStepIndex: cached.state.lastStepIndex }
-              : {}),
-          };
-        } else if (existingCursor && existingCursor.byteOffset > 0) {
-          const hydrated = createTranscriptCorrelationState();
-          this.#hydrateSwarmWorkers(project.id, conversationId, hydrated);
-          state = reconstructPendingTools(
-            transcriptPath,
-            existingCursor.byteOffset,
-            project.id,
-            conversationId,
-            nowIso,
-            hydrated,
-            this.#platform,
-          );
-        } else {
-          state = createTranscriptCorrelationState();
-          this.#hydrateSwarmWorkers(project.id, conversationId, state);
-        }
-      }
-
-      const skipToolLifecycleEvents =
-        sessionsWithHookTools.has(conversationId) ||
-        (integration?.enabled === true &&
-          this.#hasPersistedHookToolEvents(project.id, conversationId));
-
-      const tEvents: IngestEventInput[] = [];
-      for (const { lineNumber, text } of tRead.lines) {
-        try {
-          const parsed: unknown = JSON.parse(text);
-          const normalized = parseAntigravityTranscriptRecord(parsed, {
-            projectId: project.id,
+      const state = this.#loadCorrelationState(
+        transcript,
+        context,
+        cursor,
+        read.resetDetected,
+      );
+      const events = this.#parseLines(
+        context,
+        transcriptPath,
+        read,
+        'MALFORMED_TRANSCRIPT_RECORD',
+        (record, lineNumber) =>
+          parseAntigravityTranscriptRecord(record, {
+            projectId,
             conversationId,
             sourcePath: transcriptPath,
-            detailProfile,
+            detailProfile: context.detailProfile,
             receivedAt: nowIso,
             state,
             skipToolLifecycleEvents,
             lineNumber,
-          });
-          tEvents.push(...normalized);
-        } catch {
-          diagnosticsEmitted += 1;
-          tEvents.push(
-            this.#diagnosticEvent(
-              project.id,
-              transcriptPath,
-              lineNumber,
-              nowIso,
-              'MALFORMED_TRANSCRIPT_RECORD',
-            ),
-          );
-        }
-      }
-      if (tRead.oversizedLinesSkipped > 0) {
-        diagnosticsEmitted += tRead.oversizedLinesSkipped;
-        tEvents.push(
-          this.#diagnosticEvent(
-            project.id,
-            transcriptPath,
-            tRead.nextCursor.lineNumber,
-            nowIso,
-            'OVERSIZED_RECORD_SKIPPED',
-          ),
-        );
-      }
-
-      const res = this.#ingestEvents.execute(tEvents, {
-        cursor: tRead.nextCursor,
-      });
+          }),
+      );
+      this.#ingestBatch(context, transcriptPath, events, read);
+      cursor = read.nextCursor;
       this.#transcriptStates.set(sourceKey, {
-        byteOffset: tRead.nextCursor.byteOffset,
+        byteOffset: cursor.byteOffset,
         state,
       });
-      eventsAccepted += res.acceptedCount;
-      duplicatesSkipped += res.duplicateCount;
-      diagnosticsEmitted += this.#recordRejectedDiagnostics(
-        project.id,
-        transcriptPath,
-        tRead.nextCursor.lineNumber,
-        nowIso,
-        res.rejected.length,
-      );
+      const progressed =
+        read.lines.length > 0 || read.oversizedLinesSkipped > 0;
+      if (!read.hasMoreBytes || !progressed) {
+        return false;
+      }
     }
+    return true;
+  }
 
-    // 2.5. Backfill idempotente de delegações ausentes (ex.: sessões de swarm já ingeridas antes do suporte).
-    const delegationBackfill = this.#backfillMissingDelegations(
-      project.id,
-      inspectedTranscriptBySession,
-      detailProfile,
-      nowMs,
-      nowIso,
+  #loadCorrelationState(
+    transcript: DiscoveredTranscript,
+    context: SyncContext,
+    cursor: IngestionCursor | null,
+    resetDetected: boolean,
+  ): TranscriptCorrelationState {
+    const { conversationId, transcriptPath } = transcript;
+    const { projectId, nowIso } = context;
+    const byteOffset = cursor?.byteOffset ?? 0;
+    const cached = this.#transcriptStates.get(
+      transcriptSourceKey(projectId, conversationId),
     );
-    eventsAccepted += delegationBackfill.acceptedCount;
-    duplicatesSkipped += delegationBackfill.duplicateCount;
-    diagnosticsEmitted += delegationBackfill.diagnosticsEmitted;
-
-    // 3. Reconciliar sessões Antigravity presas em `running` (ex.: históricas sem hook `Stop`).
-    const reconciled = this.#reconcileStaleRunningSessions(
-      project.id,
-      inspectedTranscriptBySession,
-      sessionsWithPendingTranscriptBytes,
-      nowMs,
+    if (!resetDetected && cached?.byteOffset === byteOffset) {
+      // Clona o estado cacheado para que exceções em `execute()` nunca corrompam o cache.
+      return cloneCorrelationState(cached.state);
+    }
+    const state = createTranscriptCorrelationState();
+    this.#hydrateSwarmWorkers(projectId, conversationId, state);
+    if (resetDetected) {
+      const session = this.#persistence.sessions.findById(conversationId);
+      if (session) {
+        state.rewrittenAfter = session.lastEventAt;
+      }
+      return state;
+    }
+    return reconstructPendingTools(
+      transcriptPath,
+      byteOffset,
+      projectId,
+      conversationId,
       nowIso,
+      state,
+      this.#platform,
     );
-    eventsAccepted += reconciled.acceptedCount;
-    duplicatesSkipped += reconciled.duplicateCount;
-    diagnosticsEmitted += reconciled.diagnosticsEmitted;
-
-    // 4. Preencher títulos ausentes em sessões históricas a partir do primeiro prompt do usuário.
-    this.#backfillMissingSessionTitles(project.id, detailProfile, nowIso);
-
-    return {
-      sessionsDiscovered: linkedTranscripts.size,
-      eventsAccepted,
-      duplicatesSkipped,
-      diagnosticsEmitted,
-      sourcesRead,
-    };
   }
 
   uninstall(project: ProjectRecord): void {
@@ -769,10 +973,11 @@ export class AntigravityAdapter implements HarnessAdapterPort {
       'antigravity',
     );
     this.#clearProjectCaches(project.id);
+    this.#refreshedCollectors.delete(project.id);
   }
 
   #clearProjectCaches(projectId: string): void {
-    const transcriptPrefix = `antigravity:transcript:${projectId}:`;
+    const transcriptPrefix = transcriptSourceKey(projectId, '');
     for (const key of this.#transcriptStates.keys()) {
       if (key.startsWith(transcriptPrefix)) {
         this.#transcriptStates.delete(key);
@@ -895,7 +1100,7 @@ export class AntigravityAdapter implements HarnessAdapterPort {
     const evaluateSession = (
       session: (typeof runningSessions)[number],
     ): EvaluatedCandidate => {
-      const sourceKey = `antigravity:transcript:${projectId}:${session.id}`;
+      const sourceKey = transcriptSourceKey(projectId, session.id);
       const cursor = this.#persistence.cursors.findByKey(sourceKey);
       const cursorOffset = cursor?.byteOffset ?? 0;
       const candidatePath =
@@ -1045,7 +1250,9 @@ export class AntigravityAdapter implements HarnessAdapterPort {
         occurredAt,
         receivedAt: nowIso,
         actor: { id: session.id, kind: 'agent' },
-        type: CANONICAL_EVENT_TYPES.SESSION_COMPLETED,
+        type: tail?.hasFailed
+          ? CANONICAL_EVENT_TYPES.SESSION_FAILED
+          : CANONICAL_EVENT_TYPES.SESSION_COMPLETED,
         data: {
           terminationReason: reason,
           inferred: true,
@@ -1218,7 +1425,7 @@ export class AntigravityAdapter implements HarnessAdapterPort {
       projectId,
       liveSessionIds,
     );
-    const transcriptPrefix = `antigravity:transcript:${projectId}:`;
+    const transcriptPrefix = transcriptSourceKey(projectId, '');
     for (const key of this.#transcriptStates.keys()) {
       if (
         key.startsWith(transcriptPrefix) &&
@@ -1238,15 +1445,6 @@ export class AntigravityAdapter implements HarnessAdapterPort {
     let delegationGraph = buildDelegationGraph(
       loadSessionDelegations(this.#persistence.events, projectId),
     );
-    const promptEvents = this.#persistence.events.listUserPromptEvents
-      ? this.#persistence.events.listUserPromptEvents(projectId)
-      : [];
-    const sessionsWithPrompts = new Set<string>();
-    for (const record of promptEvents) {
-      if (record.event.sessionId) {
-        sessionsWithPrompts.add(record.event.sessionId);
-      }
-    }
 
     let acceptedCount = 0;
     let duplicateCount = 0;
@@ -1255,9 +1453,6 @@ export class AntigravityAdapter implements HarnessAdapterPort {
 
     for (const session of agSessions) {
       if (delegationGraph.delegatedSubagentIds.has(session.id)) {
-        continue;
-      }
-      if (sessionsWithPrompts.has(session.id)) {
         continue;
       }
       const checkKey = `${projectId}:${session.id}`;
@@ -1282,7 +1477,14 @@ export class AntigravityAdapter implements HarnessAdapterPort {
           UUID_REGEX.test(event.data.fromAgentId) &&
           event.data.fromAgentId !== session.id,
       );
-      if (!sysMsgRecord) {
+      const hasUserPrompt = (): boolean =>
+        (
+          this.#persistence.events.listUserPromptEvents?.(
+            projectId,
+            session.id,
+          ) ?? []
+        ).length > 0;
+      if (!sysMsgRecord || hasUserPrompt()) {
         this.#delegationBackfillChecked.set(checkKey, session.eventCount);
         continue;
       }
@@ -1293,7 +1495,7 @@ export class AntigravityAdapter implements HarnessAdapterPort {
         continue;
       }
 
-      const parentSourceKey = `antigravity:transcript:${projectId}:${parentId}`;
+      const parentSourceKey = transcriptSourceKey(projectId, parentId);
       const parentCursor = this.#persistence.cursors.findByKey(parentSourceKey);
       const parentPath =
         inspectedTranscriptBySession.get(parentId) ??
