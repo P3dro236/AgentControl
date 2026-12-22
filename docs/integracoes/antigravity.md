@@ -13,7 +13,7 @@ Antigravity é a primeira integração real do Agent Control. A prova técnica c
 8. Manter captura com a UI fechada via execução direta do coletor pelo próprio Antigravity, retomando a leitura por cursor ao reabrir o app.
 
 ## Eventos capturados
-Sessões (`SessionStart`, `Stop`, `USER_INPUT` no passo 0), agentes/subagentes e delegações (`invoke_subagent`), mensagens enviadas/recebidas (`send_message`, `[Message] sender=<uuid>`), ferramentas e resultados (`PreToolUse`, `PostToolUse`, `PLANNER_RESPONSE` + `MODEL:GENERIC`), fases (`enter_plan_mode`, `exit_plan_mode`), comandos e arquivos modificados (`write_file`, `edit_file`).
+Sessões (`SessionStart`, `Stop`, `USER_INPUT` no passo 0), agentes/subagentes e delegações (`invoke_subagent`), respostas em texto (`PLANNER_RESPONSE`), mensagens enviadas/recebidas (`send_message`, `[Message] sender=<uuid>`), ferramentas e resultados (`PLANNER_RESPONSE` + `MODEL:GENERIC`, ligados pelo número do passo; `PreToolUse` e `PostToolUse` só quando não há transcript), término de comandos em segundo plano (`[Message] sender=<id>/task-N`), fases (`enter_plan_mode`, `exit_plan_mode`), comandos e arquivos modificados (`write_file`, `edit_file`).
 
 ## Perfis de detalhe validados
 - **Essencial (`essential`):** status, agentes/subagentes, delegações, ferramentas (sem payloads), fases e arquivos; mensagens com `visibility: 'metadata-only'`. **Impacto em tokens:** nenhum (leitura passiva).
@@ -21,7 +21,13 @@ Sessões (`SessionStart`, `Stop`, `USER_INPUT` no passo 0), agentes/subagentes e
 - **Diagnóstico (`diagnostic`):** payloads completos disponíveis (com limite de segurança), eventos `PreInvocation`/`PostInvocation` e opção de instalar `.agents/rules/agent-control-observability.md`. **Impacto em tokens:** a regra opcional consome parte do orçamento de regras do Antigravity (`20.000` tokens); aviso explícito exibido antes da ativação.
 
 ## Sessões em andamento
-Descobertas a partir dos transcripts locais recentes cujo conteúdo inicial referencia o `rootPath` do projeto (com fronteira exata de caminho) e via `transcriptPath` informado pelos hooks. Quando o início (`step_index: 0` / `SessionStart`) não puder ser reconstruído, a sessão é marcada como `observedLate: true`.
+O projeto de cada conversa vem da pasta registrada em `~/.gemini/<produto>/conversation_summaries.db`, aberto somente para leitura. Sem registro, vale a citação do `rootPath` no início do transcript, com fronteira exata de caminho. Pastas anteriores do projeto também contam. Quando o início (`step_index: 0` / `SessionStart`) não puder ser reconstruído, a sessão é marcada como `observedLate: true`.
+
+## Manutenção dos arquivos
+- O coletor é regravado quando a versão do aplicativo muda. O stream de hooks é trocado ao passar de 8 MB, depois de lido.
+- Ao trocar a pasta do projeto, os hooks vão para a nova e saem da antiga. A ativação falha se a pasta não existir.
+- A remoção apaga a chave, a regra, o coletor, o stream, a cópia `.bak` quando igual ao arquivo restaurado e as pastas que ficarem vazias.
+- Os hooks dependem do Node.js. Sem ele a pré-visualização avisa: a captura continua, mas o fim da sessão é inferido após 2 minutos.
 
 ## Aceitação
 - Captura sessão real/fixture anonimizada sem eventos inventados.

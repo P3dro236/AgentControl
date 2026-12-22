@@ -12,7 +12,8 @@ Implementada na Fase 8 por leitura passiva ([ADR-0013](../decisoes/ADR-0013-capt
 | Prompts e respostas | linhas `user` e `assistant` |
 | Ferramentas e falhas | `tool_use` e `tool_result` ligados por ID |
 | Arquivos | `Write`, `Edit` e equivalentes concluídos com sucesso |
-| Subagentes, inclusive aninhados e em segundo plano | metadados do subagente |
+| Subagentes, inclusive aninhados e em segundo plano | pedido `Agent`/`Task`, que já mostra o subagente em espera, e metadados do subagente |
+| Resposta do subagente | `SubagentHandback` ou a última mensagem dele, exibida também na sessão pai |
 | Fim da sessão | inferido por inatividade |
 
 ## Perfis
@@ -22,7 +23,7 @@ Implementada na Fase 8 por leitura passiva ([ADR-0013](../decisoes/ADR-0013-capt
 
 ## Limitações
 - Cada ciclo acompanha as 50 sessões mais recentes do projeto e seus subagentes; as mais antigas não são importadas.
-- Os testes usam sessões reais da ferramenta contra um servidor de modelo simulado. Falta validar com uso cotidiano e no Windows.
+- Os testes usam sessões reais da ferramenta contra um servidor de modelo simulado. O parser também foi conferido com registros reais de uso no Windows, somente leitura.
 - Interrupção, erros de API, resultados do modo de planejamento e arquivos de subagente do layout antigo são tratados, mas não foram observados nessas execuções.
 - Arquivos alterados por comandos de terminal não são atribuídos ao agente. O observador local continua registrando essas mudanças.
 - Se o usuário desativar a gravação de sessões no Claude Code, não há o que ler.
