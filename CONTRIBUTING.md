@@ -16,7 +16,7 @@ npm run dev
 
 O aplicativo aberto por `npm run dev` usa o perfil local do seu usuário. Para testar com um banco separado, defina `AGENT_CONTROL_DATA_DIR` com uma pasta vazia. Essa variável não separa a trava de instância única, então feche o aplicativo instalado antes.
 
-Detalhes em [docs/operacao/desenvolvimento-build.md](docs/operacao/desenvolvimento-build.md).
+Detalhes em [docs/operations/development-and-build.md](docs/operations/development-and-build.md).
 
 ## Onde mexer
 
@@ -25,7 +25,7 @@ A [README da `staging`](https://github.com/P3dro236/AgentControl/blob/staging/RE
 ## Fluxo
 
 1. Faça um fork e crie a branch a partir de `staging`: `feat/...`, `fix/...`, `docs/...`, `test/...` ou `refactor/...`.
-2. Faça commits pequenos em [Conventional Commits](https://www.conventionalcommits.org/pt-br/), como `fix(graph): manter a seleção ao trocar o layout`.
+2. Faça commits pequenos em [Conventional Commits](https://www.conventionalcommits.org/pt-br/), como `fix(graph): keep the selection when switching layouts`. A mensagem é em inglês.
 3. Valide:
    ```bash
    npm run lint

@@ -1,6 +1,6 @@
 # TODO — Agent Control
 
-Somente o que está aberto. O que já foi entregue está em [IMPLEMENTATION_HISTORY.md](IMPLEMENTATION_HISTORY.md), e a ordem das fases em [docs/produto/roadmap.md](../docs/produto/roadmap.md).
+Somente o que está aberto. O que já foi entregue está em [IMPLEMENTATION_HISTORY.md](IMPLEMENTATION_HISTORY.md), e a ordem das fases em [docs/product/roadmap.md](../docs/product/roadmap.md).
 
 ## Fase 8 — Expansão
 
@@ -15,7 +15,7 @@ Somente o que está aberto. O que já foi entregue está em [IMPLEMENTATION_HIST
 ## Fase 9 — Handoff entre harnesses
 
 - [ ] Registrar o ADR que revê o limite "não iniciar sessões nem enviar tarefas" (DEC-020).
-- [ ] Seguir as etapas de [handoff-entre-harnesses.md](../docs/produto/handoff-entre-harnesses.md).
+- [ ] Seguir as etapas de [cross-harness-handoff.md](../docs/product/cross-harness-handoff.md).
 
 ## Isolamento e diagnóstico
 
@@ -36,8 +36,8 @@ Somente o que está aberto. O que já foi entregue está em [IMPLEMENTATION_HIST
 - [ ] Symlink de diretório na memória e troca de projeto durante salvar ou recarregar.
 - [ ] `EPIPE` com stdin fechado e corte do buffer do terminal em `tests/node/skills-terminal-runner.test.ts`.
 - [ ] Tempo esgotado, `cancelAll()` e cancelamento em voo do gateway de IA.
-- [ ] Registros antigos do Codex e casos listados como não observados em [claude-code.md](../docs/integracoes/claude-code.md) e [codex.md](../docs/integracoes/codex.md).
+- [ ] Registros antigos do Codex e casos listados como não observados em [claude-code.md](../docs/integrations/claude-code.md) e [codex.md](../docs/integrations/codex.md).
 
 ## Fora do escopo atual
 
-Ver [docs/produto/pending.md](../docs/produto/pending.md).
+Ver [docs/product/pending.md](../docs/product/pending.md).

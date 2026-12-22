@@ -1,6 +1,6 @@
 # Contexto do Projeto — Agent Control
 
-Resumo operacional baseado em [README.md](../README.md), [docs/produto/visao-e-requisitos.md](../docs/produto/visao-e-requisitos.md), [docs/produto/pending.md](../docs/produto/pending.md), [docs/seguranca/privacidade.md](../docs/seguranca/privacidade.md) e [docs/operacao/desenvolvimento-build.md](../docs/operacao/desenvolvimento-build.md).
+Resumo operacional baseado em [README.md](../README.md), [docs/product/vision-and-requirements.md](../docs/product/vision-and-requirements.md), [docs/product/pending.md](../docs/product/pending.md), [docs/security/privacy.md](../docs/security/privacy.md) e [docs/operations/development-and-build.md](../docs/operations/development-and-build.md).
 
 > **Aviso:** todas as funcionalidades listadas abaixo são **planejadas (especificação)**, ainda não implementadas. Para o estado real, consulte [CURRENT_STATE.md](CURRENT_STATE.md).
 
@@ -30,7 +30,7 @@ Desenvolvedores de software que utilizam agentes/harnesses de programação loca
 
 ## Não Objetivos Explícitos
 
-- Iniciar sessões ou enviar tarefas aos harnesses. Vale até a Fase 9, que propõe o [handoff entre harnesses](../docs/produto/handoff-entre-harnesses.md) mediante novo ADR.
+- Iniciar sessões ou enviar tarefas aos harnesses. Vale até a Fase 9, que propõe o [handoff entre harnesses](../docs/product/cross-harness-handoff.md) mediante novo ADR.
 - Aprovação, política de execução ou gestão de permissões próprias.
 - Substituir a segurança do harness.
 - Serviço remoto, conta, telemetria, sincronização ou colaboração multiusuário.
@@ -96,7 +96,7 @@ Desenvolvedores de software que utilizam agentes/harnesses de programação loca
 1. **Local-first e offline para monitoramento:** histórico e arquivos permanecem locais; a única saída externa opcional é a chamada a APIs de IA configuradas pelo usuário.
 2. **Fidelidade estrita:** distinguir `native`, `derived` e `inferred`; indisponível é diferente de vazio.
 3. **Privacidade explícita:** transparência total sobre o conteúdo enviado a provedores externos.
-4. **Funcionamento antes de estética:** validar captura real e contratos antes de investir em acabamento visual final ([docs/produto/roadmap.md](../docs/produto/roadmap.md)).
+4. **Funcionamento antes de estética:** validar captura real e contratos antes de investir em acabamento visual final ([docs/product/roadmap.md](../docs/product/roadmap.md)).
 
 ## Critérios de Sucesso do Protótipo
 

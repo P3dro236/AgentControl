@@ -1,6 +1,6 @@
 # Arquitetura — Agent Control
 
-Resumo consolidado de [docs/arquitetura/visao-geral.md](../docs/arquitetura/visao-geral.md), [docs/arquitetura/modelo-de-eventos.md](../docs/arquitetura/modelo-de-eventos.md), [docs/arquitetura/contexto-operacional.md](../docs/arquitetura/contexto-operacional.md), [docs/integracoes/adaptadores.md](../docs/integracoes/adaptadores.md), [docs/integracoes/antigravity.md](../docs/integracoes/antigravity.md), [docs/dados/persistencia-local.md](../docs/dados/persistencia-local.md) e ADRs [0001](../docs/decisoes/ADR-0001-arquitetura-inicial.md), [0002](../docs/decisoes/ADR-0002-memoria-markdown.md) e [0003](../docs/decisoes/ADR-0003-observabilidade-harness.md).
+Resumo consolidado de [docs/architecture/overview.md](../docs/architecture/overview.md), [docs/architecture/event-model.md](../docs/architecture/event-model.md), [docs/architecture/operational-context.md](../docs/architecture/operational-context.md), [docs/integrations/adapters.md](../docs/integrations/adapters.md), [docs/integrations/antigravity.md](../docs/integrations/antigravity.md), [docs/data/local-persistence.md](../docs/data/local-persistence.md) e ADRs [0001](../docs/decisions/ADR-0001-initial-architecture.md), [0002](../docs/decisions/ADR-0002-markdown-memory.md) e [0003](../docs/decisions/ADR-0003-harness-observability.md).
 
 ## Arquitetura Definida
 
@@ -32,10 +32,10 @@ docs/
 | Gerenciamento de pacotes / scripts | **Confirmada** | `npm` (`dev`, `typecheck`, `lint`, `format`, `test`, `build`, `dist`) |
 | Memória operacional e skills | **Confirmada** | Arquivos Markdown locais (ADR-0002) |
 | Armazenamento de segredos | **Confirmada** | Credential Store nativo do sistema operacional |
-| Runtime desktop multiplataforma | **Confirmada** | Electron `^45` + `electron-vite` `^6` (Vite `^8`), IPC tipado via `contextBridge` ([ADR-0004](../docs/decisoes/ADR-0004-runtime-desktop-e-ipc.md)) |
+| Runtime desktop multiplataforma | **Confirmada** | Electron `^45` + `electron-vite` `^6` (Vite `^8`), IPC tipado via `contextBridge` ([ADR-0004](../docs/decisions/ADR-0004-desktop-runtime-and-ipc.md)) |
 | Bundler, linter, formatador e test runner | **Confirmada** | Vite / `electron-vite`, Biome `^2.6`, Vitest `^5.1` + Testing Library |
-| Banco local (eventos e índices) | **Confirmada** | SQLite nativo via `node:sqlite` (`DatabaseSync`, `WAL`, migrações SHA-256 — [ADR-0005](../docs/decisoes/ADR-0005-persistencia-sqlite-local.md)) |
-| Biblioteca de grafo e layouts | **Confirmada** | Canvas SVG + React sem dependências externas + 2 layouts determinísticos (`hierarchy`, `radial` — [ADR-0007](../docs/decisoes/ADR-0007-motor-de-grafo-e-layouts.md)) |
+| Banco local (eventos e índices) | **Confirmada** | SQLite nativo via `node:sqlite` (`DatabaseSync`, `WAL`, migrações SHA-256 — [ADR-0005](../docs/decisions/ADR-0005-local-sqlite-persistence.md)) |
+| Biblioteca de grafo e layouts | **Confirmada** | Canvas SVG + React sem dependências externas + 2 layouts determinísticos (`hierarchy`, `radial` — [ADR-0007](../docs/decisions/ADR-0007-graph-engine-and-layouts.md)) |
 
 ## Módulos Previstos e Responsabilidades
 
@@ -68,12 +68,12 @@ Sistema de arquivos ──▶ File Watcher ─────┘
 - Persistência grava eventos **antes** da atualização visual; cursor só avança após gravação confirmada.
 - Serviços locais restringem acesso apenas aos caminhos necessários.
 - Falha de adaptador não pode corromper o histórico.
-- A UI só fala com o processo local pelos canais tipados de `src/shared/ipc/channels.ts` ([ADR-0004](../docs/decisoes/ADR-0004-runtime-desktop-e-ipc.md)).
+- A UI só fala com o processo local pelos canais tipados de `src/shared/ipc/channels.ts` ([ADR-0004](../docs/decisions/ADR-0004-desktop-runtime-and-ipc.md)).
 - Logs e conteúdos de agentes são dados não confiáveis (nunca instruções executáveis pelo Agent Control).
 
 ## Integrações com Harnesses
 
-Contrato `HarnessAdapterPort`, em `src/core/ports/adapter-port.ts` ([docs/integracoes/adaptadores.md](../docs/integracoes/adaptadores.md)):
+Contrato `HarnessAdapterPort`, em `src/core/ports/adapter-port.ts` ([docs/integrations/adapters.md](../docs/integrations/adapters.md)):
 
 - `detect()` e `inspectCapabilities()`
 - `previewConfiguration(options)` e `applyConfiguration(options)`
@@ -82,7 +82,7 @@ Contrato `HarnessAdapterPort`, em `src/core/ports/adapter-port.ts` ([docs/integr
 - `handleProjectRelocated?(project)`
 
 **Ordem e regras:**
-- **Antigravity** é a primeira integração (**implementada na Fase 2**, [ADR-0006](../docs/decisoes/ADR-0006-integracao-antigravity.md)); **Claude Code** e **Codex** são lidos de forma passiva pelos transcripts locais (**implementados na Fase 8**, [ADR-0013](../docs/decisoes/ADR-0013-captura-passiva-claude-code-e-codex.md)), sobre a base comum `src/adapters/harness/transcript/`.
+- **Antigravity** é a primeira integração (**implementada na Fase 2**, [ADR-0006](../docs/decisions/ADR-0006-antigravity-integration.md)); **Claude Code** e **Codex** são lidos de forma passiva pelos transcripts locais (**implementados na Fase 8**, [ADR-0013](../docs/decisions/ADR-0013-passive-claude-code-and-codex-capture.md)), sobre a base comum `src/adapters/harness/transcript/`.
 - Declarar explicitamente capacidades suportadas vs. indisponíveis; nunca simular.
 - Mostrar alterações (incluindo remoção da regra diagnóstica), preservar backup `.bak` original e exigir autorização explícita (`authorized === true`) antes de modificar arquivos do harness; nunca alterar permissões ou políticas do harness.
 - Perfis de detalhe ativos para o Antigravity: `Essencial` (0 tokens extras), `Detalhado` (0 tokens extras) e `Diagnóstico` (aviso explícito de possível aumento de tokens ao ativar a regra opcional `.agents/rules/agent-control-observability.md`).
@@ -96,7 +96,7 @@ Contrato `HarnessAdapterPort`, em `src/core/ports/adapter-port.ts` ([docs/integr
 
 ## Modelo Canônico de Eventos (Conceitual)
 
-Contrato em [docs/arquitetura/modelo-de-eventos.md](../docs/arquitetura/modelo-de-eventos.md) — **validar contra logs reais antes de congelar a API interna**.
+Contrato em [docs/architecture/event-model.md](../docs/architecture/event-model.md) — **validar contra logs reais antes de congelar a API interna**.
 
 - **Envelope `CanonicalEvent`:** `id`, `schemaVersion: 1`, `source` (`harness`, `adapterVersion`, `originalEventType?`, `sourcePath?`), `projectId`, `sessionId?`, `occurredAt`, `receivedAt`, `sequence?`, `correlationId?`, `causationId?`, `actor?` (`agent | subagent | tool | user | system | unknown`), `type`, `data`, `fidelity`.
 - **Categorias de eventos:** sessão (`started`, `updated`, `completed`, `failed`), agente (`started`, `delegated`, `message.sent`, `message.received`, `completed`, `failed`), ferramenta (`started`, `completed`, `failed`), arquivo (`created`, `modified`, `deleted`, `renamed`), fase (`changed`) e diagnóstico.
@@ -122,7 +122,7 @@ Contrato em [docs/arquitetura/modelo-de-eventos.md](../docs/arquitetura/modelo-d
 
 ## Decisões Técnicas Ainda Pendentes
 
-Conforme [docs/produto/pending.md](../docs/produto/pending.md) e auditoria documental:
+Conforme [docs/product/pending.md](../docs/product/pending.md) e auditoria documental:
 
 1. ~~Runtime desktop, comunicação IPC segura e empacotamento multiplataforma.~~ *(Resolvido: ADR-0004)*
 2. ~~Bundler, linter, formatador e framework de testes.~~ *(Resolvido: Vite, Biome, Vitest)*

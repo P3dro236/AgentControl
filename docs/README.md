@@ -3,50 +3,50 @@
 Mapa da documentação do produto. Para começar, leia [AGENTS.md](../AGENTS.md) e [CONTRIBUTING.md](../CONTRIBUTING.md). Esta documentação é a referência para implementação; requisitos descritos como planejados não devem ser apresentados como funcionalidades já existentes.
 
 ## Produto
-- [Visão e requisitos](produto/visao-e-requisitos.md)
-- [Roadmap](produto/roadmap.md)
-- [Handoff entre harnesses (planejado)](produto/handoff-entre-harnesses.md)
-- [Pendências e itens adiados](produto/pending.md)
+- [Visão e requisitos](product/vision-and-requirements.md)
+- [Roadmap](product/roadmap.md)
+- [Handoff entre harnesses (planejado)](product/cross-harness-handoff.md)
+- [Pendências e itens adiados](product/pending.md)
 
 ## Arquitetura
-- [Visão geral](arquitetura/visao-geral.md)
-- [Modelo canônico de eventos](arquitetura/modelo-de-eventos.md)
-- [Memória operacional](arquitetura/contexto-operacional.md)
+- [Visão geral](architecture/overview.md)
+- [Modelo canônico de eventos](architecture/event-model.md)
+- [Memória operacional](architecture/operational-context.md)
 
 ## Integrações
-- [Estratégia de adaptadores](integracoes/adaptadores.md)
-- [Antigravity](integracoes/antigravity.md)
-- [Claude Code](integracoes/claude-code.md)
-- [Codex](integracoes/codex.md)
+- [Estratégia de adaptadores](integrations/adapters.md)
+- [Antigravity](integrations/antigravity.md)
+- [Claude Code](integrations/claude-code.md)
+- [Codex](integrations/codex.md)
 
 ## Dados e segurança
-- [Persistência local](dados/persistencia-local.md)
-- [Privacidade e limites de confiança](seguranca/privacidade.md)
+- [Persistência local](data/local-persistence.md)
+- [Privacidade e limites de confiança](security/privacy.md)
 
 ## Interface
-- [Experiência e visualização](interface/experiencia-e-visualizacao.md)
-- [Skills e editor](interface/skills-e-editor.md)
+- [Experiência e visualização](interface/experience-and-visualization.md)
+- [Skills e editor](interface/skills-and-editor.md)
 
 ## Engenharia
-- [Desenvolvimento e build](operacao/desenvolvimento-build.md)
-- [Estratégia de testes](testes/estrategia.md)
-- [Medições de abertura no Windows](testes/auditoria-startup.md)
+- [Desenvolvimento e build](operations/development-and-build.md)
+- [Estratégia de testes](testing/strategy.md)
+- [Medições de abertura no Windows](testing/startup-audit.md)
 
 ## Decisões
-- [ADR-0001 — Arquitetura inicial](decisoes/ADR-0001-arquitetura-inicial.md)
-- [ADR-0002 — Memória Markdown](decisoes/ADR-0002-memoria-markdown.md)
-- [ADR-0003 — Observabilidade via harness](decisoes/ADR-0003-observabilidade-harness.md)
-- [ADR-0004 — Runtime desktop e IPC seguro](decisoes/ADR-0004-runtime-desktop-e-ipc.md)
-- [ADR-0005 — Persistência local em SQLite](decisoes/ADR-0005-persistencia-sqlite-local.md)
-- [ADR-0006 — Integração Antigravity (hooks e transcripts)](decisoes/ADR-0006-integracao-antigravity.md)
-- [ADR-0007 — Motor de grafo e layouts selecionáveis](decisoes/ADR-0007-motor-de-grafo-e-layouts.md)
-- [ADR-0008 — Árvore de arquivos e diffs honestos](decisoes/ADR-0008-arvore-de-arquivos-e-diffs.md)
-- [ADR-0009 — Memória operacional, editor Markdown e consistência](decisoes/ADR-0009-memoria-operacional-editor-e-consistencia.md)
-- [ADR-0010 — Biblioteca de skills, terminal real e Credential Store](decisoes/ADR-0010-biblioteca-de-skills-terminal-e-credenciais.md)
-- [ADR-0011 — Gateway de IA, questionário adaptativo e transparência de escopo](decisoes/ADR-0011-gateway-de-ia-questionario-e-transparencia.md)
-- [ADR-0012 — Histórico analítico, comparação de execuções e retenção](decisoes/ADR-0012-historico-analitico-comparacao-e-retencao.md)
-- [ADR-0013 — Captura passiva de Claude Code e Codex](decisoes/ADR-0013-captura-passiva-claude-code-e-codex.md)
-- [ADR-0014 — Transcripts como fonte principal e captura em tempo real](decisoes/ADR-0014-transcripts-como-fonte-principal-e-captura-em-tempo-real.md)
+- [ADR-0001 — Arquitetura inicial](decisions/ADR-0001-initial-architecture.md)
+- [ADR-0002 — Memória Markdown](decisions/ADR-0002-markdown-memory.md)
+- [ADR-0003 — Observabilidade via harness](decisions/ADR-0003-harness-observability.md)
+- [ADR-0004 — Runtime desktop e IPC seguro](decisions/ADR-0004-desktop-runtime-and-ipc.md)
+- [ADR-0005 — Persistência local em SQLite](decisions/ADR-0005-local-sqlite-persistence.md)
+- [ADR-0006 — Integração Antigravity (hooks e transcripts)](decisions/ADR-0006-antigravity-integration.md)
+- [ADR-0007 — Motor de grafo e layouts selecionáveis](decisions/ADR-0007-graph-engine-and-layouts.md)
+- [ADR-0008 — Árvore de arquivos e diffs honestos](decisions/ADR-0008-file-tree-and-diffs.md)
+- [ADR-0009 — Memória operacional, editor Markdown e consistência](decisions/ADR-0009-operational-memory-editor-and-consistency.md)
+- [ADR-0010 — Biblioteca de skills, terminal real e Credential Store](decisions/ADR-0010-skills-library-terminal-and-credentials.md)
+- [ADR-0011 — Gateway de IA, questionário adaptativo e transparência de escopo](decisions/ADR-0011-ai-gateway-questionnaire-and-transparency.md)
+- [ADR-0012 — Histórico analítico, comparação de execuções e retenção](decisions/ADR-0012-analytical-history-comparison-and-retention.md)
+- [ADR-0013 — Captura passiva de Claude Code e Codex](decisions/ADR-0013-passive-claude-code-and-codex-capture.md)
+- [ADR-0014 — Transcripts como fonte principal e captura em tempo real](decisions/ADR-0014-transcripts-as-primary-source-and-real-time-capture.md)
 
 ### Manutenção
-Atualize o documento temático junto com mudanças de comportamento/contrato. Registre decisões estruturais em ADRs. Mantenha adiamentos em `produto/pending.md`. Não documente como implementado algo que ainda está apenas especificado.
+Atualize o documento temático junto com mudanças de comportamento/contrato. Registre decisões estruturais em ADRs. Mantenha adiamentos em `product/pending.md`. Não documente como implementado algo que ainda está apenas especificado.

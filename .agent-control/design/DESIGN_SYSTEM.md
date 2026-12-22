@@ -1,8 +1,8 @@
 # Design System — Agent Control
 
-Este documento registra **somente** decisões visuais já confirmadas na documentação oficial ([docs/interface/experiencia-e-visualizacao.md](../../docs/interface/experiencia-e-visualizacao.md)). **Não invente tokens ou valores não aprovados.**
+Este documento registra **somente** decisões visuais já confirmadas na documentação oficial ([docs/interface/experience-and-visualization.md](../../docs/interface/experience-and-visualization.md)). **Não invente tokens ou valores não aprovados.**
 
-> **Prioridade do roadmap:** o acabamento visual final está explicitamente adiado para depois da validação funcional e de captura ([docs/produto/roadmap.md](../../docs/produto/roadmap.md), [docs/produto/pending.md](../../docs/produto/pending.md)).
+> **Prioridade do roadmap:** o acabamento visual final está explicitamente adiado para depois da validação funcional e de captura ([docs/product/roadmap.md](../../docs/product/roadmap.md), [docs/product/pending.md](../../docs/product/pending.md)).
 
 ## Decisões Visuais Confirmadas
 

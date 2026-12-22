@@ -25,7 +25,7 @@ npm run test
 npm run build
 ```
 
-O fluxo completo está em [CONTRIBUTING.md](CONTRIBUTING.md). Os scripts de empacotamento e as variáveis de ambiente estão em [desenvolvimento-build.md](docs/operacao/desenvolvimento-build.md).
+O fluxo completo está em [CONTRIBUTING.md](CONTRIBUTING.md). Os scripts de empacotamento e as variáveis de ambiente estão em [development-and-build.md](docs/operations/development-and-build.md).
 
 **Usa um agente de IA?** [AGENTS.md](AGENTS.md) traz o contexto inicial: mapa do código, regras e padrão de escrita. O `CLAUDE.md` o importa para o Claude Code.
 
@@ -45,7 +45,7 @@ flowchart LR
 
 | Quero mexer em | Comece por |
 |---|---|
-| Leitura de uma ferramenta | `src/adapters/harness/` e [adaptadores.md](docs/integracoes/adaptadores.md) |
+| Leitura de uma ferramenta | `src/adapters/harness/` e [adapters.md](docs/integrations/adapters.md) |
 | Regras de negócio | `src/core/domain/` e `src/core/use-cases/` |
 | Grafo | `src/core/domain/session-graph.ts` e `src/modules/graph/` |
 | Banco | `src/infrastructure/persistence/` |
@@ -75,7 +75,7 @@ As decisões de arquitetura estão nos [ADRs](docs/README.md#decisões).
 | Verificação automática dos pull requests no Windows e no Linux | `.github/workflows/`, ainda não existe |
 | Dividir o arquivo de canais IPC por domínio | `src/main/ipc-handlers.ts` |
 | Isolar por completo o perfil usado em testes | `src/main/index.ts` e `src/main/bootstrap.ts` |
-| Adaptador para outra ferramenta | [Criar um adaptador](docs/integracoes/adaptadores.md#criar-um-adaptador) |
+| Adaptador para outra ferramenta | [Criar um adaptador](docs/integrations/adapters.md#criar-um-adaptador) |
 | Handoff entre ferramentas | [Próxima fase](#próxima-fase-ias-trabalhando-juntas) |
 
 A lista completa está em [TODO.md](.agent-control/TODO.md).
@@ -85,7 +85,7 @@ A lista completa está em [TODO.md](.agent-control/TODO.md).
 - **Aplicativo empacotado no Linux:** caminhos, observador de arquivos, terminal, encerramento de processos e cofre de credenciais.
 - **Codex com registros antigos:** o formato é suportado a partir de implementações de terceiros, sem execução real.
 - **Claude Code:** interrupção, erros de API e resultados do modo de planejamento.
-- **Versões novas das ferramentas:** o formato dos registros é interno a elas e pode mudar. As versões verificadas estão em [claude-code.md](docs/integracoes/claude-code.md) e [codex.md](docs/integracoes/codex.md).
+- **Versões novas das ferramentas:** o formato dos registros é interno a elas e pode mudar. As versões verificadas estão em [claude-code.md](docs/integrations/claude-code.md) e [codex.md](docs/integrations/codex.md).
 - **Acessibilidade:** uso com leitor de tela.
 
 Se algo falhar, abra uma [issue](https://github.com/P3dro236/AgentControl/issues) com o sistema, a versão da ferramenta e os passos. Não cole transcripts reais sem remover dados pessoais e chaves.
@@ -102,9 +102,9 @@ flowchart LR
     R -->|aprovado| F["Concluído"]
 ```
 
-**Nada disso está implementado.** O desenho, os riscos, as decisões em aberto e as etapas estão em [handoff-entre-harnesses.md](docs/produto/handoff-entre-harnesses.md). O primeiro passo é um ADR, porque hoje o produto se compromete a não iniciar sessões. Se quiser discutir o desenho, comece por uma issue.
+**Nada disso está implementado.** O desenho, os riscos, as decisões em aberto e as etapas estão em [cross-harness-handoff.md](docs/product/cross-harness-handoff.md). O primeiro passo é um ADR, porque hoje o produto se compromete a não iniciar sessões. Se quiser discutir o desenho, comece por uma issue.
 
-O restante do plano está no [roadmap](docs/produto/roadmap.md).
+O restante do plano está no [roadmap](docs/product/roadmap.md).
 
 ## Licença
 
