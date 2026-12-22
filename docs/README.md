@@ -44,6 +44,7 @@ Mapa da documentação do produto. Esta documentação é a referência para imp
 - [ADR-0011 — Gateway de IA, questionário adaptativo e transparência de escopo](decisoes/ADR-0011-gateway-de-ia-questionario-e-transparencia.md)
 - [ADR-0012 — Histórico analítico, comparação de execuções e retenção](decisoes/ADR-0012-historico-analitico-comparacao-e-retencao.md)
 - [ADR-0013 — Captura passiva de Claude Code e Codex](decisoes/ADR-0013-captura-passiva-claude-code-e-codex.md)
+- [ADR-0014 — Transcripts como fonte principal e captura em tempo real](decisoes/ADR-0014-transcripts-como-fonte-principal-e-captura-em-tempo-real.md)
 
 ### Manutenção
 Atualize o documento temático junto com mudanças de comportamento/contrato. Registre decisões estruturais em ADRs. Mantenha adiamentos em `produto/pending.md`. Não documente como implementado algo que ainda está apenas especificado.
