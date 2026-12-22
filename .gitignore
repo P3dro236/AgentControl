@@ -13,3 +13,13 @@ Thumbs.db
 npm-debug.log*
 .env
 .env.*
+
+# Gerados na máquina de cada pessoa (hooks do Antigravity têm caminhos absolutos)
+.agents/hooks.json
+.agents/hooks.json.bak
+.agents/rules/agent-control-observability.md
+.claude/settings.local.json
+
+# Dados do aplicativo
+*.db
+credentials.vault.json
