@@ -2,6 +2,11 @@
 
 Registro cronológico conciso de acontecimentos e marcos técnicos relevantes do projeto. **Não** transforme este arquivo em transcrição integral de conversas.
 
+## 2026-12-22 — Mensagens legíveis e autoria no nó do usuário
+- `cleanAgentMessageText` extrai o texto digitado do envelope de projeto do Claude Code e apresenta respostas a perguntas do Codex sem JSON. A limpeza vale também na exibição, então cobre eventos já gravados.
+- Títulos antigos gravados com a marcação são ignorados na leitura e derivados de novo do prompt.
+- No nó do usuário, as abas passaram a ser `Do usuário` e `Do agente`; `Recebidas/Enviadas` continua nos nós de agentes. Os dados do Codex já tinham a direção correta.
+
 ## 2026-12-22 — Troca da pasta do projeto
 - `projects:relocate` mantém id, histórico e integrações; as pastas anteriores ficam em `previous_root_paths_json` (migração `v5`), para que sessões e caminhos antigos continuem reconhecidos.
 - Se a pasta já for de outro projeto, os dois podem ser unidos após confirmação. A união é recusada enquanto o outro tiver a integração do Antigravity, cujos hooks apontam para o id que deixaria de existir.

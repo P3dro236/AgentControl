@@ -2250,6 +2250,54 @@ describe('GraphInspectorPanel', () => {
     expect(screen.queryByText('Revisão concluída sem achados.')).toBeNull();
     expect(screen.getByText('Para')).toBeTruthy();
   });
+
+  it('identifica no nó do usuário quem escreveu cada mensagem, abrindo nas do usuário', () => {
+    const base = createGraphFixture();
+    const agent = base.actors.find(
+      (a) => a.id === 'agent-1',
+    ) as SessionGraphModel['actors'][number];
+    const msg = base.messages[0] as SessionGraphModel['messages'][number];
+    render(
+      <GraphInspectorPanel
+        graph={{
+          ...base,
+          actors: [
+            ...base.actors.filter((a) => a.id !== 'user'),
+            { ...agent, id: 'user', kind: 'user', label: 'Usuário' },
+          ],
+          messages: [
+            {
+              ...msg,
+              id: 'm-user',
+              fromNodeId: 'user',
+              toNodeId: 'agent-1',
+              content: 'Corrija o login.',
+            },
+            {
+              ...msg,
+              id: 'm-agent',
+              fromNodeId: 'agent-1',
+              toNodeId: 'user',
+              content: 'Login corrigido.',
+            },
+          ],
+        }}
+        selection={{ kind: 'actor', id: 'user' }}
+        onClose={vi.fn()}
+        onOpenFileDiff={vi.fn()}
+      />,
+    );
+
+    expect(
+      screen.queryByRole('tab', { name: /Enviadas|Recebidas/ }),
+    ).toBeNull();
+    const userTab = screen.getByRole('tab', { name: 'Do usuário (1)' });
+    expect(userTab.getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByText('Corrija o login.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: 'Do agente (1)' }));
+    expect(screen.getByText('Login corrigido.')).toBeTruthy();
+  });
+
   it('supports APG tab keyboard navigation and closes on Escape with stopPropagation/preventDefault', () => {
     const graph = createGraphFixture();
     const onClose = vi.fn();

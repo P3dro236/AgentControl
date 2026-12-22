@@ -6,6 +6,7 @@ import {
 import {
   cleanAgentMessageText,
   cleanOptionalMessageText,
+  isHarnessMarkupTitle,
 } from '../../src/core/domain/message-text';
 import { projectSessionGraph } from '../../src/core/domain/session-graph';
 import { CANONICAL_EVENT_TYPES } from '../../src/core/events';
@@ -162,5 +163,61 @@ describe('cleanAgentMessageText', () => {
     const elapsedMs = performance.now() - started;
     expect(typeof out).toBe('string');
     expect(elapsedMs).toBeLessThan(150);
+  });
+});
+
+describe('envelopes do Claude Code e do Codex', () => {
+  const wrap = (body: string, prefix = '') =>
+    `${prefix}<wake reason="mention" current-time="2026-12-22T01:00:00Z">
+<project id="p1" type="project">
+<message trigger="false" from="human" id="m0">contexto anterior</message>
+<message trigger="true" from="human" trust="principal" id="m1">${body}</message>
+</project>
+</wake>`;
+
+  it('mostra só a mensagem escrita pela pessoa em um projeto do Claude Code', () => {
+    expect(cleanAgentMessageText(wrap('Corrija o login\n\nse a &lt; b'))).toBe(
+      'Corrija o login\n\nse a < b',
+    );
+  });
+
+  it('troca anexos pelo nome e omite os caminhos antepostos pela ferramenta', () => {
+    const raw = wrap(
+      'veja a tela\n<attachment kind="image" name="tela.png" id="f1">\n</attachment>',
+      '@"C:\\temp\\uploads\\f1" ',
+    );
+    expect(cleanAgentMessageText(raw)).toBe('veja a tela\n[tela.png]');
+  });
+
+  it('preserva texto desconhecido antes do envelope e envelopes cortados', () => {
+    expect(cleanAgentMessageText(wrap('oi', 'nota: '))).toBe('nota:\n\noi');
+    const cut = wrap('texto longo').split('</message>\n</project>')[0] ?? '';
+    expect(cleanAgentMessageText(`${cut}…`)).toBe('texto longo…');
+  });
+
+  it('não altera mensagens que apenas citam as tags', () => {
+    const text = 'O que significa <wake reason> e <message>x</message>?';
+    expect(cleanAgentMessageText(text)).toBe(text);
+  });
+
+  it('apresenta respostas a perguntas do Codex sem JSON', () => {
+    const reply = (json: string) =>
+      `<send_user_message_question_reply>\n${json}\n</send_user_message_question_reply>`;
+    expect(
+      cleanAgentMessageText(
+        reply(
+          JSON.stringify([
+            { questionItemId: 'q1', question: 'Qual banco?', answer: 'SQLite' },
+            { questionItemId: 'q2', question: 'Onde?', answer: ['A', 'B'] },
+          ]),
+        ),
+      ),
+    ).toBe('Qual banco?\n→ SQLite\n\nOnde?\n→ A, B');
+    expect(cleanAgentMessageText(reply('[{'))).toContain('[{');
+  });
+
+  it('reconhece títulos antigos gravados com a marcação', () => {
+    expect(isHarnessMarkupTitle('<wake reason="mention" current…')).toBe(true);
+    expect(isHarnessMarkupTitle('Corrigir login')).toBe(false);
   });
 });
