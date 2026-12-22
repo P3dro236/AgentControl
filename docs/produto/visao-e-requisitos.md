@@ -10,7 +10,7 @@ Agent Control é um aplicativo desktop local para observar harnesses, representa
 - Desenvolvedores que usam agentes de programação.
 - Single-user, open source, gratuito e local-first.
 - Windows e Linux.
-- Antigravity como primeira integração; Claude Code e Codex posteriormente.
+- Integrações com Antigravity, Claude Code e Codex.
 - React + TypeScript; monólito modular.
 - Sem Docker como requisito inicial.
 
@@ -70,7 +70,7 @@ Agent Control é um aplicativo desktop local para observar harnesses, representa
 - IA pode editar documentos e skills a partir de instrução natural.
 
 ## Não objetivos
-- Iniciar sessões ou enviar tarefas aos harnesses.
+- Iniciar sessões ou enviar tarefas aos harnesses. Este limite vale hoje. A Fase 9 propõe revê-lo com o [handoff entre harnesses](handoff-entre-harnesses.md), mediante novo ADR.
 - Aprovação, política de execução ou gestão de permissões próprias.
 - Substituir a segurança do harness.
 - Serviço remoto, conta, telemetria, sync ou colaboração.
