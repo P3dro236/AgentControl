@@ -1,6 +1,7 @@
 import type {
   EventFidelity,
   HarnessSourceId,
+  TokenUsage,
   UsageReport,
 } from '../events/canonical-event';
 import type { LoopSegment } from './loop-detection';
@@ -20,12 +21,22 @@ export interface UsageRecord extends UsageReport {
   readonly fidelity: EventFidelity;
 }
 
+/** Uma medição, ou várias já somadas. */
+export interface UsageMeasure extends UsageReport {
+  readonly fidelity: EventFidelity;
+  readonly responseCount?: number;
+}
+
 export interface UsageTotals {
   readonly inputTokens: number;
   readonly outputTokens: number;
   readonly cacheReadTokens: number;
   readonly cacheCreationTokens: number;
-  readonly totalTokens: number;
+  /**
+   * O que a sessão gastou de novo: entrada, saída e cache gravado. O cache lido fica à parte,
+   * porque cada chamada relê o mesmo contexto e somá-lo contaria esse texto várias vezes.
+   */
+  readonly newTokens: number;
   readonly responseCount: number;
   readonly fidelity: EventFidelity;
   /** Estimativa; ausente sem preço cadastrado. */
@@ -70,7 +81,7 @@ export interface SessionUsage {
   readonly total: UsageTotals;
   readonly agents: readonly AgentUsage[];
   readonly models: readonly ModelUsage[];
-  /** Vazio quando a sessão tem um turno só. */
+  /** Só na conversa inteira, e com mais de um turno. */
   readonly turns: readonly TurnUsage[];
   readonly topSteps: readonly UsageStep[];
   /** Agentes da sessão sem nenhuma medição: o total não os inclui. */
@@ -99,18 +110,13 @@ export interface UsageTurnRef {
 
 const MAX_TOP_STEPS = 20;
 
-export function countTokens(usage: UsageReport): number {
-  return (
-    usage.inputTokens +
-    usage.outputTokens +
-    usage.cacheReadTokens +
-    usage.cacheCreationTokens
-  );
+export function countNewTokens(usage: TokenUsage): number {
+  return usage.inputTokens + usage.outputTokens + usage.cacheCreationTokens;
 }
 
 /** `undefined` sem registros: ausência de dado nunca vira zero. */
 export function sumUsage(
-  records: readonly UsageRecord[],
+  records: readonly UsageMeasure[],
   settings: UsageSettings,
 ): UsageTotals | undefined {
   if (records.length === 0) {
@@ -139,8 +145,11 @@ export function sumUsage(
   }
   return {
     ...sum,
-    totalTokens: countTokens(sum),
-    responseCount: records.length,
+    newTokens: countNewTokens(sum),
+    responseCount: records.reduce(
+      (count, record) => count + (record.responseCount ?? 1),
+      0,
+    ),
     fidelity: records.every(({ fidelity }) => fidelity === 'native')
       ? 'native'
       : 'derived',
@@ -171,7 +180,7 @@ function groupBy<Key>(
 }
 
 function byTokensDesc(a: UsageTotals, b: UsageTotals): number {
-  return b.totalTokens - a.totalTokens;
+  return b.newTokens - a.newTokens;
 }
 
 export function buildSessionUsage(input: {
@@ -189,13 +198,13 @@ export function buildSessionUsage(input: {
   }
   const slice = (
     group: readonly UsageRecord[],
-    wholeTokens = total.totalTokens,
+    wholeTokens = total.newTokens,
   ): UsageSlice | undefined => {
     const totals = sumUsage(group, settings);
     return (
       totals && {
         ...totals,
-        share: wholeTokens > 0 ? totals.totalTokens / wholeTokens : 0,
+        share: wholeTokens > 0 ? totals.newTokens / wholeTokens : 0,
       }
     );
   };
@@ -228,13 +237,15 @@ export function buildSessionUsage(input: {
   const turnRefs = input.turns ?? [];
   const conversationTokens = turnRefs
     .flatMap((turn) => turn.records)
-    .reduce((sum, record) => sum + countTokens(record), 0);
+    .reduce((sum, record) => sum + countNewTokens(record), 0);
   const turns = turnRefs.flatMap(({ records: group, ...turn }) => {
     const usage = slice(group, conversationTokens);
     return usage ? [{ ...usage, ...turn }] : [];
   });
   const topSteps = [...records]
-    .sort((a, b) => countTokens(b) - countTokens(a) || a.rowSeq - b.rowSeq)
+    .sort(
+      (a, b) => countNewTokens(b) - countNewTokens(a) || a.rowSeq - b.rowSeq,
+    )
     .slice(0, MAX_TOP_STEPS)
     .flatMap((record) => {
       const usage = slice([record]);

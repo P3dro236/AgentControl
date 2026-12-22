@@ -47,7 +47,8 @@ export function formatEstimatedCost(
   return `${sign} ${formatAmount(cost.amount, cost.currency, locale)}`;
 }
 
-export type UsageComparisonMetric = 'tokens' | 'cost' | 'loops' | 'loopTokens';
+export type UsageComparisonMetric =
+  'tokens' | 'cacheRead' | 'cost' | 'loops' | 'loopTokens';
 
 export interface UsageComparisonRow {
   readonly metric: UsageComparisonMetric;
@@ -90,8 +91,14 @@ export function buildUsageComparisonRows(
   const rows = [
     row(
       'tokens',
-      base.usage?.total.totalTokens,
-      candidate.usage?.total.totalTokens,
+      base.usage?.total.newTokens,
+      candidate.usage?.total.newTokens,
+      tokens,
+    ),
+    row(
+      'cacheRead',
+      base.usage?.total.cacheReadTokens,
+      candidate.usage?.total.cacheReadTokens,
       tokens,
     ),
     row('loops', base.loops.length, candidate.loops.length, String),
@@ -103,7 +110,7 @@ export function buildUsageComparisonRows(
     // Dois totais incompletos não são comparáveis: a diferença poderia ter o sinal trocado.
     const isComparable =
       baseCost?.isPartial === false && candidateCost?.isPartial === false;
-    rows.splice(1, 0, {
+    rows.splice(2, 0, {
       metric: 'cost',
       ...(baseCost ? { base: formatEstimatedCost(baseCost, locale) } : {}),
       ...(candidateCost
@@ -121,7 +128,7 @@ export function buildUsageComparisonRows(
   }
   if (base.loops.length > 0 || candidate.loops.length > 0) {
     const loopTokens = ({ usage, loopUsage }: SessionInsights) =>
-      usage ? (loopUsage?.totalTokens ?? 0) : undefined;
+      usage ? (loopUsage?.newTokens ?? 0) : undefined;
     rows.push(
       row('loopTokens', loopTokens(base), loopTokens(candidate), tokens),
     );

@@ -21,6 +21,7 @@ import {
   buildSessionUsage,
   type UsageRecord,
 } from '../../src/core/domain/session-usage';
+import { parseUsageOverviewFilter } from '../../src/core/domain/usage-overview';
 import {
   DEFAULT_USAGE_SETTINGS,
   estimateCost,
@@ -29,6 +30,7 @@ import {
 } from '../../src/core/domain/usage-settings';
 import type { IngestEventInput } from '../../src/core/events';
 import { GetSessionGraphUseCase } from '../../src/core/use-cases/get-session-graph';
+import { GetUsageOverviewUseCase } from '../../src/core/use-cases/get-usage-overview';
 import { IngestEventsUseCase } from '../../src/core/use-cases/ingest-events';
 import { RegisterProjectUseCase } from '../../src/core/use-cases/manage-projects';
 import { saveUsageSettings } from '../../src/core/use-cases/manage-usage-settings';
@@ -231,7 +233,7 @@ describe('captura do consumo', () => {
       const root = fixture === 'nested-background' ? CLAUDE_NESTED : CLAUDE;
       const usage = context.insights(root)?.usage;
       expect(usage?.total).toMatchObject({
-        totalTokens: expected,
+        newTokens: expected,
         responseCount: responses.size,
         fidelity: 'native',
       });
@@ -492,13 +494,17 @@ describe('captura do consumo', () => {
     expect(sessions).toHaveLength(2);
     const second = sessions.find(({ title }) => title === 'Segundo pedido');
     const usageOfTurn = context.insights(String(second?.id))?.usage;
-    expect(usageOfTurn?.total.totalTokens).toBe(30);
+    expect(usageOfTurn?.total.newTokens).toBe(30);
+    // Aberto em um pedido, o painel não mostra o que é dos outros.
+    expect(usageOfTurn?.turns).toEqual([]);
     expect(
-      usageOfTurn?.turns.map(({ turnNumber, totalTokens, share }) => [
-        turnNumber,
-        totalTokens,
-        Math.round(share * 100),
-      ]),
+      context
+        .insights(CLAUDE)
+        ?.usage?.turns.map(({ turnNumber, newTokens, share }) => [
+          turnNumber,
+          newTokens,
+          Math.round(share * 100),
+        ]),
     ).toEqual([
       [1, 70, 70],
       [2, 30, 30],
@@ -507,11 +513,189 @@ describe('captura do consumo', () => {
     expect(
       context
         .insights(String(first?.id))
-        ?.usage?.agents.map(({ label, totalTokens }) => [label, totalTokens]),
+        ?.usage?.agents.map(({ label, newTokens }) => [label, newTokens]),
     ).toEqual([
       ['Revisor', 55],
       [undefined, 15],
     ]);
+  });
+
+  it('divide o consumo de um subagente reutilizado entre os pedidos que o usaram', () => {
+    const context = setup('claude-code');
+    const usage = { input_tokens: 10, output_tokens: 5 };
+    context.append(join(context.transcriptDir, `${CLAUDE}.jsonl`), [
+      { type: 'user', uuid: 'u1', message: { content: 'Primeiro pedido' } },
+      claudeResponse('m1', usage),
+      { type: 'user', uuid: 'u2', message: { content: 'Segundo pedido' } },
+      claudeResponse('m2', usage),
+    ]);
+    context.sync();
+    const event = (
+      sessionId: string,
+      occurredAt: string,
+      type: string,
+      data: Row,
+    ): IngestEventInput => ({
+      nativeId: `${sessionId}:${type}:${occurredAt}`,
+      source: { harness: 'claude-code', adapterVersion: '1' },
+      projectId: context.project.id,
+      sessionId,
+      occurredAt: `2026-12-22T01:00:${occurredAt}Z`,
+      type,
+      data,
+      fidelity: 'native',
+    });
+    const spent = (occurredAt: string, outputTokens: number) =>
+      event('filho', occurredAt, 'usage.reported', {
+        inputTokens: 0,
+        outputTokens,
+        cacheReadTokens: 1000,
+        cacheCreationTokens: 0,
+      });
+    context.ingest([
+      event(CLAUDE, '02.200', 'agent.delegated', { toAgentId: 'filho' }),
+      event('filho', '02.300', 'session.started', {}),
+      spent('02.400', 40),
+      // O segundo pedido já começou, mas isto ainda responde ao primeiro.
+      spent('03.500', 7),
+      event(CLAUDE, '04.500', 'agent.message.sent', {
+        toAgentId: 'filho',
+        direction: 'outbound',
+        visibility: 'full',
+        content: 'Mais uma coisa',
+      }),
+      spent('05.000', 300),
+    ]);
+    const sessions = new ListSessionsUseCase(
+      context.persistence.sessions,
+      context.persistence.events,
+    ).execute(context.project.id);
+    const childUsage = (title: string) => {
+      const id = String(sessions.find((item) => item.title === title)?.id);
+      const child = context
+        .insights(id)
+        ?.usage?.agents.find(({ agentId }) => agentId === 'filho');
+      return [child?.newTokens, child?.cacheReadTokens];
+    };
+    expect(childUsage('Primeiro pedido')).toEqual([47, 2000]);
+    expect(childUsage('Segundo pedido')).toEqual([300, 1000]);
+  });
+});
+
+describe('consumo total por período', () => {
+  function setupPeriod() {
+    const context = setup('claude-code');
+    const other = new RegisterProjectUseCase(
+      context.persistence.projects,
+      sha256Hex,
+    ).execute({
+      name: 'outro',
+      rootPath: join(context.projectRoot, '..'),
+    }).project;
+    const event = (
+      projectId: string,
+      sessionId: string,
+      day: string,
+      type: string,
+      data: Row,
+    ): IngestEventInput => ({
+      nativeId: `${sessionId}:${type}:${day}`,
+      source: { harness: 'codex', adapterVersion: '1' },
+      projectId,
+      sessionId,
+      // Meio-dia em UTC cai no mesmo dia em quase todo fuso.
+      occurredAt: `${day}T12:00:00.000Z`,
+      type,
+      data,
+      fidelity: 'native',
+    });
+    const spent = (
+      projectId: string,
+      sessionId: string,
+      day: string,
+      outputTokens: number,
+    ) =>
+      event(projectId, sessionId, day, 'usage.reported', {
+        inputTokens: 0,
+        outputTokens,
+        cacheReadTokens: 5000,
+        cacheCreationTokens: 0,
+        model: 'modelo-a',
+      });
+    const { id } = context.project;
+    context.ingest([
+      event(id, 'mae', '2026-12-10', 'session.started', {}),
+      event(id, 'mae', '2026-12-10', 'agent.delegated', { toAgentId: 'filho' }),
+      event(id, 'filho', '2026-12-10', 'session.started', {}),
+      event(other.id, 'solta', '2026-12-12', 'session.started', {}),
+      spent(id, 'mae', '2026-12-10', 100),
+      spent(id, 'filho', '2026-12-12', 50),
+      spent(other.id, 'solta', '2026-12-12', 30),
+    ]);
+    const overview = new GetUsageOverviewUseCase(context.persistence);
+    return { id, other, overview };
+  }
+
+  it('soma todas as sessões e junta cada subagente à conversa dele', () => {
+    const { id, other, overview } = setupPeriod();
+    const result = overview.execute({});
+    expect(result.total).toMatchObject({
+      newTokens: 180,
+      cacheReadTokens: 15_000,
+      responseCount: 3,
+    });
+    expect(result.days.map(({ day, newTokens }) => [day, newTokens])).toEqual([
+      ['2026-12-10', 100],
+      ['2026-12-12', 80],
+    ]);
+    expect(
+      result.topSessions.map((session) => [session.id, session.newTokens]),
+    ).toEqual([
+      ['mae', 150],
+      ['solta', 30],
+    ]);
+    expect(result.sessionCount).toBe(2);
+    expect(
+      result.projects.map((project) => [project.id, project.label]),
+    ).toEqual([
+      [id, 'demo'],
+      [other.id, 'outro'],
+    ]);
+  });
+
+  it('respeita o período, com as pontas incluídas, e o projeto', () => {
+    const { id, overview } = setupPeriod();
+    const spentIn = (filter: Parameters<typeof overview.execute>[0]) =>
+      overview.execute(filter).total?.newTokens;
+    expect(spentIn({ fromDay: '2026-12-10', toDay: '2026-12-10' })).toBe(100);
+    expect(spentIn({ fromDay: '2026-12-11' })).toBe(80);
+    expect(spentIn({ fromDay: '2026-12-11', projectId: id })).toBe(50);
+    expect(overview.execute({ fromDay: '2026-12-13' })).toMatchObject({
+      days: [],
+      sessionCount: 0,
+    });
+    expect(spentIn({ fromDay: '2026-12-13' })).toBeUndefined();
+  });
+
+  it('recusa filtros fora do formato', () => {
+    expect(parseUsageOverviewFilter({})).toEqual({});
+    const day = '2026-12-10';
+    expect(parseUsageOverviewFilter({ fromDay: day, toDay: day })).toEqual({
+      fromDay: day,
+      toDay: day,
+    });
+    const invalid: readonly unknown[] = [
+      null,
+      [],
+      { projectId: '' },
+      { projectId: 1 },
+      { fromDay: '2026-02-31' },
+      { fromDay: "2026-12-10' OR 1=1" },
+      { fromDay: '2026-12-11', toDay: day },
+    ];
+    for (const value of invalid) {
+      expect(parseUsageOverviewFilter(value)).toBeNull();
+    }
   });
 });
 

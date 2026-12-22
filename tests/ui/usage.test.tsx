@@ -14,10 +14,13 @@ import type {
   SessionInsights,
   UsageSlice,
 } from '../../src/core/domain/session-usage';
+import type { UsageOverview } from '../../src/core/domain/usage-overview';
 import { DEFAULT_USAGE_SETTINGS } from '../../src/core/domain/usage-settings';
 import { SessionGraphCanvas } from '../../src/modules/graph/SessionGraphCanvas';
 import { UsageSettingsSection } from '../../src/modules/settings/UsageSettingsSection';
 import { UsagePanel } from '../../src/modules/usage';
+import { UsageOverviewPanel } from '../../src/modules/usage/UsageOverviewPanel';
+import { buildUsageBars } from '../../src/modules/usage/usage-days';
 import type {
   GraphActorNode,
   GraphTimelineItem,
@@ -32,13 +35,13 @@ function at(second: number): string {
   return new Date(Date.parse(START) + second * 1000).toISOString();
 }
 
-function slice(totalTokens: number, share: number, amount?: number) {
+function slice(newTokens: number, share: number, amount?: number) {
   return {
-    inputTokens: totalTokens,
+    inputTokens: newTokens,
     outputTokens: 0,
     cacheReadTokens: 0,
     cacheCreationTokens: 0,
-    totalTokens,
+    newTokens,
     responseCount: 1,
     fidelity: 'native',
     share,
@@ -176,6 +179,7 @@ function renderPanel(
     onSelect: vi.fn(),
     onOpenSession: vi.fn(),
     onOpenSettings: vi.fn(),
+    onOpenOverview: vi.fn(),
     onClose: vi.fn(),
   };
   render(
@@ -231,7 +235,7 @@ describe('selo de consumo no grafo', () => {
 describe('UsagePanel', () => {
   it('ordena agentes e passos e leva cada linha ao lugar certo', () => {
     const handlers = renderPanel(graph());
-    expect(screen.getByText('1.000 tokens')).toBeTruthy();
+    expect(screen.getByText('1.000 tokens novos')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /750 · 75%/ }));
     expect(handlers.onSelect).toHaveBeenCalledWith({
       kind: 'actor',
@@ -280,10 +284,167 @@ describe('UsagePanel', () => {
     ).toBeTruthy();
   });
 
+  it('diz que é só desta sessão, separa o cache relido e leva ao total', () => {
+    const base = insights(false);
+    const usage = base.usage;
+    if (!usage) {
+      throw new Error('Consumo ausente.');
+    }
+    const total = { ...usage.total, cacheReadTokens: 682_112 };
+    const handlers = renderPanel(
+      graph({ insights: { ...base, usage: { ...usage, total } } }),
+    );
+    expect(
+      screen.getByText('Só esta sessão, com os subagentes dela.'),
+    ).toBeTruthy();
+    expect(screen.getByText('1.000 tokens novos')).toBeTruthy();
+    expect(screen.getByText(/^682,1\smil relidos do cache\.$/)).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Ver o consumo total' }),
+    );
+    expect(handlers.onOpenOverview).toHaveBeenCalledTimes(1);
+  });
+
   it('fecha com Escape', () => {
     const { onClose } = renderPanel(graph());
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('UsageOverviewPanel', () => {
+  const PROJECT = {
+    id: 'proj-1',
+    name: 'demo-app',
+    rootPath: '/workspace/demo-app',
+    memoryLocation: 'project',
+    createdAt: START,
+    updatedAt: START,
+  } as const;
+
+  function overview(): UsageOverview {
+    return {
+      filter: { fromDay: '2026-12-16', toDay: '2026-12-22' },
+      total: { ...slice(900, 1), cacheReadTokens: 40_000 },
+      days: [
+        { ...slice(300, 0.33), day: '2026-12-17' },
+        { ...slice(600, 0.67), day: '2026-12-22' },
+      ],
+      harnesses: [{ ...slice(900, 1), id: 'codex' }],
+      models: [{ ...slice(900, 1), id: 'modelo-a' }],
+      projects: [{ ...slice(900, 1), id: 'proj-1', label: 'demo-app' }],
+      topSessions: [
+        {
+          ...slice(900, 1),
+          id: ROOT,
+          label: 'Corrigir o frete',
+          projectId: 'proj-1',
+          harness: 'codex',
+        },
+      ],
+      sessionCount: 1,
+    };
+  }
+
+  function stubOverview(data: UsageOverview = overview()) {
+    const getUsageOverview = vi.fn(async (_filter: object) => ({
+      ok: true,
+      data,
+    }));
+    Object.defineProperty(window, 'agentControl', {
+      configurable: true,
+      value: { getUsageOverview },
+    });
+    return getUsageOverview;
+  }
+
+  it('começa em 7 dias, troca de período e de projeto e abre uma conversa', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 22, 9) });
+    const load = stubOverview();
+    const onOpenConversation = vi.fn();
+    render(
+      <UsageOverviewPanel
+        project={PROJECT}
+        onOpenConversation={onOpenConversation}
+      />,
+    );
+    const row = await screen.findByRole('button', { name: /Corrigir o frete/ });
+    expect(load).toHaveBeenLastCalledWith({
+      fromDay: '2026-12-16',
+      toDay: '2026-12-22',
+    });
+    // Um botão por dia, com os dias sem consumo no lugar deles.
+    expect(
+      screen.getAllByRole('button', { name: /tokens novos, .* relidos/ }),
+    ).toHaveLength(2);
+    expect(
+      screen.getAllByRole('button', { name: /nenhum consumo registrado/ }),
+    ).toHaveLength(5);
+    fireEvent.click(row);
+    expect(onOpenConversation).toHaveBeenCalledWith('proj-1', ROOT);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Hoje' }));
+    await waitFor(() =>
+      expect(load).toHaveBeenLastCalledWith({
+        fromDay: '2026-12-22',
+        toDay: '2026-12-22',
+      }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Tudo' }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Projetos' }), {
+      target: { value: 'project' },
+    });
+    await waitFor(() =>
+      expect(load).toHaveBeenLastCalledWith({ projectId: 'proj-1' }),
+    );
+    vi.useRealTimers();
+  });
+
+  it('avisa quando as datas estão invertidas, sem consultar', async () => {
+    const load = stubOverview();
+    render(<UsageOverviewPanel project={PROJECT} />);
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Escolher datas' }));
+    fireEvent.change(screen.getByLabelText('De'), {
+      target: { value: '2026-12-20' },
+    });
+    await waitFor(() =>
+      expect(load).toHaveBeenLastCalledWith({ fromDay: '2026-12-20' }),
+    );
+    const calls = load.mock.calls.length;
+    fireEvent.change(screen.getByLabelText('Até'), {
+      target: { value: '2026-12-10' },
+    });
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'A data inicial precisa vir antes da final.',
+    );
+    expect(load).toHaveBeenCalledTimes(calls);
+  });
+
+  it('sem consumo no período diz isso, nunca zero', async () => {
+    const { total: _total, ...rest } = overview();
+    stubOverview({ ...rest, days: [], topSessions: [], sessionCount: 0 });
+    render(<UsageOverviewPanel project={null} />);
+    expect(
+      await screen.findByText('Nenhum consumo registrado neste período.'),
+    ).toBeTruthy();
+    expect(screen.queryByText('0')).toBeNull();
+  });
+
+  it('agrupa por mês quando o período é longo', () => {
+    const days = [
+      { ...slice(10, 0.1), day: '2026-09-30' },
+      { ...slice(20, 0.2), day: '2026-12-01' },
+      { ...slice(70, 0.7), day: '2026-12-22' },
+    ];
+    const { isMonthly, bars } = buildUsageBars(days);
+    expect(isMonthly).toBe(true);
+    expect(bars.map(({ key, newTokens }) => [key, newTokens])).toEqual([
+      ['2026-09', 10],
+      ['2026-10', 0],
+      ['2026-11', 0],
+      ['2026-12', 90],
+    ]);
   });
 });
 

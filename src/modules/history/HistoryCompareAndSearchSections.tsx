@@ -33,6 +33,7 @@ const USAGE_METRIC_KEYS: Readonly<
   Record<UsageComparisonMetric, TranslationKey>
 > = {
   tokens: 'history.metric.tokens',
+  cacheRead: 'history.metric.cacheRead',
   cost: 'history.metric.cost',
   loops: 'history.metric.loops',
   loopTokens: 'history.metric.loopTokens',

@@ -1,5 +1,9 @@
 import type { UsageRecord } from '../../core/domain/session-usage';
 import type {
+  UsageBucket,
+  UsageOverviewFilter,
+} from '../../core/domain/usage-overview';
+import type {
   CanonicalEvent,
   EventFidelity,
   HarnessSourceId,
@@ -97,6 +101,40 @@ export class SqliteUsageRepository implements UsageRepositoryPort {
       cacheCreationTokens: row.cache_creation_tokens,
       fidelity: row.fidelity,
     }));
+  }
+
+  listBuckets(filter: UsageOverviewFilter): readonly UsageBucket[] {
+    const { projectId = null, fromDay = null, toDay = null } = filter;
+    return this.#db.connection
+      .prepare(
+        `SELECT project_id, session_id, harness, model,
+                strftime('%Y-%m-%d', occurred_at, 'localtime') AS day,
+                COUNT(*) AS response_count,
+                SUM(input_tokens) AS input_tokens,
+                SUM(output_tokens) AS output_tokens,
+                SUM(cache_read_tokens) AS cache_read_tokens,
+                SUM(cache_creation_tokens) AS cache_creation_tokens,
+                MIN(fidelity = 'native') AS all_native
+         FROM usage_records
+         WHERE (:projectId IS NULL OR project_id = :projectId)
+           AND (:fromDay IS NULL OR strftime('%Y-%m-%d', occurred_at, 'localtime') >= :fromDay)
+           AND (:toDay IS NULL OR strftime('%Y-%m-%d', occurred_at, 'localtime') <= :toDay)
+         GROUP BY project_id, session_id, harness, model, day;`,
+      )
+      .all({ projectId, fromDay, toDay })
+      .map((row) => ({
+        projectId: String(row.project_id),
+        sessionId: String(row.session_id),
+        harness: row.harness as HarnessSourceId,
+        ...(row.model !== null ? { model: String(row.model) } : {}),
+        day: String(row.day),
+        responseCount: Number(row.response_count),
+        inputTokens: Number(row.input_tokens),
+        outputTokens: Number(row.output_tokens),
+        cacheReadTokens: Number(row.cache_read_tokens),
+        cacheCreationTokens: Number(row.cache_creation_tokens),
+        fidelity: Number(row.all_native) === 1 ? 'native' : 'derived',
+      }));
   }
 
   listModels(): readonly string[] {

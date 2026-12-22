@@ -2257,7 +2257,7 @@ export function SessionGraphCanvas({
                 };
                 const usage = usageByAgent.get(actor.id);
                 const usageParams = usage && {
-                  tokens: formatTokenCount(usage.totalTokens, locale),
+                  tokens: formatTokenCount(usage.newTokens, locale),
                   pct: formatShare(usage.share, locale),
                 };
                 const usageText = usageParams

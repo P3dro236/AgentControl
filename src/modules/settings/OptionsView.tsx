@@ -87,7 +87,7 @@ const KEYBOARD_SHORTCUTS: readonly {
 }[] = [
   { keys: 'Ctrl+B', labelKey: 'options.shortcut.toggleRail' },
   { keys: 'Ctrl+.', labelKey: 'options.shortcut.toggleOptions' },
-  { keys: 'Ctrl+1..6', labelKey: 'options.shortcut.switchTab' },
+  { keys: 'Ctrl+1..7', labelKey: 'options.shortcut.switchTab' },
   { keys: 'Esc', labelKey: 'options.shortcut.closeModal' },
 ] as const;
 

@@ -1167,6 +1167,9 @@ describe('IPC handlers (seguranca e validacao)', () => {
 
   it('valida origem, preços e limites nos canais de consumo', () => {
     const stored = new Map<string, unknown>();
+    const getUsageOverview = {
+      execute: vi.fn().mockReturnValue({ sessionCount: 0 }),
+    };
     registerIpcHandlers(
       {
         getSystemHealth: createUseCase(),
@@ -1175,6 +1178,7 @@ describe('IPC handlers (seguranca e validacao)', () => {
           set: (key: string, value: unknown) => stored.set(key, value),
         } as never,
         listUsageModels: () => ['modelo-a'],
+        getUsageOverview: getUsageOverview as never,
       },
       { allowedFileUrl: ALLOWED_FILE_URL, platform: 'win32' },
     );
@@ -1183,13 +1187,18 @@ describe('IPC handlers (seguranca e validacao)', () => {
         { senderFrame: { url, parent: null } },
         ...args,
       );
-    const { USAGE_GET_SETTINGS, USAGE_SAVE_SETTINGS } = IPC_CHANNELS;
+    const { USAGE_GET_OVERVIEW, USAGE_GET_SETTINGS, USAGE_SAVE_SETTINGS } =
+      IPC_CHANNELS;
     const settings = {
       ...DEFAULT_USAGE_SETTINGS,
       prices: [{ model: 'modelo-a', inputPerMillion: 1, outputPerMillion: 2 }],
     };
 
-    for (const channel of [USAGE_GET_SETTINGS, USAGE_SAVE_SETTINGS]) {
+    for (const channel of [
+      USAGE_GET_OVERVIEW,
+      USAGE_GET_SETTINGS,
+      USAGE_SAVE_SETTINGS,
+    ]) {
       expect(call(channel, 'https://evil.example', settings)).toMatchObject({
         ok: false,
         error: { code: 'UNAUTHORIZED_SENDER' },
@@ -1219,6 +1228,19 @@ describe('IPC handlers (seguranca e validacao)', () => {
     expect(call(USAGE_GET_SETTINGS, ALLOWED_FILE_URL)).toMatchObject({
       data: { settings },
     });
+
+    for (const invalid of [undefined, { fromDay: 'ontem' }]) {
+      expect(call(USAGE_GET_OVERVIEW, ALLOWED_FILE_URL, invalid)).toMatchObject(
+        { ok: false },
+      );
+    }
+    expect(getUsageOverview.execute).not.toHaveBeenCalled();
+    const filter = { fromDay: '2026-12-16', toDay: '2026-12-22' };
+    expect(call(USAGE_GET_OVERVIEW, ALLOWED_FILE_URL, filter)).toEqual({
+      ok: true,
+      data: { sessionCount: 0 },
+    });
+    expect(getUsageOverview.execute).toHaveBeenCalledWith(filter);
   });
 
   it('valida origem e confirmed:true nos 7 canais IPC de histórico', async () => {

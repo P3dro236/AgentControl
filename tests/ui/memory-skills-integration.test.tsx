@@ -168,6 +168,18 @@ function createBridge(
     }),
     getTheme: vi.fn().mockResolvedValue({ ok: true, data: { theme: 'dark' } }),
     setTheme: vi.fn().mockResolvedValue({ ok: true, data: { theme: 'dark' } }),
+    getUsageOverview: vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        filter: {},
+        days: [],
+        harnesses: [],
+        models: [],
+        projects: [],
+        topSessions: [],
+        sessionCount: 0,
+      },
+    }),
     getUsageSettings: vi.fn().mockResolvedValue({
       ok: true,
       data: { settings: DEFAULT_USAGE_SETTINGS, observedModels: [] },

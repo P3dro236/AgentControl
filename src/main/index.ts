@@ -116,6 +116,7 @@ function startApplication(): void {
       listSessions: activeRuntime.listSessions,
       queryEvents: activeRuntime.queryEvents,
       getSessionGraph: activeRuntime.getSessionGraph,
+      getUsageOverview: activeRuntime.getUsageOverview,
       history: {
         getOverview: activeRuntime.getHistoryOverview,
         compareSessions: activeRuntime.compareSessions,

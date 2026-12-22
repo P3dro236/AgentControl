@@ -65,6 +65,7 @@ describe('preload bridge isolado', () => {
       'getSkillsTerminalState',
       'getSystemStatus',
       'getTheme',
+      'getUsageOverview',
       'getUsageSettings',
       'importSkill',
       'initContextStructure',

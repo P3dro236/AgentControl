@@ -13,6 +13,10 @@ import type { ProjectRecord } from '../domain/project';
 import type { SessionRecord } from '../domain/session';
 import type { UsageRecord } from '../domain/session-usage';
 import type { DatabaseHealth } from '../domain/system-status';
+import type {
+  UsageBucket,
+  UsageOverviewFilter,
+} from '../domain/usage-overview';
 import type { CanonicalEvent } from '../events/canonical-event';
 
 export type {
@@ -105,6 +109,8 @@ export interface UsageRepositoryPort {
     projectId: string,
     sessionIds: readonly string[],
   ): readonly UsageRecord[];
+  /** Consumo somado por sessão, dia e modelo. O dia segue o fuso do computador. */
+  listBuckets(filter: UsageOverviewFilter): readonly UsageBucket[];
   /** Modelos com consumo registrado, para o cadastro de preços. */
   listModels(): readonly string[];
 }

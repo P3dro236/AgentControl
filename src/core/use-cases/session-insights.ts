@@ -12,6 +12,7 @@ import {
   type ChronologicalEventRef,
   compareChronologicalRefs,
   type TurnBoundaryWindow,
+  toChronologicalRef,
 } from '../domain/session-turns';
 import {
   buildSessionUsage,
@@ -31,6 +32,7 @@ import {
   loadKnownSubagentLabels,
   loadSessionDelegations,
   loadUserPromptEvents,
+  queryAllEventsByType,
 } from './query-events';
 
 const MAX_LOOP_EVENTS_PER_AGENT = 5_000;
@@ -63,38 +65,111 @@ function findTurnIndex(
   return next === -1 ? windows.length - 1 : next;
 }
 
-/** Um subagente pertence por inteiro ao turno que o criou, mesmo que termine depois. */
-function mapAgentTurns(
-  rootId: string,
-  graph: DelegationGraph,
-  windows: readonly TurnBoundaryWindow[],
-): ReadonlyMap<string, number> {
-  const turns = new Map<string, number>();
-  const visit = (agentId: string, turnIndex: number) => {
-    if (agentId === rootId || turns.has(agentId)) {
-      return;
+interface AgentContact extends ChronologicalEventRef {
+  readonly parentId: string;
+}
+
+/**
+ * Diz a que turno pertence cada momento de um subagente: o do último pedido que ele recebeu até
+ * ali. Vale o pedido, e não o relógio, porque um subagente pode terminar depois de o turno
+ * seguinte começar, e pode ser reutilizado em vários turnos.
+ */
+class AgentTurnResolver {
+  readonly #rootId: string;
+  readonly #windows: readonly TurnBoundaryWindow[];
+  readonly #contacts = new Map<string, AgentContact[]>();
+
+  constructor(
+    rootId: string,
+    graph: DelegationGraph,
+    windows: readonly TurnBoundaryWindow[],
+    loadSentMessages: (agentId: string) => readonly PersistedEvent[],
+  ) {
+    this.#rootId = rootId;
+    this.#windows = windows;
+    const pending = [rootId];
+    const visited = new Set(pending);
+    for (let parentId = pending.pop(); parentId; parentId = pending.pop()) {
+      const children = graph.childrenByParent.get(parentId);
+      if (!children) {
+        continue;
+      }
+      for (const link of graph.linksByParent.get(parentId) ?? []) {
+        this.#addContact(link.childAgentId, {
+          parentId,
+          rowSeq: link.rowSeq ?? Number.MAX_SAFE_INTEGER,
+          id: '',
+          occurredAt: link.occurredAt ?? '',
+          ...(link.sequence !== undefined ? { sequence: link.sequence } : {}),
+          type: CANONICAL_EVENT_TYPES.AGENT_DELEGATED,
+        });
+      }
+      // Com um turno só, não há o que separar.
+      for (const record of windows.length > 1
+        ? loadSentMessages(parentId)
+        : []) {
+        const { toAgentId } = record.event.data;
+        if (typeof toAgentId === 'string' && children.has(toAgentId)) {
+          this.#addContact(toAgentId, {
+            ...toChronologicalRef(record),
+            parentId,
+          });
+        }
+      }
+      for (const childId of children) {
+        if (!visited.has(childId)) {
+          visited.add(childId);
+          pending.push(childId);
+        }
+      }
     }
-    turns.set(agentId, turnIndex);
-    for (const childId of graph.childrenByParent.get(agentId) ?? []) {
-      visit(childId, turnIndex);
+    this.#contacts.delete(rootId);
+    for (const contacts of this.#contacts.values()) {
+      contacts.sort((x, y) => x.occurredAt.localeCompare(y.occurredAt));
     }
-  };
-  for (const link of graph.linksByParent.get(rootId) ?? []) {
-    const turnIndex = link.occurredAt
-      ? findTurnIndex(
-          {
-            rowSeq: link.rowSeq ?? Number.MAX_SAFE_INTEGER,
-            id: '',
-            occurredAt: link.occurredAt,
-            ...(link.sequence !== undefined ? { sequence: link.sequence } : {}),
-            type: CANONICAL_EVENT_TYPES.AGENT_DELEGATED,
-          },
-          windows,
-        )
-      : windows.length - 1;
-    visit(link.childAgentId, turnIndex);
   }
-  return turns;
+
+  get agentIds(): readonly string[] {
+    return [...this.#contacts.keys()];
+  }
+
+  /** Turnos em que o subagente recebeu algum pedido. */
+  turnsOf(agentId: string): ReadonlySet<number> {
+    return new Set(
+      this.#contacts
+        .get(agentId)
+        ?.map((contact) => this.#turnOfContact(contact, new Set([agentId]))),
+    );
+  }
+
+  turnAt(
+    agentId: string,
+    ref: ChronologicalEventRef,
+    visited: ReadonlySet<string> = new Set(),
+  ): number {
+    if (agentId === this.#rootId) {
+      return findTurnIndex(ref, this.#windows);
+    }
+    const contacts = this.#contacts.get(agentId) ?? [];
+    const contact =
+      contacts.findLast(({ occurredAt }) => occurredAt <= ref.occurredAt) ??
+      contacts[0];
+    return contact && !visited.has(agentId)
+      ? this.#turnOfContact(contact, new Set([...visited, agentId]))
+      : this.#windows.length - 1;
+  }
+
+  #turnOfContact(contact: AgentContact, visited: ReadonlySet<string>): number {
+    return contact.occurredAt
+      ? this.turnAt(contact.parentId, contact, visited)
+      : this.#windows.length - 1;
+  }
+
+  #addContact(agentId: string, contact: AgentContact): void {
+    const contacts = this.#contacts.get(agentId) ?? [];
+    contacts.push(contact);
+    this.#contacts.set(agentId, contacts);
+  }
 }
 
 /** Soma o consumo e procura loops na sessão e em todos os subagentes dela. */
@@ -113,7 +188,18 @@ export class SessionInsightsReader {
       loadSessionDelegations(this.#persistence.events, project.id),
     );
     const windows = input.windows ?? this.#loadWindows(project.id, session);
-    const agentTurns = mapAgentTurns(session.id, graph, windows);
+    const agentTurns = new AgentTurnResolver(
+      session.id,
+      graph,
+      windows,
+      (agentId) =>
+        queryAllEventsByType(
+          this.#persistence.events,
+          project.id,
+          CANONICAL_EVENT_TYPES.AGENT_MESSAGE_SENT,
+          agentId,
+        ),
+    );
     const selectedTurn = windows.find(
       (window) => window.turnEventId === turnEventId,
     )?.turnIndex;
@@ -122,28 +208,35 @@ export class SessionInsightsReader {
 
     const agents: UsageAgentRef[] = this.#labelAgents(
       project.id,
-      [session.id, ...agentTurns.keys()],
+      [session.id, ...agentTurns.agentIds],
       graph,
     );
     const allRecords = this.#persistence.usage.listBySessions(
       project.id,
       agents.map(({ id }) => id),
     );
-    const recordTurn = (record: UsageRecord) =>
-      record.sessionId === session.id
-        ? findTurnIndex(
-            { ...record, id: '', type: CANONICAL_EVENT_TYPES.USAGE_REPORTED },
-            windows,
-          )
-        : agentTurns.get(record.sessionId);
+    const recordTurns = new Map(
+      allRecords.map((record) => [
+        record.rowSeq,
+        agentTurns.turnAt(record.sessionId, {
+          ...record,
+          id: '',
+          type: CANONICAL_EVENT_TYPES.USAGE_REPORTED,
+        }),
+      ]),
+    );
+    const recordTurn = ({ rowSeq }: UsageRecord) => recordTurns.get(rowSeq);
     const records = allRecords.filter((record) =>
       isSelected(recordTurn(record)),
     );
     const selectedAgents = agents.filter(
-      ({ id }) => id === session.id || isSelected(agentTurns.get(id)),
+      ({ id }) =>
+        id === session.id ||
+        selectedTurn === undefined ||
+        agentTurns.turnsOf(id).has(selectedTurn),
     );
     const turns: readonly UsageTurnRef[] =
-      windows.length > 1
+      windows.length > 1 && selectedTurn === undefined
         ? windows.map((window) => ({
             turnSessionId: window.session.id,
             turnNumber: window.turnIndex + 1,
@@ -167,6 +260,17 @@ export class SessionInsightsReader {
         agent,
         settings,
         agent.id === session.id ? input.rootEvents : undefined,
+      ).filter(
+        ({ startedAt }) =>
+          agent.id === session.id ||
+          isSelected(
+            agentTurns.turnAt(agent.id, {
+              rowSeq: 0,
+              id: '',
+              occurredAt: startedAt,
+              type: CANONICAL_EVENT_TYPES.TOOL_FAILED,
+            }),
+          ),
       ),
     );
     const inLoop = (record: UsageRecord, loop: LoopSegment) =>

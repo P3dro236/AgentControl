@@ -262,11 +262,11 @@ export function GraphToolbar({
           >
             <ChartIcon size={13} />
             <span>
-              {t('usage.heading')}
+              {t('usage.button')}
               {usage && (
                 <span className="tabular">
                   {' '}
-                  {formatTokenCount(usage.total.totalTokens, locale)}
+                  {formatTokenCount(usage.total.newTokens, locale)}
                 </span>
               )}
             </span>

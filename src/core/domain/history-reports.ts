@@ -364,10 +364,14 @@ export function buildOverviewMarkdownReport(
 const USAGE_METRIC_LABELS: Readonly<
   Record<UsageComparisonMetric, { readonly en: string; readonly pt: string }>
 > = {
-  tokens: { en: 'Tokens (with subagents)', pt: 'Tokens (com subagentes)' },
+  tokens: {
+    en: 'New tokens (with subagents)',
+    pt: 'Tokens novos (com subagentes)',
+  },
+  cacheRead: { en: 'Re-read from cache', pt: 'Relido do cache' },
   cost: { en: 'Estimated cost', pt: 'Custo estimado' },
   loops: { en: 'Suspected loops', pt: 'Possíveis loops' },
-  loopTokens: { en: 'Tokens in loops', pt: 'Tokens em loops' },
+  loopTokens: { en: 'New tokens in loops', pt: 'Tokens novos em loops' },
 };
 
 function formatUsageRows(

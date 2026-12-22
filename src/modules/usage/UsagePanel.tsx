@@ -1,10 +1,9 @@
 import { type ReactNode, useEffect } from 'react';
 import type { LoopSegment } from '../../core/domain/loop-detection';
 import { parseTurnSessionId } from '../../core/domain/session-turns';
-import type { UsageSlice, UsageTotals } from '../../core/domain/session-usage';
+import type { UsageTotals } from '../../core/domain/session-usage';
 import {
   formatEstimatedCost,
-  formatShare,
   formatTokenCount,
 } from '../../core/domain/usage-format';
 import { CloseIcon } from '../../shared/components/Icons';
@@ -12,6 +11,7 @@ import { formatInteger, type TranslationKey, useI18n } from '../../shared/i18n';
 import type { SessionGraphModel } from '../../shared/ipc/contracts';
 import type { GraphSelection } from '../graph/SessionGraphCanvas';
 import { SessionTimeline } from './SessionTimeline';
+import { maxShareOf, UsageRow } from './UsageRow';
 
 const SHORT_ID_CHARS = 8;
 
@@ -21,78 +21,22 @@ const LOOP_KIND_KEYS: Readonly<Record<LoopSegment['kind'], TranslationKey>> = {
   cycle: 'usage.loop.cycle',
 };
 
+/** O cache relido aparece à parte: ele não é gasto novo. */
 const TOKEN_PARTS: readonly (readonly [
   keyof Pick<
     UsageTotals,
-    'inputTokens' | 'outputTokens' | 'cacheReadTokens' | 'cacheCreationTokens'
+    'inputTokens' | 'outputTokens' | 'cacheCreationTokens'
   >,
   TranslationKey,
 ])[] = [
   ['inputTokens', 'usage.input'],
   ['outputTokens', 'usage.output'],
-  ['cacheReadTokens', 'usage.cacheRead'],
   ['cacheCreationTokens', 'usage.cacheCreation'],
 ];
 
 function formatClock(iso: string): string {
   const date = new Date(iso);
   return Number.isNaN(date.getTime()) ? iso : date.toISOString().slice(11, 19);
-}
-
-interface UsageRowProps {
-  readonly label: string;
-  readonly detail?: string;
-  readonly usage: UsageSlice;
-  /** Maior fração da lista: a barra dela ocupa a largura toda. */
-  readonly maxShare: number;
-  readonly onOpen?: () => void;
-}
-
-function UsageRow({ label, detail, usage, maxShare, onOpen }: UsageRowProps) {
-  const { locale } = useI18n();
-  const cost = usage.cost ? formatEstimatedCost(usage.cost, locale) : null;
-  const content = (
-    <>
-      <span className="usage-row-top">
-        <span className="usage-row-label" title={label}>
-          {label}
-        </span>
-        <span className="usage-row-value tabular">
-          {formatTokenCount(usage.totalTokens, locale)} ·{' '}
-          {formatShare(usage.share, locale)}
-        </span>
-      </span>
-      <span className="usage-bar" aria-hidden="true">
-        <span
-          className="usage-bar-fill"
-          style={{
-            width: `${maxShare > 0 ? (usage.share / maxShare) * 100 : 0}%`,
-          }}
-        />
-      </span>
-      {(detail || cost) && (
-        <span className="usage-row-top usage-row-detail">
-          <span className="usage-row-label">{detail}</span>
-          {cost && <span className="tabular">{cost}</span>}
-        </span>
-      )}
-    </>
-  );
-  return (
-    <li>
-      {onOpen ? (
-        <button
-          type="button"
-          className="usage-row usage-row--btn"
-          onClick={onOpen}
-        >
-          {content}
-        </button>
-      ) : (
-        <div className="usage-row">{content}</div>
-      )}
-    </li>
-  );
 }
 
 function UsageSection({
@@ -119,6 +63,8 @@ export interface UsagePanelProps {
   /** Abre outra sessão, como a de um subagente, já no evento pedido. */
   readonly onOpenSession?: (sessionId: string, eventId?: string) => void;
   readonly onOpenSettings?: () => void;
+  /** Abre a aba com o consumo de todas as sessões. */
+  readonly onOpenOverview?: () => void;
   readonly onClose: () => void;
 }
 
@@ -130,13 +76,16 @@ export function UsagePanel({
   onSelect,
   onOpenSession,
   onOpenSettings,
+  onOpenOverview,
   onClose,
 }: UsagePanelProps) {
   const { locale, t } = useI18n();
   const usage = graph.insights?.usage;
   const loops = graph.insights?.loops ?? [];
   const sessionId = graph.session?.id ?? '';
-  const rootAgentId = parseTurnSessionId(sessionId)?.baseSessionId ?? sessionId;
+  const turn = parseTurnSessionId(sessionId);
+  const rootAgentId = turn?.baseSessionId ?? sessionId;
+  const isWholeConversation = !turn && (usage?.turns.length ?? 0) > 1;
 
   useEffect(() => {
     if (escapeDisabled) {
@@ -165,8 +114,6 @@ export function UsagePanel({
       onFocusEvent(eventId);
     }
   };
-  const maxShareOf = (rows: readonly UsageSlice[]) =>
-    rows.reduce((max, row) => Math.max(max, row.share), 0);
 
   return (
     <aside
@@ -176,6 +123,9 @@ export function UsagePanel({
       <div className="inspector-header">
         <div className="inspector-header-text">
           <h2 className="inspector-title">{t('usage.heading')}</h2>
+          <p className="usage-note">
+            {t(isWholeConversation ? 'usage.scopeAll' : 'usage.scopeSession')}
+          </p>
         </div>
         <button
           type="button"
@@ -192,7 +142,7 @@ export function UsagePanel({
           <section className="usage-section" aria-label={t('usage.totalAria')}>
             <p className="usage-total tabular">
               {t('usage.tokens', {
-                count: formatInteger(locale, usage.total.totalTokens),
+                count: formatInteger(locale, usage.total.newTokens),
               })}
             </p>
             <dl className="usage-parts">
@@ -205,6 +155,21 @@ export function UsagePanel({
                 </div>
               ))}
             </dl>
+            {usage.total.cacheReadTokens > 0 && (
+              <p className="usage-note usage-cache">
+                <span className="tabular">
+                  {t('usage.cacheReadValue', {
+                    count: formatTokenCount(
+                      usage.total.cacheReadTokens,
+                      locale,
+                    ),
+                  })}
+                </span>{' '}
+                {t('usage.cacheReadHint', {
+                  count: usage.total.responseCount,
+                })}
+              </p>
+            )}
             {usage.total.cost && (
               <p className="usage-cost">
                 <span className="tabular">
@@ -242,6 +207,16 @@ export function UsagePanel({
           </section>
         )}
 
+        {onOpenOverview && (
+          <button
+            type="button"
+            className="rail-link-btn usage-link"
+            onClick={onOpenOverview}
+          >
+            {t('usage.openOverview')}
+          </button>
+        )}
+
         <UsageSection title={t('usage.loopsHeading')}>
           {loops.length === 0 ? (
             <p className="usage-note">{t('usage.loopsEmpty')}</p>
@@ -263,7 +238,7 @@ export function UsagePanel({
                       </span>
                       {loop.usage && (
                         <span className="usage-row-value tabular">
-                          {formatTokenCount(loop.usage.totalTokens, locale)}
+                          {formatTokenCount(loop.usage.newTokens, locale)}
                         </span>
                       )}
                     </span>
@@ -349,7 +324,7 @@ export function UsagePanel({
               </UsageSection>
             )}
 
-            {usage.turns.length > 1 && (
+            {isWholeConversation && (
               <UsageSection title={t('usage.turnsHeading')}>
                 <ol className="usage-list">
                   {usage.turns.map((turn) => (

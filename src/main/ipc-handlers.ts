@@ -74,6 +74,7 @@ import {
   isAppThemeId,
   parseAppTheme,
 } from '../core/domain/theme';
+import { parseUsageOverviewFilter } from '../core/domain/usage-overview';
 import { parseUsageSettings } from '../core/domain/usage-settings';
 import {
   EVENT_FIDELITIES,
@@ -87,6 +88,7 @@ import type { CredentialStorePort } from '../core/ports/credential-store-port';
 import type { PreferencesRepositoryPort } from '../core/ports/persistence-port';
 import type { GetSessionGraphUseCase } from '../core/use-cases/get-session-graph';
 import type { GetSystemHealthUseCase } from '../core/use-cases/get-system-health';
+import type { GetUsageOverviewUseCase } from '../core/use-cases/get-usage-overview';
 import type {
   CompareSessionsUseCase,
   DeleteHistorySessionUseCase,
@@ -338,6 +340,7 @@ export interface IpcHandlersDependencies {
   readonly listSessions?: ListSessionsUseCase;
   readonly queryEvents?: QueryEventsUseCase;
   readonly getSessionGraph?: GetSessionGraphUseCase;
+  readonly getUsageOverview?: GetUsageOverviewUseCase;
   readonly history?: HistoryIpcDependencies;
   readonly preferences?: PreferencesRepositoryPort;
   readonly listUsageModels?: () => readonly string[];
@@ -1203,6 +1206,24 @@ export function registerIpcHandlers(
         return { ok: true, data: { locale } };
       },
     );
+
+    const { getUsageOverview } = deps;
+    if (getUsageOverview) {
+      registerAuthorizedHandler(
+        IPC_CHANNELS.USAGE_GET_OVERVIEW,
+        options,
+        logError,
+        'USAGE_OVERVIEW_ERROR',
+        'Falha ao consultar o consumo total.',
+        (args) => {
+          const filter =
+            args.length === 1 ? parseUsageOverviewFilter(args[0]) : null;
+          return filter
+            ? { ok: true, data: getUsageOverview.execute(filter) }
+            : invalidArgsResult('Período ou projeto inválido.');
+        },
+      );
+    }
 
     const describeUsageSettings = () => ({
       settings: loadUsageSettings(preferences),

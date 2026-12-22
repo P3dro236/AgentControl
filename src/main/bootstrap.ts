@@ -9,6 +9,7 @@ import type { AiGatewayPort } from '../core/ports/ai-gateway-port';
 import type { CredentialStorePort } from '../core/ports/credential-store-port';
 import { GetSessionGraphUseCase } from '../core/use-cases/get-session-graph';
 import { GetSystemHealthUseCase } from '../core/use-cases/get-system-health';
+import { GetUsageOverviewUseCase } from '../core/use-cases/get-usage-overview';
 import {
   CompareSessionsUseCase,
   DeleteHistorySessionUseCase,
@@ -61,6 +62,7 @@ export interface MainRuntimeContext {
   readonly listSessions: ListSessionsUseCase;
   readonly queryEvents: QueryEventsUseCase;
   readonly getSessionGraph: GetSessionGraphUseCase;
+  readonly getUsageOverview: GetUsageOverviewUseCase;
   readonly getHistoryOverview: GetProjectHistoryOverviewUseCase;
   readonly compareSessions: CompareSessionsUseCase;
   readonly searchHistoryEvents: SearchHistoryEventsUseCase;
@@ -228,6 +230,7 @@ export function bootstrapMainRuntime(
     listSessions,
     queryEvents,
     getSessionGraph,
+    getUsageOverview: new GetUsageOverviewUseCase(persistence),
     getHistoryOverview,
     compareSessions,
     searchHistoryEvents,
