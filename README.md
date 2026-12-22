@@ -1,8 +1,12 @@
 # Agent Control — `staging`
 
-Branch de integração com as **últimas alterações validadas** antes de publicação. Este documento lista especificamente o que foi entregue mais recentemente nesta linha (até `c1915fd`).
+Branch de integração com as **últimas alterações validadas** antes de publicação. Este documento lista especificamente o que foi entregue mais recentemente nesta linha (até os adaptadores Claude Code e Codex).
 
 ## Últimas alterações incorporadas
+
+### Captura de Claude Code e Codex
+- **Adaptadores somente leitura:** sessões, mensagens, ferramentas, arquivos e subagentes lidos dos registros que as duas ferramentas já gravam no computador, após autorização por projeto, sem alterar arquivos e sem custo de tokens ([ADR-0013](docs/decisoes/ADR-0013-captura-passiva-claude-code-e-codex.md)).
+- **Seletor de ferramenta:** Antigravity, Claude Code e Codex em `Integração e Eventos` e nas Opções; a captura ao vivo acompanha todas as integrações habilitadas.
 
 ### Empacotamento Windows, inspetor e contraste do mapa
 - **Instalador, ZIP e portátil para Windows x64:** `npm run dist` gera em `release/` o instalador por usuário (`AgentControl-0.1.0-setup.exe`), o ZIP para extrair uma única vez (`AgentControl-0.1.0-portable.zip`) e o executável único (`AgentControl-0.1.0-portable.exe`). Cada formato também tem seu script: `dist:installer`, `dist:zip` e `dist:portable`. O empacotamento tenta novamente quando o Windows bloqueia o executável (`EBUSY`). Medições de abertura em [auditoria de abertura](docs/testes/auditoria-startup.md).
@@ -33,9 +37,9 @@ Branch de integração com as **últimas alterações validadas** antes de publi
 
 ## Estado da validação
 
-- **Testes:** 38 suítes / 260 testes passando (`npm run test`).
+- **Testes:** 39 suítes / 285 testes passando (`npm run test`).
 - **Checks:** `npm run lint`, `npm run typecheck` e `npm run build` verdes.
-- **IPC / SQLite:** 55 canais invoke + 1 push (`56` no total) e 4 migrações (`v1`–`v4`).
+- **IPC / SQLite:** 67 canais invoke + 1 push (`68` no total) e 4 migrações (`v1`–`v4`).
 
 ## Como executar localmente
 

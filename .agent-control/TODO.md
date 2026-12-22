@@ -59,7 +59,7 @@ Lista viva de investigações, pendências, implementações planejadas, problem
 - [x] Investigar e registrar mecanismo real em `ADR-0006` (Lifecycle Hooks `.agents/hooks.json` + leitura incremental de `transcript.jsonl`).
 - [x] Contratos de integração (`HarnessAdapterPort`, `DETAIL_PROFILES`), migração `0003_project_integrations` e `SqliteIntegrationRepository`.
 - [x] Adaptador híbrido `AntigravityAdapter` com autorização explícita, backup `.bak` preservado, deduplicação híbrida `tool.*`, reconstrução de `pendingTools` pós-restart, proteção contra symlinks e metacaracteres de shell, e descarte de tokens.
-- [x] 5 canais IPC seguros (`integrations:antigravity:*`) + `AntigravityPanel` com autorização em duas etapas e aviso de tokens em `Diagnóstico`.
+- [x] 5 canais IPC seguros (`integrations:antigravity:*`) + painel de integração (hoje `IntegrationPanel`) com autorização em duas etapas e aviso de tokens em `Diagnóstico`.
 - [x] Fixtures reais anonimizadas e testes E2E (54/54 testes passando, smoke test Electron `schemaVersion=3`, Code Review `APROVADO`).
 
 ### Fase 3 — Fluxograma *(concluída)*
@@ -97,7 +97,10 @@ Lista viva de investigações, pendências, implementações planejadas, problem
 - [x] Workbench analítico (`HistoryWorkspacePanel`, `HistoryOverviewSection`, `HistoryCompareAndSearchSections`, `history-formatters`, `HistoryIcon`), filtro rápido em `ProjectsRail`, atalho no `RightDrawer`, aba `Histórico` e tag `Fase 7` em `MonitoringStage`, e teste de volume com 12.300 eventos / 60 sessões (`128/128` testes, smoke test `schemaVersion=3`, Code Review `APROVADO` na Rodada 2).
 
 ### Fases Seguintes (Visão Macro)
-- [ ] **Fase 8 — Expansão *(próxima)*:** adaptadores Claude Code e Codex, polimento visual, acessibilidade, movimento reduzido e releases/instaladores Windows/Linux.
+- [ ] **Fase 8 — Expansão *(em andamento)*:**
+  - [x] Adaptadores Claude Code e Codex por leitura passiva de transcripts.
+  - [ ] Validar os dois adaptadores com sessões do dia a dia e no Windows.
+  - [ ] Polimento visual, acessibilidade, movimento reduzido e publicação de releases Windows/Linux.
 
 ## 4. Problemas e Lacunas Encontrados
 
@@ -118,7 +121,6 @@ Lista viva de investigações, pendências, implementações planejadas, problem
 | Replay animado de sessões antigas | Fora do escopo |
 | Interface mobile | Fora do escopo (v1) |
 | Instaladores e releases | Posterior; inicialmente `clone` + `npm` |
-| Claude Code e Codex | Posterior ao Antigravity (Fase 8) |
 | Acabamento visual final | Depois da validação funcional |
 | Terminal geral para controlar agentes | Fora do escopo (terminal de skills permanece) |
 | Iniciar sessões / enviar tarefas aos harnesses | Fora do escopo |

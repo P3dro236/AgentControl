@@ -36,5 +36,9 @@ Formato documentado, versionado, incremental e recuperável. O usuário escolhe 
 ## Instalação
 Mostrar alterações, fazer backup quando aplicável, pedir autorização e oferecer diagnóstico/remoção. Não alterar políticas, permissões ou aprovações do harness.
 
+## Formas de captura
+- **Antigravity:** hooks e transcripts, com alteração autorizada de arquivos do projeto ([antigravity.md](antigravity.md)).
+- **Claude Code e Codex:** somente leitura dos transcripts locais, sem alterar arquivos ([claude-code.md](claude-code.md), [codex.md](codex.md)).
+
 ## Fidelidade
 Preservar origem e classificar eventos como nativos, derivados ou inferidos. Não capturar conversas completas por padrão; capturar apenas eventos necessários.

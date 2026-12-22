@@ -7,7 +7,7 @@
 | Replay animado de sessões antigas | Fora do escopo |
 | Interface mobile | Fora do escopo |
 | Instaladores e releases | Posterior; inicialmente clone + npm |
-| Claude Code e Codex | Posterior ao Antigravity |
+| Claude Code e Codex | Implementados na Fase 8; falta validar com uso cotidiano e no Windows |
 | Acabamento visual final | Depois da validação funcional |
 | Terminal geral de agentes | Fora do escopo; terminal de skills permanece |
 

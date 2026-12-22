@@ -83,7 +83,7 @@ Contrato conceitual `HarnessAdapter` ([docs/integracoes/adaptadores.md](../docs/
 - `uninstall?(): Promise<void>`
 
 **Ordem e regras:**
-- **Antigravity** é a primeira integração (**implementada na Fase 2**, [ADR-0006](../docs/decisoes/ADR-0006-integracao-antigravity.md)); **Claude Code** e **Codex** ficam para a Fase 8.
+- **Antigravity** é a primeira integração (**implementada na Fase 2**, [ADR-0006](../docs/decisoes/ADR-0006-integracao-antigravity.md)); **Claude Code** e **Codex** são lidos de forma passiva pelos transcripts locais (**implementados na Fase 8**, [ADR-0013](../docs/decisoes/ADR-0013-captura-passiva-claude-code-e-codex.md)), sobre a base comum `src/adapters/harness/transcript/`.
 - Declarar explicitamente capacidades suportadas vs. indisponíveis; nunca simular.
 - Mostrar alterações (incluindo remoção da regra diagnóstica), preservar backup `.bak` original e exigir autorização explícita (`authorized === true`) antes de modificar arquivos do harness; nunca alterar permissões ou políticas do harness.
 - Perfis de detalhe ativos para o Antigravity: `Essencial` (0 tokens extras), `Detalhado` (0 tokens extras) e `Diagnóstico` (aviso explícito de possível aumento de tokens ao ativar a regra opcional `.agents/rules/agent-control-observability.md`).
