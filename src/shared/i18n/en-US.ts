@@ -106,6 +106,8 @@ export const EN_US_MESSAGES: Record<TranslationKey, string> = {
   'integration.dirSingular': 'directory',
   'integration.dirPlural': 'directories',
   'integration.notDetected': 'Antigravity not detected. Local hooks available.',
+  'integration.folderMissing':
+    'This project’s folder no longer exists at {path}. Sessions opened in another folder do not appear here. If you moved the project, add its current folder as a new project.',
   'integration.notDetectedLocal':
     '{harness} not detected on this computer for the current user.',
   'integration.harnessAria': 'Monitored tool',

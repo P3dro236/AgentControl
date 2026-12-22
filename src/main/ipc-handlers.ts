@@ -1,4 +1,4 @@
-import { realpathSync, statSync } from 'node:fs';
+import { existsSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 import { type BrowserWindow, dialog, ipcMain } from 'electron';
 import {
@@ -807,6 +807,7 @@ export function registerIpcHandlers(
           return {
             ok: true,
             data: {
+              projectFolderExists: existsSync(project.rootPath),
               detection: adapter.detect(),
               integration: findIntegration(project.id, adapter.id),
               profiles: getDetailProfileSpecs(adapter.id),

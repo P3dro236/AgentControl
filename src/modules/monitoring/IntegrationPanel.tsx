@@ -418,6 +418,11 @@ function HarnessPanel({
 
       {!loading && status && (
         <div className="integration-body">
+          {status.projectFolderExists === false && (
+            <p className="token-warning" role="alert">
+              {t('integration.folderMissing', { path: project.rootPath })}
+            </p>
+          )}
           <p className="integration-detection">
             {status.detection.detected
               ? t('integration.detected', {

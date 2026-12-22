@@ -149,6 +149,8 @@ export interface AdapterSyncSummary {
 }
 
 export interface HarnessIntegrationStatus {
+  /** `false` quando a pasta registrada do projeto não existe mais neste caminho. */
+  readonly projectFolderExists: boolean;
   readonly detection: HarnessDetectionResult;
   readonly integration: ProjectIntegrationRecord | null;
   readonly profiles: readonly DetailProfileSpec[];
