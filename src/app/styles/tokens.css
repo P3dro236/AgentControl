@@ -71,11 +71,13 @@
   --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
   --font-mono:
     "JetBrains Mono", "Cascadia Mono", ui-monospace, SFMono-Regular, monospace;
+  --text-2xs: 0.6875rem;
   --text-xs: 0.75rem;
   --text-sm: 0.8125rem;
   --text-base: 0.875rem;
   --text-md: 1rem;
   --text-lg: 1.25rem;
+  --text-xl: 1.5rem;
 
   /* Espaçamento e dimensões estruturais */
   --space-1: 4px;

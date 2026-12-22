@@ -832,11 +832,13 @@ export function SkillsWorkspacePanel({
     if (contextVersionRef.current !== version) {
       return;
     }
-    setFeedback(
-      ok
-        ? tRef.current('skills.copiedRaw')
-        : tRef.current('common.clipboardUnavailable'),
-    );
+    if (ok) {
+      setErrorMessage(null);
+      setFeedback(tRef.current('skills.copiedRaw'));
+    } else {
+      setFeedback(null);
+      setErrorMessage(tRef.current('common.clipboardUnavailable'));
+    }
   };
 
   const handleAiSkillCreated = (

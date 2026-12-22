@@ -298,6 +298,10 @@ export const EN_US_MESSAGES: Record<TranslationKey, string> = {
   'graph.emptyDescription':
     'No session selected. Choose one in the sidebar or connect an integration.',
   'graph.openIntegration': 'Open integration',
+  'graph.noProjectsTitle': 'No projects yet',
+  'graph.noProjectsDescription':
+    'Add a project folder to follow your agents’ sessions.',
+  'graph.addProject': 'Add project',
   'graph.edgeAria': 'Connection {label} from {from} to {to}',
   'graph.toolAria': 'Tool {name}, {count} {invWord}{failedPart}',
   'graph.invSingular': 'invocation',

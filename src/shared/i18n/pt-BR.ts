@@ -303,6 +303,10 @@ export const PT_BR_MESSAGES = {
   'graph.emptyDescription':
     'Nenhuma sessão selecionada. Escolha uma na barra lateral ou conecte uma integração.',
   'graph.openIntegration': 'Abrir integração',
+  'graph.noProjectsTitle': 'Nenhum projeto ainda',
+  'graph.noProjectsDescription':
+    'Adicione a pasta de um projeto para acompanhar as sessões dos agentes.',
+  'graph.addProject': 'Adicionar projeto',
   'graph.edgeAria': 'Conexão {label} de {from} para {to}',
   'graph.toolAria': 'Ferramenta {name}, {count} {invWord}{failedPart}',
   'graph.invSingular': 'invocação',
