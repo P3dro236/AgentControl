@@ -99,7 +99,7 @@ Lista viva de investigações, pendências, implementações planejadas, problem
 ### Fases Seguintes (Visão Macro)
 - [ ] **Fase 8 — Expansão *(em andamento)*:**
   - [x] Adaptadores Claude Code e Codex por leitura passiva de transcripts.
-  - [ ] Permitir trocar a pasta de um projeto movido sem perder o histórico.
+  - [x] Permitir trocar a pasta de um projeto movido sem perder o histórico.
   - [ ] Validar os dois adaptadores com sessões do dia a dia e no Windows.
   - [ ] Polimento visual, acessibilidade, movimento reduzido e publicação de releases Windows/Linux.
 

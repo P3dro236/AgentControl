@@ -234,6 +234,21 @@ export interface RegisterProjectResponse {
   readonly created: boolean;
 }
 
+export interface RelocateProjectPayload {
+  readonly projectId: string;
+  readonly rootPath: string;
+  /** Confirma a união com o projeto que já usa a pasta. Não pode ser desfeita. */
+  readonly mergeExisting?: boolean;
+}
+
+export type RelocateProjectResponse =
+  | {
+      readonly relocated: true;
+      readonly project: ProjectRecord;
+      readonly mergedProjectId?: string;
+    }
+  | { readonly relocated: false; readonly otherProjectName: string };
+
 export interface PickDirectoryResponse {
   readonly canceled: boolean;
   readonly directoryPath?: string;
@@ -569,6 +584,9 @@ export interface AgentControlBridge {
   registerProject(
     payload: RegisterProjectPayload,
   ): Promise<IpcResult<RegisterProjectResponse>>;
+  relocateProject(
+    payload: RelocateProjectPayload,
+  ): Promise<IpcResult<RelocateProjectResponse>>;
   pickDirectory(): Promise<IpcResult<PickDirectoryResponse>>;
   listSessions(
     payload: ListSessionsPayload,

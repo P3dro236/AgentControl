@@ -1,5 +1,8 @@
 import { join } from 'node:path';
-import type { ProjectRecord } from '../../../core/domain/project';
+import {
+  listProjectRoots,
+  type ProjectRecord,
+} from '../../../core/domain/project';
 import { isPlainObject, trimNonEmpty } from '../transcript/shaping';
 import {
   findInTranscriptHead,
@@ -105,7 +108,7 @@ export class CodexSessionDiscovery {
   }
 
   discover(project: ProjectRecord): readonly TranscriptSource[] {
-    const roots = projectRootCandidates(project.rootPath);
+    const roots = listProjectRoots(project).flatMap(projectRootCandidates);
     const byThreadId = new Map<string, TranscriptSource>();
     for (const rollout of this.#listRecentRollouts()) {
       if (byThreadId.size >= MAX_SOURCES) {

@@ -106,8 +106,14 @@ export const EN_US_MESSAGES: Record<TranslationKey, string> = {
   'integration.dirSingular': 'directory',
   'integration.dirPlural': 'directories',
   'integration.notDetected': 'Antigravity not detected. Local hooks available.',
-  'integration.folderMissing':
-    'This project’s folder no longer exists at {path}. Sessions opened in another folder do not appear here. If you moved the project, add its current folder as a new project.',
+  'projectFolder.missing':
+    'This project’s folder no longer exists at the path below. Sessions opened in another folder do not appear here. Choose the current folder to continue with the same history.',
+  'projectFolder.current': 'Project folder: {path}',
+  'projectFolder.change': 'Change folder',
+  'projectFolder.mergeWarning':
+    'The folder {path} already belongs to the project "{other}". Merging moves its history into "{current}" and removes it from the list. This cannot be undone.',
+  'projectFolder.mergeConfirm': 'Merge projects',
+  'projectFolder.error': 'Unexpected error changing the project folder.',
   'integration.notDetectedLocal':
     '{harness} not detected on this computer for the current user.',
   'integration.harnessAria': 'Monitored tool',

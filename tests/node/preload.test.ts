@@ -80,6 +80,7 @@ describe('preload bridge isolado', () => {
       'readContextFile',
       'readSkill',
       'registerProject',
+      'relocateProject',
       'runSkillsTerminal',
       'searchHistoryEvents',
       'setAiConfig',

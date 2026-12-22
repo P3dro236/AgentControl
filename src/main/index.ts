@@ -106,6 +106,7 @@ function startApplication(): void {
       getSystemHealth: activeRuntime.getSystemHealth,
       listProjects: activeRuntime.listProjects,
       registerProject: activeRuntime.registerProject,
+      relocateProject: activeRuntime.relocateProject,
       updateProjectMemoryLocation: activeRuntime.updateProjectMemoryLocation,
       memoryStore: activeRuntime.memoryStore,
       skillsStore: activeRuntime.skillsStore,

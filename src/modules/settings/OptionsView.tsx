@@ -116,6 +116,10 @@ interface OptionsViewProps {
   readonly integrationVersion: number;
   readonly captureHarness?: IntegrationHarnessId;
   readonly onCaptureHarnessChange?: (harness: IntegrationHarnessId) => void;
+  readonly onProjectRelocated?: (
+    project: ProjectRecord,
+    mergedProjectId?: string,
+  ) => void;
   readonly onClose: () => void;
   readonly onChangeGraphLayout: (layout: GraphLayoutId) => void;
   readonly onChangeTheme: (theme: AppThemeId) => void;
@@ -141,6 +145,7 @@ export function OptionsView({
   integrationVersion,
   captureHarness,
   onCaptureHarnessChange,
+  onProjectRelocated,
   onClose,
   onChangeGraphLayout,
   onChangeTheme,
@@ -575,6 +580,7 @@ export function OptionsView({
                       project={selectedProject}
                       harness={captureHarness}
                       onHarnessChange={onCaptureHarnessChange}
+                      onProjectRelocated={onProjectRelocated}
                       mode="settings"
                       refreshVersion={integrationVersion + localeVersion}
                       onSynced={onRefreshEvents}

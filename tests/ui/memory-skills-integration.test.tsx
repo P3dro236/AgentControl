@@ -72,6 +72,7 @@ function createBridge(
       .mockResolvedValue({ ok: true, data: SYSTEM_STATUS }),
     listProjects: vi.fn().mockResolvedValue({ ok: true, data: [PROJECT] }),
     registerProject: vi.fn(),
+    relocateProject: vi.fn(),
     pickDirectory: vi
       .fn()
       .mockResolvedValue({ ok: true, data: { canceled: true } }),

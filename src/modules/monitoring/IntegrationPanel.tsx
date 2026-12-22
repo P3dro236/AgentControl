@@ -17,6 +17,7 @@ import {
   isLocalTranscriptHarness,
   type ProjectRecord,
 } from '../../shared/ipc/contracts';
+import { ProjectFolderSection } from '../projects/ProjectFolderSection';
 
 export type IntegrationPanelMode = 'full' | 'status' | 'settings';
 
@@ -29,6 +30,10 @@ interface IntegrationPanelProps {
   readonly onSynced: () => void;
   readonly onOpenSettings?: () => void;
   readonly onConfigChanged?: () => void;
+  readonly onProjectRelocated?: (
+    project: ProjectRecord,
+    mergedProjectId?: string,
+  ) => void;
 }
 
 const CAPABILITY_LABEL_KEYS: readonly {
@@ -105,6 +110,7 @@ function HarnessPanel({
   onSynced,
   onOpenSettings,
   onConfigChanged,
+  onProjectRelocated,
 }: HarnessPanelProps) {
   const { locale, t } = useI18n();
   const harnessLabel = INTEGRATION_HARNESS_LABELS[harness];
@@ -418,10 +424,13 @@ function HarnessPanel({
 
       {!loading && status && (
         <div className="integration-body">
-          {status.projectFolderExists === false && (
-            <p className="token-warning" role="alert">
-              {t('integration.folderMissing', { path: project.rootPath })}
-            </p>
+          {onProjectRelocated && (
+            <ProjectFolderSection
+              key={project.id}
+              project={project}
+              folderMissing={status.projectFolderExists === false}
+              onRelocated={onProjectRelocated}
+            />
           )}
           <p className="integration-detection">
             {status.detection.detected
