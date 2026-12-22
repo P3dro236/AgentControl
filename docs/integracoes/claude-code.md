@@ -21,7 +21,7 @@ Implementada na Fase 8 por leitura passiva ([ADR-0013](../decisoes/ADR-0013-capt
 - **Diagnóstico:** payloads disponíveis nos registros. Não há regra opcional nem custo extra de tokens.
 
 ## Limitações
-- Cada ciclo acompanha as 50 sessões mais recentes do projeto; as mais antigas não são importadas.
+- Cada ciclo acompanha as 50 sessões mais recentes do projeto e seus subagentes; as mais antigas não são importadas.
 - Os testes usam sessões reais da ferramenta contra um servidor de modelo simulado. Falta validar com uso cotidiano e no Windows.
 - Interrupção, erros de API, resultados do modo de planejamento e arquivos de subagente do layout antigo são tratados, mas não foram observados nessas execuções.
 - Arquivos alterados por comandos de terminal não são atribuídos ao agente. O observador local continua registrando essas mudanças.
