@@ -419,21 +419,25 @@ function removeHooksFromPreviousRoots(
       { ...project, rootPath },
       dataDir,
     );
-    try {
-      assertProjectFilesSafe(paths);
-      const observerHook = readExistingHooksObject(paths.hooksJsonPath)[
-        HOOK_ENTRY_KEY
-      ];
-      const isOwnHook = (JSON.stringify(observerHook) ?? '').includes(
-        basename(paths.collectorScriptPath),
-      );
-      if (isOwnHook) {
-        removeProjectFiles(paths);
-      }
-    } catch {
-      // Link simbólico ou arquivo ilegível na pasta antiga: nada é alterado nela, e a
-      // remoção na pasta atual não pode depender disso.
+    if (hasOwnHook(paths)) {
+      removeProjectFiles(paths);
     }
+  }
+}
+
+function hasOwnHook(paths: AntigravityPaths): boolean {
+  try {
+    assertProjectFilesSafe(paths);
+    const observerHook = readExistingHooksObject(paths.hooksJsonPath)[
+      HOOK_ENTRY_KEY
+    ];
+    return (JSON.stringify(observerHook) ?? '').includes(
+      basename(paths.collectorScriptPath),
+    );
+  } catch {
+    // Link simbólico ou arquivo ilegível na pasta antiga: nada é alterado nela, e a
+    // remoção na pasta atual não pode depender disso.
+    return false;
   }
 }
 

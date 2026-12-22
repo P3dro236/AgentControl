@@ -43,6 +43,7 @@ import type {
 } from '../../../core/ports/persistence-port';
 import type { IngestEventsUseCase } from '../../../core/use-cases/ingest-events';
 import { loadSessionDelegations } from '../../../core/use-cases/query-events';
+import { findCursorKeepingDeletions } from '../transcript/deleted-session-cursor';
 import {
   CHUNK_SIZE_BYTES,
   MAX_BATCH_BYTES,
@@ -862,7 +863,11 @@ export class AntigravityAdapter implements HarnessAdapterPort {
     const { conversationId, transcriptPath, fileSize } = transcript;
     const { projectId, nowIso } = context;
     const sourceKey = transcriptSourceKey(projectId, conversationId);
-    let cursor = this.#persistence.cursors.findByKey(sourceKey);
+    let cursor = findCursorKeepingDeletions(this.#persistence, {
+      sourceKey,
+      legacySourceKey: `antigravity:transcript:${projectId}:${conversationId}`,
+      sessionId: conversationId,
+    });
     if (cursor?.byteOffset === fileSize && cursor.fileSize === fileSize) {
       return false;
     }
@@ -1383,17 +1388,30 @@ export class AntigravityAdapter implements HarnessAdapterPort {
     state: TranscriptCorrelationState,
   ): void {
     this.#hydrateSwarmWorkers(projectId, sessionId, state);
-    const marker = this.#persistence.events
-      .query({
+    state.rewrittenAfter = this.#findRewrittenMark(projectId, sessionId);
+  }
+
+  #findRewrittenMark(projectId: string, sessionId: string): string | undefined {
+    let afterRowSeq = 0;
+    while (true) {
+      const page = this.#persistence.events.query({
         projectId,
         sessionId,
         type: CANONICAL_EVENT_TYPES.ADAPTER_DIAGNOSTIC,
-        order: 'asc',
+        afterRowSeq,
         limit: 500,
-      })
-      .find(({ event }) => event.data.code === TRANSCRIPT_REWRITTEN_CODE);
-    if (typeof marker?.event.data.rewrittenAfter === 'string') {
-      state.rewrittenAfter = marker.event.data.rewrittenAfter;
+      });
+      const mark = page.find(
+        ({ event }) => event.data.code === TRANSCRIPT_REWRITTEN_CODE,
+      )?.event.data.rewrittenAfter;
+      if (typeof mark === 'string') {
+        return mark;
+      }
+      const last = page.at(-1);
+      if (!last) {
+        return undefined;
+      }
+      afterRowSeq = last.rowSeq;
     }
   }
 

@@ -1,12 +1,15 @@
+import { randomBytes } from 'node:crypto';
 import {
   appendFileSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { zstdCompressSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createClaudeCodeAdapter } from '../../src/adapters/harness/claude-code';
@@ -91,6 +94,13 @@ function setup(harness: 'claude-code' | 'codex', syncTimeBudgetMs?: number) {
     adapter,
     append,
     enable,
+    dropCursor: (sourceKey: string) => {
+      const connection = new DatabaseSync(join(sandbox, 'test.sqlite'));
+      connection
+        .prepare('DELETE FROM ingestion_cursors WHERE source_key = ?;')
+        .run(sourceKey);
+      connection.close();
+    },
     persistence,
     project,
     projectRoot,
@@ -709,5 +719,100 @@ describe('Codex ao vivo', () => {
     });
     expect(context.sync().duplicatesSkipped).toBeGreaterThan(0);
     expect(context.events(PARENT)).toHaveLength(before);
+  });
+
+  it.each(['claude-code', 'codex'] as const)(
+    '%s: não traz de volta uma sessão excluída ao atualizar ou mudar o formato',
+    (harness) => {
+      const context = setup(harness);
+      const { cursors, history } = context.persistence;
+      const isCodex = harness === 'codex';
+      const sessionId = isCodex ? THREAD : PARENT;
+      const path = join(
+        context.transcriptDir,
+        isCodex ? `rollout-x-${THREAD}.jsonl` : `${PARENT}.jsonl`,
+      );
+      if (isCodex) {
+        context.append(path, [
+          {
+            type: 'session_meta',
+            payload: { id: THREAD, cwd: context.projectRoot },
+          },
+          {
+            type: 'event_msg',
+            payload: { type: 'user_message', message: 'Excluído' },
+          },
+        ]);
+      } else {
+        claudeWriter(context).user('Excluído');
+      }
+      context.sync();
+      const suffix = `${context.project.id}:${sessionId}`;
+      const current = cursors.findByKey(
+        isCodex
+          ? `codex:transcript:${suffix}`
+          : `${harness}:transcript:v2:${suffix}`,
+      );
+      if (!current) {
+        throw new Error('O cursor deveria existir.');
+      }
+      history.deleteSessionWithEvents(context.project.id, sessionId);
+      expect(context.events(sessionId)).toEqual([]);
+
+      if (isCodex) {
+        const content = readFileSync(path);
+        rmSync(path);
+        writeFileSync(`${path}.zst`, zstdCompressSync(content));
+        context.sync();
+        expect(context.events(sessionId)).toEqual([]);
+        rmSync(`${path}.zst`);
+        writeFileSync(path, content);
+      } else {
+        // Banco da versão anterior: só existe o cursor com a chave antiga.
+        cursors.save({
+          ...current,
+          sourceKey: `${harness}:transcript:${suffix}`,
+        });
+        context.dropCursor(current.sourceKey);
+      }
+      context.sync();
+      expect(context.events(sessionId)).toEqual([]);
+      expect(context.sync()).toMatchObject({ sourcesRead: 0 });
+    },
+  );
+
+  it('lê o cabeçalho de um rollout compactado maior que o trecho inicial', () => {
+    const context = setup('codex');
+    const rows = [
+      {
+        type: 'session_meta',
+        payload: { id: THREAD, cwd: context.projectRoot },
+      },
+      {
+        type: 'event_msg',
+        payload: { type: 'user_message', message: 'Grande' },
+      },
+      ...Array.from({ length: 40 }, () => ({
+        type: 'ignorado',
+        payload: { data: randomBytes(12_000).toString('base64') },
+      })),
+    ];
+    const compressed = zstdCompressSync(
+      Buffer.from(
+        rows
+          .map(
+            (row) =>
+              `${JSON.stringify({ timestamp: '2026-12-22T01:00:00.000Z', ...row })}\n`,
+          )
+          .join(''),
+      ),
+    );
+    expect(compressed.length).toBeGreaterThan(300 * 1024);
+    writeFileSync(
+      join(context.transcriptDir, `rollout-x-${THREAD}.jsonl.zst`),
+      compressed,
+    );
+    context.sync();
+    expect(prompts(context, THREAD)).toEqual(['Grande']);
   });
 });

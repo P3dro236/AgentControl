@@ -375,6 +375,28 @@ describe('Antigravity: releitura', () => {
     expect(answersOf(project).slice(-2)).toEqual(['Nova 1', 'Nova 2']);
   });
 
+  it('não traz de volta uma sessão excluída antes da troca de versão do cursor', () => {
+    const project = registerProject('app');
+    const path = writeTranscript('conv', [
+      userInput(0, `Trabalhe em ${project.rootPath}`),
+      planner(1, { content: 'Terminei.' }),
+    ]);
+    const { size } = statSync(path);
+    // Estado deixado pela versão anterior após a exclusão: cursor antigo e nenhuma sessão.
+    persistence.cursors.save({
+      sourceKey: `antigravity:transcript:${project.id}:conv`,
+      projectId: project.id,
+      sourcePath: path,
+      byteOffset: size,
+      lineNumber: 2,
+      fileSize: size,
+      updatedAt: at(1),
+    });
+    createAdapter().syncProject(project);
+    expect(eventsOf(project)).toEqual([]);
+    expect(persistence.sessions.findById('conv')).toBeNull();
+  });
+
   it('não duplica nada ao reler um transcript já capturado', () => {
     const project = registerProject('app');
     writeTranscript('conv', [
