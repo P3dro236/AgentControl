@@ -1,110 +1,194 @@
-# Agent Control — desenvolvimento
+<div align="center">
+  <img src="build/icon.png" alt="Ícone do Agent Control" width="112" height="112" />
+  <h1>Agent Control</h1>
+  <p><strong>Veja o que seus agentes de programação estão fazendo.</strong></p>
+  <p>
+    Aplicativo desktop gratuito e de código aberto para acompanhar o Claude Code, o Codex e o Antigravity.<br />
+    Tudo fica no seu computador.
+  </p>
+  <p>
+    <a href="#instalar">Instalar</a> ·
+    <a href="#primeiros-passos">Primeiros passos</a> ·
+    <a href="#usar">Usar</a> ·
+    <a href="#privacidade">Privacidade</a> ·
+    <a href="#problemas-comuns">Problemas comuns</a> ·
+    <a href="#contribuir">Contribuir</a>
+  </p>
+</div>
 
-Esta é a branch `staging`, onde as mudanças se encontram antes de ir para a `main`. Este README é para quem vai mexer no código. Para conhecer, instalar e usar o aplicativo, veja o [README da `main`](https://github.com/P3dro236/AgentControl/blob/main/README.md).
+![Fluxograma de uma sessão do Claude Code com um agente principal e três subagentes](docs/assets/screenshots/graph-dark.png)
 
-O Agent Control é um aplicativo desktop local que mostra o que agentes de programação fazem. Ele lê os registros do Antigravity, do Claude Code e do Codex, converte tudo para um evento canônico e projeta o resultado em um grafo.
+Quando um agente chama outros agentes, fica difícil saber quem fez o quê, qual comando falhou e quais arquivos mudaram. O Agent Control lê os registros que essas ferramentas já gravam e monta um mapa da sessão, enquanto ela acontece ou depois.
 
-## Rodar
+- **Fluxograma** de agentes e subagentes, com mensagens, ferramentas e erros.
+- **Arquivos alterados** e o diff de cada um.
+- **Histórico** com duração, falhas e comparação entre sessões.
+- **Memória e skills** em Markdown, para dar contexto aos agentes.
 
-Requer Node.js 22.15 ou mais recente e Git. Não precisa de compilador C++ nem Rust.
+Interface em português e inglês, nos temas escuro e claro. As imagens deste README usam um projeto fictício.
 
-```bash
-git clone https://github.com/P3dro236/AgentControl.git
-cd AgentControl
-git switch staging
-npm install
-npm run dev
-```
+## Ferramentas compatíveis
 
-Antes de abrir um pull request:
+| Ferramenta | Como é lida | O que muda no seu projeto |
+|---|---|---|
+| Claude Code | Registros locais de sessão | Nada |
+| Codex | Registros locais de sessão | Nada |
+| Antigravity | Registros locais e hooks | Cria ou atualiza `.agents/hooks.json`, com prévia e autorização |
 
-```bash
-npm run lint
-npm run typecheck
-npm run test
-npm run build
-```
+A leitura não gasta tokens. A única exceção é uma regra opcional do Antigravity, desligada por padrão.
 
-O fluxo completo está em [CONTRIBUTING.md](CONTRIBUTING.md). Os scripts de empacotamento e as variáveis de ambiente estão em [desenvolvimento-build.md](docs/operacao/desenvolvimento-build.md).
+## Instalar
 
-**Usa um agente de IA?** [AGENTS.md](AGENTS.md) traz o contexto inicial: mapa do código, regras e padrão de escrita. O `CLAUDE.md` o importa para o Claude Code.
+Ainda não há um instalador pronto para baixar. Por enquanto, você gera o seu a partir do código, com três comandos.
 
-## Como funciona
+**Você precisa de:** Windows 10 ou 11 de 64 bits, [Node.js](https://nodejs.org/) 22.15 ou mais recente e [Git](https://git-scm.com/).
 
-```mermaid
-flowchart LR
-    H["Registros do Antigravity, Claude Code e Codex"] --> A["Adaptadores"]
-    F["Arquivos do projeto"] --> O["Observador"]
-    A --> E["Evento canônico"]
-    O --> E
-    E --> M["Máscara de segredos e deduplicação"]
-    M --> D[("SQLite local")]
-    D --> P["Projeção do grafo e do histórico"]
-    P -->|IPC tipado| U["Interface React"]
-```
+1. Baixe o código e as dependências:
 
-| Quero mexer em | Comece por |
+   ```bash
+   git clone https://github.com/P3dro236/AgentControl.git
+   cd AgentControl
+   npm install
+   ```
+
+2. Gere o instalador:
+
+   ```bash
+   npm run dist:installer
+   ```
+
+3. Abra o arquivo `AgentControl-<versão>-setup.exe`, na pasta `release`. Ele instala só para o seu usuário e cria os atalhos.
+
+O executável não tem assinatura digital, então o Windows pode mostrar um aviso do SmartScreen. Para continuar, escolha **Mais informações** e **Executar assim mesmo**.
+
+<details>
+<summary>Outras formas de executar</summary>
+
+| Formato | Comando | Quando usar |
+|---|---|---|
+| ZIP | `npm run dist:zip` | Sem instalar. Extraia em uma pasta fixa e abra `Agent Control.exe` |
+| Arquivo único | `npm run dist:portable` | Para levar em um pendrive. Demora mais para abrir, porque se extrai toda vez |
+| Direto do código | `npm run dev` | Para experimentar ou desenvolver |
+
+**Linux:** use `npm run dev`. Ainda não há pacote pronto, e o aplicativo foi menos testado nesse sistema.
+
+</details>
+
+**Atualizar:** feche o aplicativo, rode `git pull`, `npm install` e `npm run dist:installer`, e abra o novo instalador. Seus dados são mantidos, também ao desinstalar.
+
+## Primeiros passos
+
+1. **Adicione um projeto.** Em **Projetos**, clique em **Adicionar** e escolha a pasta em que você usa o agente.
+2. **Ative a captura.** Abra **Opções** (`Ctrl+.`), entre em **Captura e Detalhamento** e selecione a ferramenta.
+3. **Escolha o nível de detalhe:**
+
+   | Perfil | O que guarda |
+   |---|---|
+   | **Essencial** | Agentes, ferramentas e arquivos, sem o texto das mensagens |
+   | **Detalhado** | Também resumos das mensagens e do uso das ferramentas |
+   | **Diagnóstico** | Também o conteúdo completo disponível nos registros |
+
+   O padrão é o Essencial. Para ler as conversas no mapa, escolha **Detalhado**.
+4. **Autorize.** Clique em **Revisar acesso** (no Antigravity, **Revisar alterações**), confira o que será lido ou alterado, marque a autorização e clique em **Autorizar e configurar**.
+5. **Use o agente normalmente.** A sessão aparece na barra lateral em poucos segundos. As sessões recentes desse projeto também são importadas.
+
+Repita os passos 2 a 4 para cada ferramenta que você usa. A autorização vale por projeto.
+
+## Usar
+
+### Acompanhar uma sessão
+
+Selecione a sessão na barra lateral. Cada cartão é um agente, e as linhas mostram pedidos e respostas. Clique em um cartão para ver mensagens, ferramentas e arquivos.
+
+![Subagente selecionado, com a resposta enviada ao agente principal](docs/assets/screenshots/agent-inspector.png)
+
+Arraste o fundo para mover o mapa e use a roda do mouse para o zoom. O botão **Ao vivo** pausa e retoma a captura.
+
+### Conferir o que mudou
+
+**Arquivos e Diffs** lista as alterações do projeto e compara cada arquivo com o último commit. A etiqueta `harness` indica que a mudança foi registrada pela própria ferramenta. O diff exige um repositório Git.
+
+![Diff de um arquivo alterado por um agente](docs/assets/screenshots/files-diff.png)
+
+### Comparar e exportar
+
+**Histórico** reúne duração, falhas e uso de ferramentas. Ali você compara duas sessões, pesquisa eventos, exporta um relatório em Markdown ou um backup em JSON e exclui sessões. Tokens e custo não são coletados.
+
+![Histórico com duração, falhas e uso por ferramenta](docs/assets/screenshots/history-metrics.png)
+
+### Dar contexto aos agentes
+
+**Memória** guarda em Markdown o que um agente precisa saber sobre o projeto: objetivo, arquitetura, decisões e pendências.
+
+1. Clique em **Onboarding** e crie a estrutura de pastas.
+2. Copie o prompt e envie ao seu agente, que analisa o projeto e propõe o conteúdo.
+3. Revise e edite os arquivos no aplicativo.
+
+Os arquivos ficam em `.agent-control/`, dentro do projeto, ou em uma pasta central fora dele.
+
+![Editor de memória com o contexto do projeto](docs/assets/screenshots/memory-editor.png)
+
+### Criar skills
+
+**Skills** organiza instruções reutilizáveis, por projeto ou para todos. Você pode escrever do zero, importar, instalar com `npx skills add` no terminal integrado ou usar **Criar com IA**: descreva o objetivo, responda de 3 a 10 perguntas e revise o resultado antes de salvar.
+
+![Perguntas do assistente de criação de skills](docs/assets/screenshots/skills-ai-questions.png)
+
+O terminal executa comandos reais com as permissões do seu usuário. Instale só skills em que você confia.
+
+## Configurar a IA (opcional)
+
+A captura e o histórico funcionam sem nenhuma chave. Ela só é necessária para criar skills e editar textos com IA.
+
+1. Em **Opções**, abra **Credenciais (SO)** e salve a chave do Google Gemini, da OpenAI ou da Anthropic.
+2. Em **Provedor de IA**, escolha o provedor, o modelo e a credencial, e salve.
+
+Antes de cada envio, o aplicativo mostra o destino e o texto exato, e espera sua confirmação. O provedor pode cobrar pelo uso.
+
+## Aparência e idioma
+
+Em **Opções**, abra **Aparência e Geral** para trocar o tema, o idioma e o layout do fluxograma.
+
+![Fluxograma no tema claro](docs/assets/screenshots/graph-light.png)
+
+## Atalhos
+
+| Atalho | Ação |
 |---|---|
-| Leitura de uma ferramenta | `src/adapters/harness/` e [adaptadores.md](docs/integracoes/adaptadores.md) |
-| Regras de negócio | `src/core/domain/` e `src/core/use-cases/` |
-| Grafo | `src/core/domain/session-graph.ts` e `src/modules/graph/` |
-| Banco | `src/infrastructure/persistence/` |
-| Comunicação com a interface | `src/shared/ipc/`, `src/main/ipc-handlers.ts` e `src/preload/index.ts` |
-| Telas | `src/modules/` e `src/app/styles/` |
-| Traduções | `src/shared/i18n/` |
+| `Ctrl+1` a `Ctrl+6` | Trocar de aba |
+| `Ctrl+B` | Mostrar ou ocultar os projetos |
+| `Ctrl+.` | Abrir as opções |
+| `Ctrl+S` | Salvar o arquivo em edição |
+| `Esc` | Fechar o painel |
 
-As decisões de arquitetura estão nos [ADRs](docs/README.md#decisões).
+## Privacidade
 
-## O que falta fazer
+- Sem conta, telemetria ou servidor. A captura funciona sem internet.
+- Os dados ficam em um banco local. No Windows, em `%APPDATA%\agent-control\data`.
+- As chaves de IA são criptografadas pelo sistema operacional e não voltam a aparecer na tela.
+- Chaves e senhas em formatos conhecidos são ocultadas antes de gravar. O reconhecimento não é infalível, então prefira o perfil Essencial em projetos sensíveis.
 
-### Boas primeiras contribuições
+Mais em [Privacidade e limites de confiança](docs/seguranca/privacidade.md).
 
-| Tarefa | Onde |
-|---|---|
-| Apagar o arquivo temporário quando o fechamento falhar na exportação | `src/infrastructure/filesystem/safe-export-writer.ts` |
-| Cobrir symlinks e diretórios no observador de arquivos | `tests/node/file-observer.test.ts` |
-| Cobrir entrada fechada e corte do buffer do terminal | `tests/node/skills-terminal-runner.test.ts` |
-| Traduzir o resumo "Delegação: ..." quando o aplicativo está em inglês | `src/core/domain/session-graph.ts` |
-| Revisar os textos em inglês | `src/shared/i18n/en-US.ts` |
+## Problemas comuns
 
-### Frentes maiores
+**Nenhuma sessão aparece.** Confira se a pasta do projeto é a mesma em que o agente foi aberto, ou uma pasta acima dela, e se a ferramenta está ativa em **Captura e Detalhamento**. Depois clique em **Sincronizar agora**.
 
-| Tarefa | Onde |
-|---|---|
-| Pacotes para Linux (`AppImage` e `.deb`) | `electron-builder.yml` |
-| Verificação automática dos pull requests no Windows e no Linux | `.github/workflows/`, ainda não existe |
-| Dividir o arquivo de canais IPC por domínio | `src/main/ipc-handlers.ts` |
-| Isolar por completo o perfil usado em testes | `src/main/index.ts` e `src/main/bootstrap.ts` |
-| Adaptador para outra ferramenta | [Criar um adaptador](docs/integracoes/adaptadores.md#criar-um-adaptador) |
-| Handoff entre ferramentas | [Próxima fase](#próxima-fase-ias-trabalhando-juntas) |
+**A pasta do projeto mudou de lugar.** Use **Trocar pasta** no painel da integração. O histórico é mantido.
 
-A lista completa está em [TODO.md](.agent-control/TODO.md).
+**As mensagens não têm texto.** O perfil está em Essencial. Mude para Detalhado. A mudança vale para as próximas mensagens.
 
-## O que falta testar
+**Uma sessão terminada continua em execução.** O Claude Code e o Codex não registram o fim da sessão. O aplicativo o deduz após 2 a 15 minutos sem atividade.
 
-- **Aplicativo empacotado no Linux:** caminhos, observador de arquivos, terminal, encerramento de processos e cofre de credenciais.
-- **Codex com registros antigos:** o formato é suportado a partir de implementações de terceiros, sem execução real.
-- **Claude Code:** interrupção, erros de API e resultados do modo de planejamento.
-- **Versões novas das ferramentas:** o formato dos registros é interno a elas e pode mudar. As versões verificadas estão em [claude-code.md](docs/integracoes/claude-code.md) e [codex.md](docs/integracoes/codex.md).
-- **Acessibilidade:** uso com leitor de tela.
+**O diff não está disponível.** O projeto precisa ser um repositório Git com pelo menos um commit, e o arquivo deve ser de texto e ter até 256 KB.
 
-Se algo falhar, abra uma [issue](https://github.com/P3dro236/AgentControl/issues) com o sistema, a versão da ferramenta e os passos. Não cole transcripts reais sem remover dados pessoais e chaves.
+Não resolveu? Abra uma [issue](https://github.com/P3dro236/AgentControl/issues) com a versão do aplicativo, a ferramenta e os passos. Remova dados pessoais de imagens e registros.
 
-## Próxima fase: IAs trabalhando juntas
+## Contribuir
 
-Hoje o aplicativo observa. A ideia da Fase 9 é ele também passar o trabalho de uma ferramenta para outra:
+O projeto está aberto a código, testes, traduções e ideias. O desenvolvimento acontece na branch [`staging`](https://github.com/P3dro236/AgentControl/tree/staging), que mostra o que falta fazer e onde começar. Leia também o [guia de contribuição](CONTRIBUTING.md) e o [AGENTS.md](AGENTS.md), com o contexto para quem programa com IA.
 
-```mermaid
-flowchart LR
-    P["IA 1 planeja"] --> I["IA 2 implementa"]
-    I --> R["IA 3 revisa"]
-    R -->|correções| I
-    R -->|aprovado| F["Concluído"]
-```
-
-**Nada disso está implementado.** O desenho, os riscos, as decisões em aberto e as etapas estão em [handoff-entre-harnesses.md](docs/produto/handoff-entre-harnesses.md). O primeiro passo é um ADR, porque hoje o produto se compromete a não iniciar sessões. Se quiser discutir o desenho, comece por uma issue.
-
-O restante do plano está no [roadmap](docs/produto/roadmap.md).
+O próximo grande passo é fazer ferramentas diferentes trabalharem juntas: uma planeja, outra implementa e outra revisa. Isso ainda é um [plano](docs/produto/handoff-entre-harnesses.md), não um recurso pronto.
 
 ## Licença
 
