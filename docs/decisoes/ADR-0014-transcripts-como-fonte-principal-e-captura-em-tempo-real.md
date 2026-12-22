@@ -20,4 +20,6 @@ A auditoria de dezembro de 2026, feita com registros reais no Windows, mostrou s
 - Eventos já gravados não são reescritos: falhas antigas salvas como sucesso e segredos antigos permanecem até o usuário excluir a sessão.
 - O mascaramento reconhece formatos, não garante que todo segredo seja encontrado.
 - Uma sessão com comando em segundo plano aberto só é dada como encerrada após 15 minutos parada.
+- Uma sessão excluída não volta na releitura. A exceção é a conversa excluída e depois retomada: se ela já existir de novo no banco, o histórico completo é relido.
+- No Codex, ao retomar uma conversa excluída que estava compactada, as mensagens gravadas antes do primeiro ciclo de leitura não são capturadas.
 - A primeira abertura relê o histórico em ciclos curtos.

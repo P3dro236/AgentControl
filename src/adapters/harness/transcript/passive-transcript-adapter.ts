@@ -423,8 +423,9 @@ export class PassiveTranscriptAdapter<State> implements HarnessAdapterPort {
       return source.compressed ? cursor : null;
     }
     // O formato mudou e a sessão foi excluída pelo usuário: o passado não é relido.
+    const { headerFingerprint: _header, ...rest } = cursor;
     const skipped = {
-      ...cursor,
+      ...rest,
       sourcePath: source.transcriptPath,
       byteOffset: source.fileSize,
       fileSize: source.fileSize,
