@@ -4214,11 +4214,8 @@ textarea {
 .history-row-actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 4px;
-}
-
-.history-row-actions .rail-action-btn--quiet:last-child {
-  margin-left: var(--space-2);
 }
 
 .history-compare-controls {
@@ -4339,12 +4336,6 @@ textarea {
 .graph-canvas--space-pan.graph-canvas--panning .graph-tool,
 .graph-canvas--space-pan.graph-canvas--panning .graph-edge {
   cursor: grabbing;
-}
-
-@media (max-width: 1200px) {
-  .history-row-actions {
-    flex-wrap: wrap;
-  }
 }
 
 @media (max-width: 768px) {
