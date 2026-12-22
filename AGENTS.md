@@ -55,7 +55,7 @@ Um teste só: `npx vitest run tests/node/session-graph.test.ts`. O formatador é
 ## Padrão de escrita do código
 
 - TypeScript estrito, sem `any`. Biome cuida de formatação e lint: 2 espaços e aspas simples.
-- Identificadores em inglês. Documentação, commits e comentários em português.
+- Identificadores, nomes de pastas e arquivos e mensagens de commit em inglês. Texto da documentação e comentários em português.
 - Comentário explica o motivo, não o que a linha faz.
 - Funções curtas com retorno antecipado. Regras variáveis em mapas e tabelas, não em cadeias de `if`.
 - Todo texto de interface entra em `src/shared/i18n/pt-BR.ts` e em `src/shared/i18n/en-US.ts` na mesma mudança.
@@ -69,7 +69,7 @@ Correção de bug leva um teste que falha sem ela. Fixtures de transcripts ficam
 ## Antes de terminar
 
 1. Rode lint, typecheck, test e build.
-2. Atualize o documento do tema alterado, `CURRENT_STATE.md` e `TODO.md`. Decisão estrutural pede um ADR em `docs/decisoes/`.
+2. Atualize o documento do tema alterado, `CURRENT_STATE.md` e `TODO.md`. Decisão estrutural pede um ADR em `docs/decisions/`.
 3. Não descreva algo planejado como pronto.
 4. Commits em [Conventional Commits](https://www.conventionalcommits.org/pt-br/), pequenos e coesos. Só faça push quando a pessoa pedir.
 

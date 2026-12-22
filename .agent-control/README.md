@@ -32,4 +32,4 @@ Antes de iniciar qualquer tarefa no repositório:
 
 ## Nota sobre a Estrutura
 
-O documento [docs/arquitetura/contexto-operacional.md](../docs/arquitetura/contexto-operacional.md) descreve uma estrutura inicial de **9 arquivos** como modelo para projetos monitorados pelo Agent Control. Esta memória operacional do próprio repositório possui **11 arquivos**, acrescentando [AGENT_INSTRUCTIONS.md](AGENT_INSTRUCTIONS.md) e [IMPLEMENTATION_HISTORY.md](IMPLEMENTATION_HISTORY.md) para reforçar governança e rastreabilidade durante o desenvolvimento.
+O documento [docs/architecture/operational-context.md](../docs/architecture/operational-context.md) descreve uma estrutura inicial de **9 arquivos** como modelo para projetos monitorados pelo Agent Control. Esta memória operacional do próprio repositório possui **11 arquivos**, acrescentando [AGENT_INSTRUCTIONS.md](AGENT_INSTRUCTIONS.md) e [IMPLEMENTATION_HISTORY.md](IMPLEMENTATION_HISTORY.md) para reforçar governança e rastreabilidade durante o desenvolvimento.

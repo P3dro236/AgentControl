@@ -168,7 +168,7 @@ Em **Opções**, abra **Aparência e Geral** para trocar o tema, o idioma e o la
 - As chaves de IA são criptografadas pelo sistema operacional e não voltam a aparecer na tela.
 - Chaves e senhas em formatos conhecidos são ocultadas antes de gravar. O reconhecimento não é infalível, então prefira o perfil Essencial em projetos sensíveis.
 
-Mais em [Privacidade e limites de confiança](docs/seguranca/privacidade.md).
+Mais em [Privacidade e limites de confiança](docs/security/privacy.md).
 
 ## Problemas comuns
 
@@ -188,7 +188,7 @@ Não resolveu? Abra uma [issue](https://github.com/P3dro236/AgentControl/issues)
 
 O projeto está aberto a código, testes, traduções e ideias. O desenvolvimento acontece na branch [`staging`](https://github.com/P3dro236/AgentControl/tree/staging), que mostra o que falta fazer e onde começar. Leia também o [guia de contribuição](CONTRIBUTING.md) e o [AGENTS.md](AGENTS.md), com o contexto para quem programa com IA.
 
-O próximo grande passo é fazer ferramentas diferentes trabalharem juntas: uma planeja, outra implementa e outra revisa. Isso ainda é um [plano](docs/produto/handoff-entre-harnesses.md), não um recurso pronto.
+O próximo grande passo é fazer ferramentas diferentes trabalharem juntas: uma planeja, outra implementa e outra revisa. Isso ainda é um [plano](docs/product/cross-harness-handoff.md), não um recurso pronto.
 
 ## Licença
 

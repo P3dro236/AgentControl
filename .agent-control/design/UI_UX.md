@@ -1,6 +1,6 @@
 # UI/UX — Agent Control
 
-Este documento registra **somente** decisões de experiência, navegação e fluxos já confirmadas em [docs/interface/experiencia-e-visualizacao.md](../../docs/interface/experiencia-e-visualizacao.md), [docs/interface/skills-e-editor.md](../../docs/interface/skills-e-editor.md), [docs/arquitetura/contexto-operacional.md](../../docs/arquitetura/contexto-operacional.md) e [docs/seguranca/privacidade.md](../../docs/seguranca/privacidade.md).
+Este documento registra **somente** decisões de experiência, navegação e fluxos já confirmadas em [docs/interface/experience-and-visualization.md](../../docs/interface/experience-and-visualization.md), [docs/interface/skills-and-editor.md](../../docs/interface/skills-and-editor.md), [docs/architecture/operational-context.md](../../docs/architecture/operational-context.md) e [docs/security/privacy.md](../../docs/security/privacy.md).
 
 ## Decisões de Experiência Confirmadas
 
@@ -29,7 +29,7 @@ Este documento registra **somente** decisões de experiência, navegação e flu
 - **Pan, zoom e enquadramento (`SessionGraphCanvas`):** controles de zoom (`40%` a `180%`, passo `15%`), reset para `100%`, `Ajustar` (`fitToView`) e navegação/pan no canvas via setas do teclado (`ArrowLeft`, `ArrowRight`, `ArrowUp`, `ArrowDown`, `+`, `-`, `0`).
 - **Sincronização ao vivo (`useLiveCaptureSync`):** controle persistente na barra superior para ativar/disparar sincronização incremental de eventos em tempo real.
 - Seleção de agente abre **painel lateral** com detalhes, mensagens, ferramentas, arquivos e histórico disponíveis.
-- **Configurabilidade:** 2 layouts implementados sobre o mesmo `SessionGraphModel` (`hierarchy`, `radial` — [ADR-0007](../../docs/decisoes/ADR-0007-motor-de-grafo-e-layouts.md)); selecionáveis na barra do canvas ou em **Opções** e persistidos em `app_preferences`.
+- **Configurabilidade:** 2 layouts implementados sobre o mesmo `SessionGraphModel` (`hierarchy`, `radial` — [ADR-0007](../../docs/decisions/ADR-0007-graph-engine-and-layouts.md)); selecionáveis na barra do canvas ou em **Opções** e persistidos em `app_preferences`.
 - **Palco em abas (Fase 7):** `Fluxograma` (padrão), `Arquivos e Diffs`, `Memória`, `Skills` (ambas mantidas montadas via `.memory-tab-host[hidden]` após a primeira visita para preservar rascunhos), `Histórico` e `Integração e Eventos`, acompanhados de barra de status no rodapé.
 
 ### Estados da Tela Principal
@@ -45,16 +45,16 @@ Este documento registra **somente** decisões de experiência, navegação e flu
 
 ### Editor de Memória e Skills
 - Inspirado no **VS Code**: árvore à esquerda, abas e editor central.
-- **Preview visual por padrão** ao abrir arquivos existentes (sem mostrar marcadores Markdown brutos); arquivos novos vazios criados via **Novo arquivo** abrem diretamente em **Modo Raw** para edição imediata ([ADR-0009](../../docs/decisoes/ADR-0009-memoria-operacional-editor-e-consistencia.md)).
+- **Preview visual por padrão** ao abrir arquivos existentes (sem mostrar marcadores Markdown brutos); arquivos novos vazios criados via **Novo arquivo** abrem diretamente em **Modo Raw** para edição imediata ([ADR-0009](../../docs/decisions/ADR-0009-operational-memory-editor-and-consistency.md)).
 - **Modo Raw** acessível pelo menu de três pontos (`⋯`).
 - **Copiar** sempre retorna **Markdown bruto**.
 - Suporte a salvar (`Ctrl+S`), desfazer/refazer (pilha de 100 estados por aba), confirmação inline ao fechar aba suja, edição inline de títulos/parágrafos, toggle de checkboxes e preservação de abas/rascunhos entre contextos (LRU de 10 contextos).
-- **Terminal real** integrado para skills (ex.: `npx skills add`), exibindo o comando completo, `cwd` e aviso explícito de que a execução é local sem sandbox própria e responsabilidade do usuário, com streaming ao vivo, envio de stdin e cancelamento ([ADR-0010](../../docs/decisoes/ADR-0010-biblioteca-de-skills-terminal-e-credenciais.md)).
+- **Terminal real** integrado para skills (ex.: `npx skills add`), exibindo o comando completo, `cwd` e aviso explícito de que a execução é local sem sandbox própria e responsabilidade do usuário, com streaming ao vivo, envio de stdin e cancelamento ([ADR-0010](../../docs/decisions/ADR-0010-skills-library-terminal-and-credentials.md)).
 
 ### Fluxos de IA e Onboarding
 - **Criação de skill por IA (implementada — Fase 6):** descrição livre → revisão de escopo → questionário adaptativo de 3 a 10 perguntas → revisão de escopo → classificação (10 padrão ou própria) + slug + preview Visual/Raw → confirmação → gravação (`O_EXCL`). Atalho `Criar skill (IA) · Ativo · F6` no `RightDrawer`.
 - **Edição assistida por IA (implementada — Fase 6):** instrução direta (**sem questionário**) em skills e documentos de memória propondo diff unificado/Visual/Raw e aplicando ao editor (pilha de Undo, sem gravar automaticamente em disco).
-- **Transparência obrigatória:** identificar provedor, host HTTPS, modelo e referência de credencial (sem a chave), mostrar o payload textual exato (`<details>`) e permitir cancelar antes e durante o envio ([ADR-0011](../../docs/decisoes/ADR-0011-gateway-de-ia-questionario-e-transparencia.md)).
+- **Transparência obrigatória:** identificar provedor, host HTTPS, modelo e referência de credencial (sem a chave), mostrar o payload textual exato (`<details>`) e permitir cancelar antes e durante o envio ([ADR-0011](../../docs/decisions/ADR-0011-ai-gateway-questionnaire-and-transparency.md)).
 - **Onboarding de memória:** mostra o caminho absoluto e gera prompt preenchido para o harness inspecionar o projeto e propor mudanças mediante confirmação.
 
 ### Histórico Analítico e Comparação (Fases 7 e D)
