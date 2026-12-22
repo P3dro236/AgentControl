@@ -27,6 +27,7 @@ import type {
 } from '../../../core/ports/persistence-port';
 import type { IngestEventsUseCase } from '../../../core/use-cases/ingest-events';
 import { loadSessionDelegations } from '../../../core/use-cases/query-events';
+import { findCursorKeepingDeletions } from './deleted-session-cursor';
 import {
   type ReadIncrementalLinesResult,
   type ReadLimits,
@@ -401,16 +402,35 @@ export class PassiveTranscriptAdapter<State> implements HarnessAdapterPort {
     return until;
   }
 
-  /** O cursor de um arquivo compactado não vale para a versão descompactada dele. */
   #findCursor(
     projectId: string,
     source: TranscriptSource,
   ): IngestionCursor | null {
-    const cursor = this.#persistence.cursors.findByKey(
-      this.#sourceKey(projectId, source.sessionId),
-    );
-    const wasCompressed = cursor?.sourcePath.endsWith('.zst') === true;
-    return wasCompressed && !source.compressed ? null : cursor;
+    const cursor = findCursorKeepingDeletions(this.#persistence, {
+      sourceKey: this.#sourceKey(projectId, source.sessionId),
+      legacySourceKey: `${this.id}:transcript:${projectId}:${source.sessionId}`,
+      sessionId: source.sessionId,
+    });
+    if (!cursor || cursor.fileSize === source.fileSize) {
+      return cursor;
+    }
+    const wasCompressed = cursor.sourcePath.endsWith('.zst');
+    if (!source.compressed && !wasCompressed) {
+      return cursor;
+    }
+    if (this.#persistence.sessions.findById(source.sessionId)) {
+      // A posição em um arquivo compactado não vale para a versão descompactada dele.
+      return source.compressed ? cursor : null;
+    }
+    // O formato mudou e a sessão foi excluída pelo usuário: o passado não é relido.
+    const skipped = {
+      ...cursor,
+      sourcePath: source.transcriptPath,
+      byteOffset: source.fileSize,
+      fileSize: source.fileSize,
+    };
+    this.#persistence.cursors.save(skipped);
+    return skipped;
   }
 
   #readCompressed(
