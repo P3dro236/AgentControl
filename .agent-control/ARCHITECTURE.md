@@ -6,7 +6,7 @@ Resumo consolidado de [docs/arquitetura/visao-geral.md](../docs/arquitetura/visa
 
 **Monólito modular local.** UI, core de domínio/eventos, adaptadores e infraestrutura local pertencem a um único aplicativo desktop, sem microsserviços nem backend hospedado.
 
-### Estrutura de Diretórios Implementada (Fase 0)
+### Estrutura de Diretórios
 
 ```text
 src/
@@ -29,7 +29,7 @@ docs/
 | Camada | Estado | Definição |
 |---|---|---|
 | UI e linguagem | **Confirmada** | React + TypeScript (Angular substituído conforme ADR-0001) |
-| Gerenciamento de pacotes / scripts | **Confirmada** | `npm` (`dev`, `typecheck`, `lint`, `test`, `build` planejados) |
+| Gerenciamento de pacotes / scripts | **Confirmada** | `npm` (`dev`, `typecheck`, `lint`, `format`, `test`, `build`, `dist`) |
 | Memória operacional e skills | **Confirmada** | Arquivos Markdown locais (ADR-0002) |
 | Armazenamento de segredos | **Confirmada** | Credential Store nativo do sistema operacional |
 | Runtime desktop multiplataforma | **Confirmada** | Electron `^45` + `electron-vite` `^6` (Vite `^8`), IPC tipado via `contextBridge` ([ADR-0004](../docs/decisoes/ADR-0004-runtime-desktop-e-ipc.md)) |
@@ -44,7 +44,7 @@ docs/
 | **Projects** | Registro, descoberta e configuração por projeto |
 | **Integration Manager** | Instalação/configuração autorizada de adaptadores, backup e diagnóstico *(ativo — F2)* |
 | **Ingestion** | Leitura incremental de fontes locais com controle de cursor *(ativo — F1)* |
-| **Adapters** | Tradução de formatos específicos de cada harness para eventos canônicos *(ativo — F2, `AntigravityAdapter`)* |
+| **Adapters** | Tradução de formatos específicos de cada harness para eventos canônicos *(ativo — Antigravity, Claude Code e Codex)* |
 | **Event Core** | Validação runtime, correlação, deduplicação e roteamento |
 | **File Observer** | Observação de mudanças no filesystem independentemente do harness |
 | **Session Graph** | Projeção de eventos canônicos em nós e arestas *(ativo — F3, `projectSessionGraph`)* |
@@ -68,19 +68,18 @@ Sistema de arquivos ──▶ File Watcher ─────┘
 - Persistência grava eventos **antes** da atualização visual; cursor só avança após gravação confirmada.
 - Serviços locais restringem acesso apenas aos caminhos necessários.
 - Falha de adaptador não pode corromper o histórico.
-- Comunicação segura (IPC) entre UI e processo local será definida junto com a escolha do runtime desktop na Fase 0.
+- A UI só fala com o processo local pelos canais tipados de `src/shared/ipc/channels.ts` ([ADR-0004](../docs/decisoes/ADR-0004-runtime-desktop-e-ipc.md)).
 - Logs e conteúdos de agentes são dados não confiáveis (nunca instruções executáveis pelo Agent Control).
 
 ## Integrações com Harnesses
 
-Contrato conceitual `HarnessAdapter` ([docs/integracoes/adaptadores.md](../docs/integracoes/adaptadores.md)):
+Contrato `HarnessAdapterPort`, em `src/core/ports/adapter-port.ts` ([docs/integracoes/adaptadores.md](../docs/integracoes/adaptadores.md)):
 
-- `detect(): Promise<DetectionResult>`
-- `inspectCapabilities(): Promise<AdapterCapabilities>`
-- `configure(options: AdapterConfiguration): Promise<ConfigurationResult>`
-- `readEvents(cursor?: string): AsyncIterable<CanonicalEvent>`
-- `getDiagnostics(): Promise<AdapterDiagnostics>`
-- `uninstall?(): Promise<void>`
+- `detect()` e `inspectCapabilities()`
+- `previewConfiguration(options)` e `applyConfiguration(options)`
+- `syncProject(project)`
+- `uninstall(project)`
+- `handleProjectRelocated?(project)`
 
 **Ordem e regras:**
 - **Antigravity** é a primeira integração (**implementada na Fase 2**, [ADR-0006](../docs/decisoes/ADR-0006-integracao-antigravity.md)); **Claude Code** e **Codex** são lidos de forma passiva pelos transcripts locais (**implementados na Fase 8**, [ADR-0013](../docs/decisoes/ADR-0013-captura-passiva-claude-code-e-codex.md)), sobre a base comum `src/adapters/harness/transcript/`.
@@ -93,6 +92,7 @@ Contrato conceitual `HarnessAdapter` ([docs/integracoes/adaptadores.md](../docs/
 - Canais IPC ativos da Fase 5 (total de 39 invoke + 1 push): `skills:{list,read,create,write,duplicate,delete,transfer,import,export}`, `skills:terminal:{run,write-stdin,cancel,get-state}` (+ push `skills:terminal:event`), `credentials:{status,list,set,delete}` (write-only, sem `credentials:get`).
 - Canais IPC ativos da Fase 6 (total de 46 invoke + 1 push): `ai:{get-config,set-config,list-models,generate-skill-questions,generate-skill-markdown,edit-markdown,cancel}` (4 chamadas externas exigindo `confirmed === true`, allowlist fixa HTTPS no `main`, `store: false`, `safeAiLogger`).
 - Canais IPC ativos da Fase 7 (total de 53 invoke + 1 push): `history:{get-overview,compare-sessions,search-events,get-storage-info,export-report,export-project-json,delete-session}` (`delete-session` exige `confirmed === true`; `export-*` usa diálogos nativos no `main` e escrita atômica `.tmp` + `renameSync`).
+- Desde então entraram canais de tema, idioma, troca de pasta do projeto e integrações do Claude Code e do Codex. Total atual: 68 invoke + 1 push. Os totais das linhas acima são os de cada fase.
 
 ## Modelo Canônico de Eventos (Conceitual)
 
@@ -110,7 +110,7 @@ Contrato em [docs/arquitetura/modelo-de-eventos.md](../docs/arquitetura/modelo-d
 | Dado | Armazenamento |
 |---|---|
 | Projetos e preferências | Índice local |
-| Sessões e eventos | SQLite (`node:sqlite`, migrações `0001`–`0003`: `projects`, `sessions`, `events`, `ingestion_cursors`, `project_integrations`) |
+| Sessões e eventos | SQLite (`node:sqlite`, migrações `0001`–`0005`: `projects`, `sessions`, `events`, `ingestion_cursors`, `project_integrations`) |
 | Mensagens | Local, conforme verbosidade e filtros |
 | Mudanças de arquivo | Metadados e hashes (evitar cópias indiscriminadas) |
 | Contexto e skills | Arquivos Markdown |
