@@ -109,8 +109,14 @@ export const PT_BR_MESSAGES = {
   'integration.dirPlural': 'diretórios',
   'integration.notDetected':
     'Antigravity não detectado. Hooks locais disponíveis.',
-  'integration.folderMissing':
-    'A pasta deste projeto não existe mais em {path}. Sessões abertas em outra pasta não aparecem aqui. Se você moveu o projeto, adicione a pasta atual como um novo projeto.',
+  'projectFolder.missing':
+    'A pasta deste projeto não existe mais no caminho abaixo. Sessões abertas em outra pasta não aparecem aqui. Escolha a pasta atual para continuar com o mesmo histórico.',
+  'projectFolder.current': 'Pasta do projeto: {path}',
+  'projectFolder.change': 'Trocar pasta',
+  'projectFolder.mergeWarning':
+    'A pasta {path} já é do projeto "{other}". Juntar os dois passa o histórico dele para "{current}" e o tira da lista. Isso não pode ser desfeito.',
+  'projectFolder.mergeConfirm': 'Juntar os projetos',
+  'projectFolder.error': 'Erro inesperado ao trocar a pasta do projeto.',
   'integration.notDetectedLocal':
     '{harness} não detectado neste computador para o usuário atual.',
   'integration.harnessAria': 'Ferramenta monitorada',

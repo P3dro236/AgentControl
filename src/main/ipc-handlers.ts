@@ -95,6 +95,7 @@ import type {
 import type {
   ListProjectsUseCase,
   RegisterProjectUseCase,
+  RelocateProjectUseCase,
   UpdateProjectMemoryLocationUseCase,
 } from '../core/use-cases/manage-projects';
 import type {
@@ -107,6 +108,7 @@ import type {
   ExportHistoryReportResponse,
   IpcResult,
   PickDirectoryResponse,
+  RelocateProjectResponse,
   SkillExportResponse,
   SkillImportResponse,
   SkillsTerminalSessionSnapshot,
@@ -321,6 +323,7 @@ export interface IpcHandlersDependencies {
   readonly getSystemHealth: GetSystemHealthUseCase;
   readonly listProjects?: ListProjectsUseCase;
   readonly registerProject?: RegisterProjectUseCase;
+  readonly relocateProject?: RelocateProjectUseCase;
   readonly updateProjectMemoryLocation?: UpdateProjectMemoryLocationUseCase;
   readonly memoryStore?: MemoryStorePort;
   readonly skillsStore?: SkillsStorePort;
@@ -441,6 +444,28 @@ function isAuthorizedFrame(
       senderFrame.parent === null &&
       isTrustedSenderUrl(senderFrame.url, policy),
   );
+}
+
+/** Valida a pasta escolhida para um projeto e devolve seu caminho canônico. */
+function resolveProjectDirectory(rootPath: string): string | IpcResult<never> {
+  const resolvedRoot = resolve(rootPath.trim());
+  let canonicalRoot = resolvedRoot;
+  try {
+    if (!statSync(resolvedRoot).isDirectory()) {
+      return invalidArgsResult(
+        'O caminho informado deve ser um diretório existente.',
+      );
+    }
+    canonicalRoot = realpathSync.native(resolvedRoot);
+  } catch {
+    return invalidArgsResult('Diretório informado não foi encontrado.');
+  }
+  if (dirname(canonicalRoot) === canonicalRoot) {
+    return invalidArgsResult(
+      'Não é permitido registrar a raiz do sistema de arquivos como projeto.',
+    );
+  }
+  return canonicalRoot;
 }
 
 function registerAuthorizedHandler<T>(
@@ -578,25 +603,11 @@ export function registerIpcHandlers(
           return invalidArgsResult('Localização de memória inválida.');
         }
 
-        const resolvedRoot = resolve(payload.rootPath.trim());
-        let canonicalRoot = resolvedRoot;
-        try {
-          const stats = statSync(resolvedRoot);
-          if (!stats.isDirectory()) {
-            return invalidArgsResult(
-              'O caminho informado deve ser um diretório existente.',
-            );
-          }
-          canonicalRoot = realpathSync.native(resolvedRoot);
-        } catch {
-          return invalidArgsResult('Diretório informado não foi encontrado.');
+        const root = resolveProjectDirectory(payload.rootPath);
+        if (typeof root !== 'string') {
+          return root;
         }
-
-        if (dirname(canonicalRoot) === canonicalRoot) {
-          return invalidArgsResult(
-            'Não é permitido registrar a raiz do sistema de arquivos como projeto.',
-          );
-        }
+        const canonicalRoot = root;
 
         const resolvedName =
           typeof payload.name === 'string' && payload.name.trim().length > 0
@@ -612,6 +623,73 @@ export function registerIpcHandlers(
         });
         deps.watchers?.watchProject(result.project);
         return { ok: true, data: result };
+      },
+    );
+  }
+
+  if (deps.relocateProject) {
+    const relocateProject = deps.relocateProject;
+    registerAuthorizedHandler<RelocateProjectResponse>(
+      IPC_CHANNELS.PROJECTS_RELOCATE,
+      options,
+      logError,
+      'PROJECTS_RELOCATE_ERROR',
+      'Falha ao trocar a pasta do projeto.',
+      (args) => {
+        const payload = args[0];
+        if (
+          args.length !== 1 ||
+          !isPlainObject(payload) ||
+          !isBoundedNonEmptyString(payload.projectId) ||
+          !isBoundedNonEmptyString(payload.rootPath, 4096) ||
+          (payload.mergeExisting !== undefined &&
+            typeof payload.mergeExisting !== 'boolean')
+        ) {
+          return invalidArgsResult(
+            'Informe projectId e um caminho de diretório válidos.',
+          );
+        }
+        const root = resolveProjectDirectory(payload.rootPath);
+        if (typeof root !== 'string') {
+          return root;
+        }
+        const result = relocateProject.execute({
+          projectId: payload.projectId,
+          rootPath: root,
+          mergeExisting: payload.mergeExisting === true,
+        });
+        if (result.kind === 'not-found') {
+          return errorResult(
+            'PROJECT_NOT_FOUND',
+            'Projeto informado não foi encontrado.',
+          );
+        }
+        if (result.kind === 'other-has-hooks') {
+          return errorResult(
+            'PROJECT_HAS_HOOKS',
+            `Esta pasta já é do projeto "${result.other.name}", que tem o Antigravity ativo. Remova essa integração dele antes de juntar os dois.`,
+          );
+        }
+        if (result.kind === 'path-in-use') {
+          return {
+            ok: true,
+            data: { relocated: false, otherProjectName: result.other.name },
+          };
+        }
+        const { project, mergedProjectId } = result;
+        if (mergedProjectId) {
+          deps.watchers?.unwatchProject(mergedProjectId);
+        }
+        deps.watchers?.unwatchProject(project.id);
+        deps.watchers?.watchProject(project);
+        return {
+          ok: true,
+          data: {
+            relocated: true,
+            project,
+            ...(mergedProjectId ? { mergedProjectId } : {}),
+          },
+        };
       },
     );
   }

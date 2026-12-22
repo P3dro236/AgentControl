@@ -44,8 +44,8 @@ describe('SqlitePersistence e MigrationRunner', () => {
       expect(persistence.getAppliedMigrations()).toEqual([]);
 
       const firstRun = persistence.migrate(ALL_MIGRATIONS);
-      expect(firstRun).toHaveLength(4);
-      expect(firstRun.map((m) => m.version)).toEqual([1, 2, 3, 4]);
+      expect(firstRun).toHaveLength(5);
+      expect(firstRun.map((m) => m.version)).toEqual([1, 2, 3, 4, 5]);
 
       const secondRun = persistence.migrate(ALL_MIGRATIONS);
       expect(secondRun).toHaveLength(0);
@@ -54,8 +54,8 @@ describe('SqlitePersistence e MigrationRunner', () => {
       expect(health).toEqual({
         engine: 'node:sqlite',
         journalMode: 'WAL',
-        schemaVersion: 4,
-        appliedMigrations: 4,
+        schemaVersion: 5,
+        appliedMigrations: 5,
         healthy: true,
       });
     } finally {
@@ -137,8 +137,8 @@ describe('SqlitePersistence e MigrationRunner', () => {
     const migrations: readonly MigrationDefinition[] = [
       ...ALL_MIGRATIONS,
       {
-        version: 5,
-        name: '0005_broken',
+        version: 6,
+        name: '0006_broken',
         sql: `
           CREATE TABLE partial_table (id TEXT PRIMARY KEY);
           INVALID SQL STATEMENT;
@@ -153,12 +153,12 @@ describe('SqlitePersistence e MigrationRunner', () => {
       persistence.migrate([
         ...ALL_MIGRATIONS,
         {
-          version: 5,
-          name: '0005_fixed',
+          version: 6,
+          name: '0006_fixed',
           sql: 'CREATE TABLE partial_table (id TEXT PRIMARY KEY);',
         },
       ]);
-      expect(persistence.getHealth().schemaVersion).toBe(5);
+      expect(persistence.getHealth().schemaVersion).toBe(6);
     } finally {
       persistence.close();
     }

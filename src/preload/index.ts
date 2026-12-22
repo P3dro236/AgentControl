@@ -35,6 +35,7 @@ import type {
   ReadContextFilePayload,
   ReadSkillPayload,
   RegisterProjectPayload,
+  RelocateProjectPayload,
   RunSkillsTerminalPayload,
   SearchHistoryEventsPayload,
   SetAiConfigPayload,
@@ -55,6 +56,8 @@ const agentControlBridge: AgentControlBridge = {
   listProjects: () => ipcRenderer.invoke(IPC_CHANNELS.PROJECTS_LIST),
   registerProject: (payload: RegisterProjectPayload) =>
     ipcRenderer.invoke(IPC_CHANNELS.PROJECTS_REGISTER, payload),
+  relocateProject: (payload: RelocateProjectPayload) =>
+    ipcRenderer.invoke(IPC_CHANNELS.PROJECTS_RELOCATE, payload),
   pickDirectory: () => ipcRenderer.invoke(IPC_CHANNELS.PROJECTS_PICK_DIRECTORY),
   listSessions: (payload: ListSessionsPayload) =>
     ipcRenderer.invoke(IPC_CHANNELS.SESSIONS_LIST, payload),

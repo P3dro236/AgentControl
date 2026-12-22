@@ -1,5 +1,6 @@
 import type { PersistedEvent } from '../domain/event-query';
 import type { AppLocaleId } from '../domain/locale';
+import { listProjectRoots } from '../domain/project';
 import type { SessionRecord, SessionStatus } from '../domain/session';
 import {
   buildDelegationGraph,
@@ -119,7 +120,7 @@ export class GetSessionGraphUseCase {
 
       return projectSessionGraph({
         projectId: project.id,
-        projectRootPath: project.rootPath,
+        projectRootPath: listProjectRoots(project),
         session: resolvedSession,
         rootActorId: baseSession.id,
         ...(knownSubagentLabels ? { knownSubagentLabels } : {}),
@@ -175,7 +176,7 @@ export class GetSessionGraphUseCase {
 
     return projectSessionGraph({
       projectId: project.id,
-      projectRootPath: project.rootPath,
+      projectRootPath: listProjectRoots(project),
       session: scopedSession,
       rootActorId: baseSession.id,
       knownSubagentLabels,

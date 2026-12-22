@@ -2,6 +2,11 @@
 
 Registro cronológico conciso de acontecimentos e marcos técnicos relevantes do projeto. **Não** transforme este arquivo em transcrição integral de conversas.
 
+## 2026-12-22 — Troca da pasta do projeto
+- `projects:relocate` mantém id, histórico e integrações; as pastas anteriores ficam em `previous_root_paths_json` (migração `v5`), para que sessões e caminhos antigos continuem reconhecidos.
+- Se a pasta já for de outro projeto, os dois podem ser unidos após confirmação. A união é recusada enquanto o outro tiver a integração do Antigravity, cujos hooks apontam para o id que deixaria de existir.
+- Versões anteriores do aplicativo não abrem um banco já migrado para `v5`.
+
 ## 2026-12-22 — Lista de eventos por ferramenta
 - No primeiro teste no Windows, a aba do Claude Code mostrava eventos do Antigravity: a lista pedia os 100 eventos mais antigos do projeto, sem filtrar por ferramenta.
 - `events:query` aceita `harness` e `order`; `src/modules/monitoring/HarnessEventsSection.tsx` mostra os 100 eventos mais recentes da ferramenta selecionada.

@@ -6,6 +6,7 @@ import {
   useState,
 } from 'react';
 import type { LiveCaptureState } from '../../app/useLiveCaptureSync';
+import { listProjectRoots } from '../../core/domain/project';
 import { collectProjectFileChanges } from '../../core/domain/session-graph';
 import {
   ActivityIcon,
@@ -93,6 +94,10 @@ interface MonitoringStageProps {
   readonly integrationVersion?: number;
   readonly captureHarness?: IntegrationHarnessId;
   readonly onCaptureHarnessChange?: (harness: IntegrationHarnessId) => void;
+  readonly onProjectRelocated?: (
+    project: ProjectRecord,
+    mergedProjectId?: string,
+  ) => void;
   readonly localeVersion?: number;
   readonly optionsOpen?: boolean;
   readonly onToggleRail: () => void;
@@ -130,6 +135,7 @@ export function MonitoringStage({
   integrationVersion = 0,
   captureHarness = 'antigravity',
   onCaptureHarnessChange,
+  onProjectRelocated,
   localeVersion = 0,
   optionsOpen = false,
   onToggleRail,
@@ -231,7 +237,10 @@ export function MonitoringStage({
   const fileChanges =
     graph && graph.fileChanges.length > 0
       ? graph.fileChanges
-      : collectProjectFileChanges(events, selectedProject?.rootPath);
+      : collectProjectFileChanges(
+          events,
+          selectedProject ? listProjectRoots(selectedProject) : undefined,
+        );
 
   return (
     <main className="monitoring-stage" aria-label={t('monitoring.ariaLabel')}>
@@ -414,6 +423,7 @@ export function MonitoringStage({
                   project={selectedProject}
                   harness={captureHarness}
                   onHarnessChange={onCaptureHarnessChange}
+                  onProjectRelocated={onProjectRelocated}
                   mode="status"
                   refreshVersion={integrationVersion + localeVersion}
                   onSynced={onRefreshEvents}

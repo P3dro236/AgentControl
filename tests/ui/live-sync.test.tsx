@@ -59,6 +59,7 @@ function createLiveSyncBridge(
       ],
     }),
     registerProject: noopOk,
+    relocateProject: vi.fn(),
     pickDirectory: vi
       .fn()
       .mockResolvedValue({ ok: true, data: { canceled: true } }),

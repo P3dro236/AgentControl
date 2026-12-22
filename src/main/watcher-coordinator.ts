@@ -59,6 +59,11 @@ export class WatcherCoordinator {
     }
   }
 
+  unwatchProject(projectId: string): void {
+    this.#observers.get(projectId)?.stop();
+    this.#observers.delete(projectId);
+  }
+
   stopAll(): void {
     for (const observer of this.#observers.values()) {
       observer.stop();

@@ -1,4 +1,8 @@
 import { createHash } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
 import { CANONICAL_EVENT_TYPES } from '../../src/core/events';
 import { IngestEventsUseCase } from '../../src/core/use-cases/ingest-events';
@@ -20,16 +24,19 @@ const sha256 = (input: string): string =>
   createHash('sha256').update(input, 'utf8').digest('hex');
 
 describe('EventCore persistence, sessions e cursors (Migration 0002)', () => {
-  it('faz upgrade v1 -> v2 preservando projetos existentes', () => {
-    const persistence = new SqlitePersistence(':memory:');
+  it('atualiza um banco antigo preservando projetos existentes', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'ac-upgrade-'));
+    const dbPath = join(directory, 'test.sqlite');
+    const persistence = new SqlitePersistence(dbPath);
     try {
       persistence.migrate([migration0001InitialFoundation]);
-      const register = new RegisterProjectUseCase(persistence.projects, sha256);
-      const { project, created } = register.execute({
-        name: 'Repo V1',
-        rootPath: '/repos/v1',
-      });
-      expect(created).toBe(true);
+      // Grava com o esquema antigo: o repositório atual já exige as colunas novas.
+      const raw = new DatabaseSync(dbPath);
+      raw.exec(
+        `INSERT INTO projects (id, name, root_path, created_at, updated_at)
+         VALUES ('p-v1', 'Repo V1', '/repos/v1', '2026-12-18', '2026-12-18');`,
+      );
+      raw.close();
 
       const applied = persistence.migrate(ALL_MIGRATIONS);
       expect(applied.map((m) => m.version)).toEqual(
@@ -37,9 +44,10 @@ describe('EventCore persistence, sessions e cursors (Migration 0002)', () => {
       );
 
       const listed = new ListProjectsUseCase(persistence.projects).execute();
-      expect(listed.map((p) => p.id)).toEqual([project.id]);
+      expect(listed).toMatchObject([{ id: 'p-v1', rootPath: '/repos/v1' }]);
     } finally {
       persistence.close();
+      rmSync(directory, { recursive: true, force: true });
     }
   });
 

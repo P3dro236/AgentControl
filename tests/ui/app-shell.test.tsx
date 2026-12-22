@@ -43,6 +43,7 @@ function createBridge(
     }),
     listProjects: vi.fn().mockResolvedValue({ ok: true, data: [] }),
     registerProject: vi.fn(),
+    relocateProject: vi.fn(),
     pickDirectory: vi
       .fn()
       .mockResolvedValue({ ok: true, data: { canceled: true } }),
@@ -917,7 +918,7 @@ describe('App shell da Fase 1', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Codex' }));
     expect(await screen.findByText('Integração · Codex')).toBeTruthy();
     expect(
-      screen.getByText(/não existe mais em \/repos\/agent-control/),
+      screen.getByText(/A pasta deste projeto não existe mais/),
     ).toBeTruthy();
     // A lista de eventos acompanha a ferramenta selecionada.
     expect(await screen.findByText('Eventos · Codex (1)')).toBeTruthy();
@@ -959,6 +960,72 @@ describe('App shell da Fase 1', () => {
       enableDiagnosticRule: false,
       authorized: true,
     });
+  });
+
+  it('troca a pasta do projeto e pede confirmacao antes de juntar dois projetos', async () => {
+    const makeProject = (id: string, name: string, rootPath: string) => ({
+      id,
+      name,
+      rootPath,
+      memoryLocation: 'project',
+      createdAt: '2026-12-18T00:00:00.000Z',
+      updatedAt: '2026-12-18T00:00:00.000Z',
+    });
+    const relocateMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        data: { relocated: false, otherProjectName: 'Projeto Novo' },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        data: {
+          relocated: true,
+          project: makeProject('proj-1', 'Projeto Antigo', '/repos/novo'),
+          mergedProjectId: 'proj-2',
+        },
+      });
+    setBridge(
+      createBridge({
+        listProjects: vi.fn().mockResolvedValue({
+          ok: true,
+          data: [
+            makeProject('proj-1', 'Projeto Antigo', '/repos/antigo'),
+            makeProject('proj-2', 'Projeto Novo', '/repos/novo'),
+          ],
+        }),
+        pickDirectory: vi.fn().mockResolvedValue({
+          ok: true,
+          data: { canceled: false, directoryPath: '/repos/novo' },
+        }),
+        relocateProject: relocateMock,
+      }),
+    );
+    render(<App />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Integração e Eventos' }));
+    expect(
+      await screen.findByText('Pasta do projeto: /repos/antigo'),
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Trocar pasta' }));
+    const confirm = await screen.findByRole('button', {
+      name: 'Juntar os projetos',
+    });
+    expect(relocateMock).toHaveBeenLastCalledWith({
+      projectId: 'proj-1',
+      rootPath: '/repos/novo',
+      mergeExisting: false,
+    });
+    fireEvent.click(confirm);
+    expect(
+      await screen.findByText('Pasta do projeto: /repos/novo'),
+    ).toBeTruthy();
+    expect(relocateMock).toHaveBeenLastCalledWith({
+      projectId: 'proj-1',
+      rootPath: '/repos/novo',
+      mergeExisting: true,
+    });
+    expect(screen.queryByRole('button', { name: 'Projeto Novo' })).toBeNull();
   });
 
   it('nao trava IntegrationPanel em busy ao trocar de projeto com preview pendente', async () => {

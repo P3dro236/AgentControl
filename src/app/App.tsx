@@ -820,6 +820,19 @@ export function App() {
     liveSync.refreshIntegration();
   }, [liveSync]);
 
+  const handleProjectRelocated = useCallback(
+    (updated: ProjectRecord, mergedProjectId?: string) => {
+      setProjects((prev) =>
+        prev
+          .filter((item) => item.id !== mergedProjectId)
+          .map((item) => (item.id === updated.id ? updated : item)),
+      );
+      handleIntegrationChanged();
+      handleLiveSynced(updated.id);
+    },
+    [handleIntegrationChanged, handleLiveSynced],
+  );
+
   const handleLiveSyncClick = useCallback(() => {
     if (liveSync.state === 'manual') {
       openOptions('capture');
@@ -904,6 +917,7 @@ export function App() {
             integrationVersion={integrationVersion}
             captureHarness={captureHarness}
             onCaptureHarnessChange={setCaptureHarness}
+            onProjectRelocated={handleProjectRelocated}
             localeVersion={localeVersion}
             optionsOpen={optionsOpen}
             onToggleRail={toggleRail}
@@ -1020,6 +1034,7 @@ export function App() {
           integrationVersion={integrationVersion}
           captureHarness={captureHarness}
           onCaptureHarnessChange={setCaptureHarness}
+          onProjectRelocated={handleProjectRelocated}
           onClose={closeOptions}
           onChangeGraphLayout={(layout) => void handleChangeGraphLayout(layout)}
           onChangeTheme={(nextTheme) => void handleChangeTheme(nextTheme)}

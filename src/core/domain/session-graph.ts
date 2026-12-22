@@ -179,7 +179,7 @@ export interface KnownSubagentMetadata {
 
 export interface ProjectSessionGraphInput {
   readonly projectId: string;
-  readonly projectRootPath?: string;
+  readonly projectRootPath?: ProjectRootPaths;
   readonly session: SessionRecord | null;
   readonly rootActorId?: string;
   readonly knownSubagentLabels?: ReadonlyMap<string, KnownSubagentMetadata>;
@@ -315,7 +315,26 @@ function formatParsedPath(parsed: ParsedAbsolutePath): string {
   return joined.length > 0 ? `${parsed.root}/${joined}` : `${parsed.root}/`;
 }
 
+/** Pasta atual do projeto ou, para projetos movidos, a lista dela com as anteriores. */
+export type ProjectRootPaths = string | readonly string[];
+
 export function normalizeProjectRelativePath(
+  rawPath: string,
+  projectRootPath?: ProjectRootPaths,
+): { readonly relativePath: string; readonly isExternalPath: boolean } {
+  if (projectRootPath === undefined || typeof projectRootPath === 'string') {
+    return normalizePathAgainstRoot(rawPath, projectRootPath);
+  }
+  for (const root of projectRootPath) {
+    const result = normalizePathAgainstRoot(rawPath, root);
+    if (!result.isExternalPath) {
+      return result;
+    }
+  }
+  return normalizePathAgainstRoot(rawPath, projectRootPath[0]);
+}
+
+function normalizePathAgainstRoot(
   rawPath: string,
   projectRootPath?: string,
 ): { readonly relativePath: string; readonly isExternalPath: boolean } {
@@ -395,7 +414,7 @@ function comparePersistedEvents(a: PersistedEvent, b: PersistedEvent): number {
 
 function mapFileChangeEvent(
   record: PersistedEvent,
-  projectRootPath?: string,
+  projectRootPath?: ProjectRootPaths,
 ): GraphFileChangeItem | null {
   const { event } = record;
   const rawPath = trimNonEmpty(event.data.path);
@@ -531,7 +550,7 @@ interface MutableInvocation {
 
 export function collectProjectFileChanges(
   records: readonly PersistedEvent[],
-  projectRootPath?: string,
+  projectRootPath?: ProjectRootPaths,
 ): GraphFileChangeItem[] {
   const seen = new Set<string>();
   const items: GraphFileChangeItem[] = [];

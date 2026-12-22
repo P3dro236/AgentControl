@@ -19,6 +19,7 @@ import { IngestEventsUseCase } from '../core/use-cases/ingest-events';
 import {
   ListProjectsUseCase,
   RegisterProjectUseCase,
+  RelocateProjectUseCase,
   UpdateProjectMemoryLocationUseCase,
 } from '../core/use-cases/manage-projects';
 import {
@@ -48,6 +49,7 @@ export interface MainRuntimeContext {
   readonly getSystemHealth: GetSystemHealthUseCase;
   readonly listProjects: ListProjectsUseCase;
   readonly registerProject: RegisterProjectUseCase;
+  readonly relocateProject: RelocateProjectUseCase;
   readonly updateProjectMemoryLocation: UpdateProjectMemoryLocationUseCase;
   readonly memoryStore: MarkdownMemoryStore;
   readonly skillsStore: MarkdownSkillsStore;
@@ -122,6 +124,7 @@ export function bootstrapMainRuntime(
     persistence.projects,
     sha256Hex,
   );
+  const relocateProject = new RelocateProjectUseCase(persistence);
   const updateProjectMemoryLocation = new UpdateProjectMemoryLocationUseCase(
     persistence.projects,
   );
@@ -208,6 +211,7 @@ export function bootstrapMainRuntime(
     getSystemHealth,
     listProjects,
     registerProject,
+    relocateProject,
     updateProjectMemoryLocation,
     memoryStore,
     skillsStore,

@@ -1,5 +1,8 @@
 import { join } from 'node:path';
-import type { ProjectRecord } from '../../../core/domain/project';
+import {
+  listProjectRoots,
+  type ProjectRecord,
+} from '../../../core/domain/project';
 import { trimNonEmpty } from '../transcript/shaping';
 import {
   findInTranscriptHead,
@@ -48,7 +51,7 @@ export class ClaudeCodeSessionDiscovery {
   }
 
   discover(project: ProjectRecord): readonly TranscriptSource[] {
-    const roots = projectRootCandidates(project.rootPath);
+    const roots = listProjectRoots(project).flatMap(projectRootCandidates);
     const prefixes = roots.map(encodeProjectDirectory);
     const sessions: Array<TranscriptSource & { readonly directory: string }> =
       [];
