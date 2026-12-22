@@ -3,12 +3,15 @@ import {
   listProjectRoots,
   type ProjectRecord,
 } from '../../../core/domain/project';
+import { readCompressedLines } from '../transcript/jsonl-reader';
 import { isPlainObject, trimNonEmpty } from '../transcript/shaping';
 import {
   findInTranscriptHead,
   isPathWithinRoots,
   listDirectory,
+  listHarnessDirectory,
   projectRootCandidates,
+  resolveMainWorktree,
   statRegularFile,
   type TranscriptParentLink,
   type TranscriptSource,
@@ -16,7 +19,8 @@ import {
 
 const MAX_INSPECTED_ROLLOUTS = 500;
 const MAX_SOURCES = 200;
-const ROLLOUT_FILE_REGEX = /^rollout-.+\.jsonl$/;
+const ROLLOUT_FILE_REGEX = /^rollout-.+\.jsonl(?:\.zst)?$/;
+const COMPRESSED_SUFFIX = '.zst';
 const DATE_SEGMENT_REGEX = /^\d{2,4}$/;
 const SAFE_THREAD_ID_REGEX = /^[a-zA-Z0-9_-]+$/;
 
@@ -101,6 +105,7 @@ export class CodexSessionDiscovery {
   readonly #codexHome: string;
   readonly #platform: string;
   readonly #headers = new Map<string, RolloutHeader | null>();
+  readonly #mainWorktrees = new Map<string, string | null>();
 
   constructor(codexHome: string, platform: string = process.platform) {
     this.#codexHome = codexHome;
@@ -115,16 +120,22 @@ export class CodexSessionDiscovery {
         break;
       }
       const header = this.#readHeader(rollout.transcriptPath);
-      if (
-        !header ||
-        byThreadId.has(header.threadId) ||
-        !isPathWithinRoots(header.cwd, roots, this.#platform)
-      ) {
+      if (!header || byThreadId.has(header.threadId)) {
+        continue;
+      }
+      const projectCwd = [header.cwd, this.#mainWorktreeOf(header.cwd)].find(
+        (path) => path && isPathWithinRoots(path, roots, this.#platform),
+      );
+      if (!projectCwd) {
         continue;
       }
       byThreadId.set(header.threadId, {
         sessionId: header.threadId,
         ...rollout,
+        cwd: projectCwd,
+        ...(rollout.transcriptPath.endsWith(COMPRESSED_SUFFIX)
+          ? { compressed: true }
+          : {}),
         ...(header.parent ? { parent: header.parent } : {}),
       });
     }
@@ -132,6 +143,17 @@ export class CodexSessionDiscovery {
     return [...byThreadId.values()].sort(
       (a, b) => Number(Boolean(a.parent)) - Number(Boolean(b.parent)),
     );
+  }
+
+  /** O Codex trabalha em worktrees fora do projeto (`~/.codex/worktrees/…`). */
+  #mainWorktreeOf(cwd: string): string | null {
+    const cached = this.#mainWorktrees.get(cwd);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const main = resolveMainWorktree(cwd, this.#platform) ?? null;
+    this.#mainWorktrees.set(cwd, main);
+    return main;
   }
 
   #listRecentRollouts(): readonly {
@@ -144,8 +166,12 @@ export class CodexSessionDiscovery {
       mtimeMs: number;
       fileSize: number;
     }> = [];
-    const visit = (directory: string, remainingLevels: number): void => {
-      for (const name of listDirectory(directory)) {
+    const visit = (
+      directory: string,
+      remainingLevels: number,
+      names = listDirectory(directory),
+    ): void => {
+      for (const name of names) {
         const entryPath = join(directory, name);
         if (ROLLOUT_FILE_REGEX.test(name)) {
           const info = statRegularFile(entryPath);
@@ -157,7 +183,8 @@ export class CodexSessionDiscovery {
         }
       }
     };
-    visit(join(this.#codexHome, 'sessions'), 3);
+    const sessionsDir = join(this.#codexHome, 'sessions');
+    visit(sessionsDir, 3, listHarnessDirectory(sessionsDir));
     visit(join(this.#codexHome, 'archived_sessions'), 0);
     rollouts.sort((a, b) => b.mtimeMs - a.mtimeMs);
     return rollouts.slice(0, MAX_INSPECTED_ROLLOUTS);
@@ -168,15 +195,27 @@ export class CodexSessionDiscovery {
     if (cached !== undefined) {
       return cached;
     }
-    const header = findInTranscriptHead(
-      transcriptPath,
-      parseHeader,
-      this.#platform,
-    );
+    const header = transcriptPath.endsWith(COMPRESSED_SUFFIX)
+      ? this.#readCompressedHeader(transcriptPath)
+      : findInTranscriptHead(transcriptPath, parseHeader, this.#platform);
     // `undefined` = primeira linha ainda incompleta; tenta de novo no próximo ciclo.
     if (header !== undefined) {
       this.#headers.set(transcriptPath, header);
     }
     return header;
+  }
+  #readCompressedHeader(
+    transcriptPath: string,
+  ): RolloutHeader | null | undefined {
+    const firstLine = readCompressedLines(transcriptPath, this.#platform)?.[0];
+    if (!firstLine) {
+      return null;
+    }
+    try {
+      const record: unknown = JSON.parse(firstLine);
+      return isPlainObject(record) ? parseHeader(record) : null;
+    } catch {
+      return null;
+    }
   }
 }

@@ -1,3 +1,4 @@
+import { isRelayedUserMessage } from '../../../core/domain/message-text';
 import { deriveSessionTitleFromPrompt } from '../../../core/domain/session-turns';
 import {
   CANONICAL_EVENT_TYPES,
@@ -13,7 +14,7 @@ import {
   trimNonEmpty,
 } from '../transcript/shaping';
 
-export const CLAUDE_CODE_ADAPTER_VERSION = '0.1.0';
+export const CLAUDE_CODE_ADAPTER_VERSION = '0.2.0';
 
 const USER_ID = 'user';
 const SYNTHETIC_MODEL = '<synthetic>';
@@ -24,6 +25,14 @@ const HARNESS_TEXT_REGEX =
 const COMMAND_NAME_REGEX = /<command-name>([^<]+)<\/command-name>/;
 const COMMAND_ARGS_REGEX = /<command-args>([\s\S]*?)<\/command-args>/;
 const DELEGATION_TOOLS = new Set(['Agent', 'Task']);
+/** Ferramenta pela qual o subagente entrega a resposta final a quem o chamou. */
+const HANDBACK_TOOL = 'SubagentHandback';
+/** Origens de `user` que não foram digitadas pela pessoa. */
+const NON_HUMAN_ORIGINS = new Set([
+  'peer',
+  'task-notification',
+  'auto-continuation',
+]);
 const FILE_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
 const DETAILED_ARG_KEYS = [
   'command',
@@ -53,6 +62,10 @@ export interface ClaudeCodeState {
   /** O modelo já respondeu com texto depois da última ferramenta ou prompt. */
   answered: boolean;
   turnClosed: boolean;
+  /** O último encerramento foi um erro da API; uma nova resposta indica recuperação. */
+  failed: boolean;
+  /** Comando `/nome` à espera da linha seguinte, que revela se ele é só local. */
+  pendingCommand?: { readonly raw: unknown; readonly lineNumber: number };
   phase: 'planning' | 'execution';
 }
 
@@ -63,6 +76,7 @@ export function createClaudeCodeState(): ClaudeCodeState {
     titled: false,
     answered: false,
     turnClosed: false,
+    failed: false,
     phase: 'execution',
   };
 }
@@ -86,6 +100,17 @@ function joinText(content: unknown): string | undefined {
   return trimNonEmpty(text);
 }
 
+/** Permite mostrar o subagente enquanto o Claude Code ainda não criou o transcript dele. */
+function describeDelegation(
+  input: Record<string, unknown>,
+): Record<string, string> {
+  const typeName = trimNonEmpty(input.subagent_type);
+  return {
+    role: trimNonEmpty(input.description) ?? typeName ?? 'subagent',
+    ...(typeName ? { typeName } : {}),
+  };
+}
+
 /** Devolve o prompt digitado (ou o comando `/nome args`); `undefined` para texto do harness. */
 function extractUserPrompt(text: string): string | undefined {
   const command = trimNonEmpty(COMMAND_NAME_REGEX.exec(text)?.[1]);
@@ -96,15 +121,102 @@ function extractUserPrompt(text: string): string | undefined {
   return HARNESS_TEXT_REGEX.test(text) ? undefined : text;
 }
 
+function isCommandRecord(raw: Record<string, unknown>): boolean {
+  if (raw.type !== 'user' || !isPlainObject(raw.message)) {
+    return false;
+  }
+  const text = joinText(raw.message.content);
+  return Boolean(
+    text?.startsWith('<command-') && COMMAND_NAME_REGEX.test(text),
+  );
+}
+
+/** A saída de um comando local (`/model`, `/plugin`…) mostra que ele não foi ao modelo. */
+function isLocalCommandOutput(raw: Record<string, unknown>): boolean {
+  if (raw.type === 'system') {
+    return raw.subtype === 'local_command';
+  }
+  return (
+    raw.type === 'user' &&
+    isPlainObject(raw.message) &&
+    (joinText(raw.message.content)?.startsWith('<local-command-std') ?? false)
+  );
+}
+
+/** Mensagem digitada enquanto o agente trabalhava: fica só no anexo, sem linha `user`. */
+function readQueuedMessage(
+  raw: Record<string, unknown>,
+): Record<string, unknown> | undefined {
+  const attachment = isPlainObject(raw.attachment) ? raw.attachment : {};
+  if (
+    attachment.type !== 'queued_command' ||
+    attachment.commandMode !== 'prompt'
+  ) {
+    return undefined;
+  }
+  return {
+    ...raw,
+    type: 'user',
+    isMeta: attachment.isMeta,
+    origin: attachment.origin,
+    message: { content: attachment.prompt },
+  };
+}
+
 export function parseClaudeCodeRecord(
   raw: unknown,
   state: ClaudeCodeState,
   context: TranscriptRecordContext,
 ): IngestEventInput[] {
+  if (!isPlainObject(raw)) {
+    return [];
+  }
+  const record = raw.type === 'attachment' ? readQueuedMessage(raw) : raw;
   if (
-    !isPlainObject(raw) ||
-    (raw.type !== 'user' && raw.type !== 'assistant' && raw.type !== 'system')
+    !record ||
+    (record.type !== 'user' &&
+      record.type !== 'assistant' &&
+      record.type !== 'system')
   ) {
+    return [];
+  }
+
+  const pending = state.pendingCommand;
+  const isLocalOutput = isLocalCommandOutput(record);
+  if (!pending || (record.type === 'system' && !isLocalOutput)) {
+    return parseConversationRecord(record, state, context);
+  }
+  state.pendingCommand = undefined;
+  if (isLocalOutput) {
+    return [];
+  }
+  return [
+    ...translateRecord(pending.raw, state, {
+      ...context,
+      lineNumber: pending.lineNumber,
+    }),
+    ...parseConversationRecord(record, state, context),
+  ];
+}
+
+function parseConversationRecord(
+  record: Record<string, unknown>,
+  state: ClaudeCodeState,
+  context: TranscriptRecordContext,
+): IngestEventInput[] {
+  if (isCommandRecord(record)) {
+    state.pendingCommand = { raw: record, lineNumber: context.lineNumber };
+    return [];
+  }
+  return translateRecord(record, state, context);
+}
+
+function translateRecord(
+  raw: unknown,
+  state: ClaudeCodeState,
+  context: TranscriptRecordContext,
+): IngestEventInput[] {
+  if (!isPlainObject(raw)) {
     return [];
   }
   const { source, projectId, detailProfile, receivedAt, lineNumber } = context;
@@ -113,6 +225,13 @@ export function parseClaudeCodeRecord(
   // Versões antigas embutem linhas de subagentes no transcript principal sem identificar
   // qual agente as produziu; atribuí-las ao agente principal seria incorreto.
   if (raw.isSidechain === true && !source.parent) {
+    return [];
+  }
+  // Uma conversa bifurcada copia o histórico, que já pertence à sessão original.
+  const forkedFrom = isPlainObject(raw.forkedFrom)
+    ? trimNonEmpty(raw.forkedFrom.sessionId)
+    : undefined;
+  if (forkedFrom && forkedFrom !== sessionId) {
     return [];
   }
 
@@ -220,12 +339,20 @@ export function parseClaudeCodeRecord(
   if (raw.type === 'assistant') {
     startSession();
     if (raw.isApiErrorMessage === true) {
-      state.openTools.clear();
-      closeTurn('api-error', true);
+      // O erro pode chegar depois do fim do turno ou com ferramentas ainda em execução.
+      if (!state.failed) {
+        state.turnClosed = false;
+        closeTurn('api-error', true);
+        state.failed = true;
+      }
       return events;
     }
     if (rawModel === SYNTHETIC_MODEL) {
       return events;
+    }
+    if (state.failed) {
+      state.failed = false;
+      state.turnClosed = false;
     }
 
     const blocks = contentBlocks(message.content);
@@ -281,12 +408,20 @@ export function parseClaudeCodeRecord(
           status: 'running',
           startedAt: occurredAt,
           ...(shapedInput !== undefined ? { input: shapedInput } : {}),
+          ...(DELEGATION_TOOLS.has(toolName)
+            ? { delegation: describeDelegation(input) }
+            : {}),
         },
         { correlationId: toolUseId },
       );
 
-      const recipient = trimNonEmpty(input.to);
-      if (toolName === 'SendMessage' && recipient) {
+      const recipient =
+        toolName === HANDBACK_TOOL
+          ? parentId
+          : toolName === 'SendMessage'
+            ? trimNonEmpty(input.to)
+            : undefined;
+      if (recipient) {
         emit(
           `tool:${toolUseId}:message`,
           CANONICAL_EVENT_TYPES.AGENT_MESSAGE_SENT,
@@ -340,6 +475,10 @@ export function parseClaudeCodeRecord(
     );
     if (failed || !open) {
       continue;
+    }
+    if (toolName === HANDBACK_TOOL) {
+      state.answered = true;
+      closeTurn('handback');
     }
 
     const result = isPlainObject(raw.toolUseResult) ? raw.toolUseResult : {};
@@ -412,10 +551,44 @@ export function parseClaudeCodeRecord(
     }
   }
 
-  if (raw.isMeta === true || raw.isCompactSummary === true) {
+  const text = joinText(message.content);
+  const origin = isPlainObject(raw.origin) ? raw.origin : {};
+  const originKind = trimNonEmpty(origin.kind);
+  const isRelay =
+    originKind !== undefined &&
+    NON_HUMAN_ORIGINS.has(originKind) &&
+    !(text && isRelayedUserMessage(text));
+  if (isRelay && !raw.isCompactSummary && state.titled) {
+    // O agente volta a trabalhar, mas ninguém digitou um novo pedido.
+    state.answered = false;
+    state.turnClosed = false;
+    const peerId = trimNonEmpty(origin.senderTaskId);
+    // A entrega final já está na conversa do próprio subagente.
+    if (originKind === 'peer' && peerId && origin.handback !== true) {
+      emit(
+        `${recordId}:peer`,
+        CANONICAL_EVENT_TYPES.AGENT_MESSAGE_RECEIVED,
+        shapeMessageData(
+          {
+            direction: 'inbound',
+            fromAgentId: peerId,
+            toAgentId: sessionId,
+            contentFormat: 'markdown',
+          },
+          trimNonEmpty(origin.body) ?? text,
+          detailProfile,
+        ),
+        { actor: { id: peerId, kind: 'subagent' } },
+      );
+    }
     return events;
   }
-  const text = joinText(message.content);
+  if (
+    (raw.isMeta === true && originKind !== 'task-notification') ||
+    raw.isCompactSummary === true
+  ) {
+    return events;
+  }
   if (text?.startsWith(INTERRUPTED_PREFIX)) {
     state.openTools.clear();
     closeTurn('interrupted');
@@ -433,6 +606,7 @@ export function parseClaudeCodeRecord(
   state.openTools.clear();
   state.answered = false;
   state.turnClosed = false;
+  state.failed = false;
   const title =
     detailProfile === 'essential' || state.titled || parentId
       ? undefined

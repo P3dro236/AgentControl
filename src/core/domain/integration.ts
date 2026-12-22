@@ -146,6 +146,8 @@ export interface AdapterSyncSummary {
   readonly duplicatesSkipped: number;
   readonly diagnosticsEmitted: number;
   readonly sourcesRead: number;
+  /** Há registros ainda não lidos: a importação continua no próximo ciclo. */
+  readonly hasPendingData?: boolean;
 }
 
 export interface HarnessIntegrationStatus {

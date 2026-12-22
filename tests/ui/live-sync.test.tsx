@@ -275,9 +275,9 @@ describe('useLiveCaptureSync (Fase A)', () => {
     expect(indicator.textContent).toContain('Ao vivo');
     const initialQueryCount = queryEventsMock.mock.calls.length;
 
-    // 1. Disparo automático após 4000ms
+    // 1. O primeiro disparo não espera o intervalo
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(4000);
+      await vi.advanceTimersByTimeAsync(0);
     });
     expect(syncMock).toHaveBeenCalledTimes(1);
     expect(syncMock).toHaveBeenCalledWith('antigravity', {
@@ -305,7 +305,7 @@ describe('useLiveCaptureSync (Fase A)', () => {
       document.dispatchEvent(new Event('visibilitychange'));
     });
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(4000);
+      await vi.advanceTimersByTimeAsync(0);
     });
     expect(syncMock).toHaveBeenCalledTimes(2);
 
@@ -330,7 +330,7 @@ describe('useLiveCaptureSync (Fase A)', () => {
     ).toContain('Ao vivo');
 
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(4000);
+      await vi.advanceTimersByTimeAsync(0);
     });
     expect(syncMock).toHaveBeenCalledTimes(3);
   });
@@ -361,7 +361,7 @@ describe('useLiveCaptureSync (Fase A)', () => {
     await flushMicrotasks();
     const initialQueryCount = queryEventsMock.mock.calls.length;
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(4000);
+      await vi.advanceTimersByTimeAsync(0);
     });
     expect(syncMock.mock.calls).toEqual([
       ['claude-code', { projectId: 'proj-live' }],
@@ -370,6 +370,54 @@ describe('useLiveCaptureSync (Fase A)', () => {
     expect(queryEventsMock.mock.calls.length).toBeGreaterThan(
       initialQueryCount,
     );
+
+    // A captura saudável segue no ritmo ativo de 1s; a que falhou espera 8s.
+    syncMock.mockClear();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(syncMock.mock.calls.map(([harness]) => harness)).toEqual([
+      'claude-code',
+      'claude-code',
+      'claude-code',
+      'claude-code',
+      'claude-code',
+    ]);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4000);
+    });
+    expect(
+      syncMock.mock.calls.filter(([harness]) => harness === 'codex'),
+    ).toHaveLength(1);
+  });
+
+  it('continua logo a importação pendente e desacelera quando não há novidades', async () => {
+    vi.useFakeTimers();
+    setDocumentHidden(false);
+    const syncMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        data: { eventsAccepted: 5, hasPendingData: true },
+      })
+      .mockResolvedValue({ ok: true, data: { eventsAccepted: 0 } });
+    setBridge(createLiveSyncBridge({ syncIntegration: syncMock }));
+    render(<App />);
+    await flushMicrotasks();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    expect(syncMock).toHaveBeenCalledTimes(2);
+
+    // Depois de 30s sem eventos novos, volta ao intervalo de 3s.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(40_000);
+    });
+    syncMock.mockClear();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(9000);
+    });
+    expect(syncMock).toHaveBeenCalledTimes(3);
   });
 
   it('mantem botao estavel em Ao vivo e sem mudar classe/cor durante sincronizacao periodica em andamento', async () => {
@@ -451,7 +499,7 @@ describe('useLiveCaptureSync (Fase A)', () => {
 
     // Dispara 1º sync (em voo).
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(4000);
+      await vi.advanceTimersByTimeAsync(0);
     });
     expect(syncMock).toHaveBeenCalledTimes(1);
 
@@ -471,7 +519,7 @@ describe('useLiveCaptureSync (Fase A)', () => {
     });
     expect(syncMock).toHaveBeenCalledTimes(1);
 
-    // Finaliza 1º sync e avança 4s -> deve disparar 2º sync automaticamente!
+    // Finaliza 1º sync e avança 1s -> deve disparar 2º sync automaticamente!
     await act(async () => {
       resolveFirst?.({
         ok: true,
@@ -486,7 +534,7 @@ describe('useLiveCaptureSync (Fase A)', () => {
       await Promise.resolve();
     });
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(4000);
+      await vi.advanceTimersByTimeAsync(1000);
     });
     expect(syncMock).toHaveBeenCalledTimes(2);
   });

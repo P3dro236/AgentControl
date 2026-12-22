@@ -43,6 +43,7 @@ export function createCodexAdapter(
       id: 'codex',
       displayName: 'Codex',
       adapterVersion: CODEX_ADAPTER_VERSION,
+      cursorNamespace: 'codex:transcript',
       capabilities: CODEX_CAPABILITIES,
       installationPaths: [
         join(codexHome, 'sessions'),
