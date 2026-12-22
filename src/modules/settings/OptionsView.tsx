@@ -25,10 +25,11 @@ import {
 import type {
   AppThemeId,
   GraphLayoutId,
+  IntegrationHarnessId,
   MemoryLocation,
   ProjectRecord,
 } from '../../shared/ipc/contracts';
-import { AntigravityPanel } from '../monitoring/AntigravityPanel';
+import { IntegrationPanel } from '../monitoring/IntegrationPanel';
 import type { StatusLoadState } from '../monitoring/MonitoringStage';
 import { AiSettingsSection } from './AiSettingsSection';
 import { CredentialsSection } from './CredentialsSection';
@@ -113,6 +114,8 @@ interface OptionsViewProps {
   readonly localeVersion?: number;
   readonly statusState: StatusLoadState;
   readonly integrationVersion: number;
+  readonly captureHarness?: IntegrationHarnessId;
+  readonly onCaptureHarnessChange?: (harness: IntegrationHarnessId) => void;
   readonly onClose: () => void;
   readonly onChangeGraphLayout: (layout: GraphLayoutId) => void;
   readonly onChangeTheme: (theme: AppThemeId) => void;
@@ -136,6 +139,8 @@ export function OptionsView({
   localeVersion = 0,
   statusState,
   integrationVersion,
+  captureHarness,
+  onCaptureHarnessChange,
   onClose,
   onChangeGraphLayout,
   onChangeTheme,
@@ -566,8 +571,10 @@ export function OptionsView({
               >
                 {selectedProject ? (
                   open ? (
-                    <AntigravityPanel
+                    <IntegrationPanel
                       project={selectedProject}
+                      harness={captureHarness}
+                      onHarnessChange={onCaptureHarnessChange}
                       mode="settings"
                       refreshVersion={integrationVersion + localeVersion}
                       onSynced={onRefreshEvents}

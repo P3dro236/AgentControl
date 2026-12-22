@@ -12,7 +12,7 @@ import {
   BUILTIN_AI_PROVIDERS,
   createDefaultAiConfig,
 } from '../../src/core/domain/ai';
-import { AntigravityPanel } from '../../src/modules/monitoring/AntigravityPanel';
+import { IntegrationPanel } from '../../src/modules/monitoring/IntegrationPanel';
 import {
   MonitoringStage,
   type WorkspaceTab,
@@ -50,6 +50,19 @@ const SYSTEM_STATUS: SystemStatus = {
   checkedAt: '2026-12-18T01:30:00.000Z',
 };
 
+/** Só o Antigravity está habilitado; os demais harnesses respondem sem integração. */
+function onlyAntigravityStatus(result: { ok: true; data: object }) {
+  return vi
+    .fn()
+    .mockImplementation((harness: string) =>
+      Promise.resolve(
+        harness === 'antigravity'
+          ? result
+          : { ...result, data: { ...result.data, integration: null } },
+      ),
+    );
+}
+
 function createBridge(
   overrides: Partial<AgentControlBridge> = {},
 ): AgentControlBridge {
@@ -64,7 +77,7 @@ function createBridge(
       .mockResolvedValue({ ok: true, data: { canceled: true } }),
     listSessions: vi.fn().mockResolvedValue({ ok: true, data: [] }),
     queryEvents: vi.fn().mockResolvedValue({ ok: true, data: [] }),
-    getAntigravityStatus: vi.fn().mockResolvedValue({
+    getIntegrationStatus: onlyAntigravityStatus({
       ok: true,
       data: {
         detection: {
@@ -115,9 +128,9 @@ function createBridge(
         ],
       },
     }),
-    previewAntigravityConfiguration: vi.fn(),
-    configureAntigravity: vi.fn(),
-    syncAntigravity: vi.fn().mockResolvedValue({
+    previewIntegration: vi.fn(),
+    configureIntegration: vi.fn(),
+    syncIntegration: vi.fn().mockResolvedValue({
       ok: true,
       data: {
         sessionsDiscovered: 2,
@@ -127,7 +140,7 @@ function createBridge(
         sourcesRead: 1,
       },
     }),
-    uninstallAntigravity: vi.fn(),
+    uninstallIntegration: vi.fn(),
     getSessionGraph: vi.fn().mockResolvedValue({
       ok: true,
       data: {
@@ -606,12 +619,12 @@ describe('Fase C — Memória, Skills & Integração', () => {
     });
   });
 
-  it('AntigravityPanel: exibe status conectado com nota de sincronização ao vivo e aciona Sincronizar agora', async () => {
+  it('IntegrationPanel: exibe status conectado com nota de sincronização ao vivo e aciona Sincronizar agora', async () => {
     const bridge = createBridge();
     setBridge(bridge);
     const onSynced = vi.fn();
 
-    render(<AntigravityPanel project={PROJECT} onSynced={onSynced} />);
+    render(<IntegrationPanel project={PROJECT} onSynced={onSynced} />);
 
     expect(await screen.findByText('Ativa · Detalhado')).toBeTruthy();
     expect(
@@ -627,7 +640,7 @@ describe('Fase C — Memória, Skills & Integração', () => {
         /Sincronização concluída: 7 eventos aceitos, 1 duplicados, 2 sessões descobertas/,
       ),
     ).toBeTruthy();
-    expect(bridge.syncAntigravity).toHaveBeenCalledWith({
+    expect(bridge.syncIntegration).toHaveBeenCalledWith('antigravity', {
       projectId: 'proj-1',
     });
     expect(onSynced).toHaveBeenCalledTimes(1);
@@ -782,9 +795,9 @@ describe('Fase C — Memória, Skills & Integração', () => {
     ).toBeNull();
     skillsView.unmount();
 
-    // AntigravityPanel mantém as 10 capacidades recolhidas por padrão em <details>.
+    // IntegrationPanel mantém as 10 capacidades recolhidas por padrão em <details>.
     render(
-      <AntigravityPanel project={PROJECT} mode="status" onSynced={vi.fn()} />,
+      <IntegrationPanel project={PROJECT} mode="status" onSynced={vi.fn()} />,
     );
     const capSummary = await screen.findByText('Capacidades (10/10)');
     const details = capSummary.closest('details');

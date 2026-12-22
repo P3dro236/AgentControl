@@ -20,6 +20,7 @@ import {
 import { useI18n } from '../../shared/i18n';
 import type {
   GraphLayoutId,
+  IntegrationHarnessId,
   PersistedEvent,
   ProjectRecord,
   SessionGraphModel,
@@ -34,7 +35,7 @@ import {
 } from '../graph/SessionGraphCanvas';
 import { HistoryWorkspacePanel } from '../history/HistoryWorkspacePanel';
 import { SkillsWorkspacePanel } from '../skills/SkillsWorkspacePanel';
-import { AntigravityPanel } from './AntigravityPanel';
+import { IntegrationPanel } from './IntegrationPanel';
 
 export type StatusLoadState =
   | { readonly kind: 'loading' }
@@ -90,6 +91,8 @@ interface MonitoringStageProps {
   readonly focusedDiffPath: string | null;
   readonly openCreateSkillSignal?: number;
   readonly integrationVersion?: number;
+  readonly captureHarness?: IntegrationHarnessId;
+  readonly onCaptureHarnessChange?: (harness: IntegrationHarnessId) => void;
   readonly localeVersion?: number;
   readonly optionsOpen?: boolean;
   readonly onToggleRail: () => void;
@@ -157,6 +160,8 @@ export function MonitoringStage({
   focusedDiffPath,
   openCreateSkillSignal = 0,
   integrationVersion = 0,
+  captureHarness,
+  onCaptureHarnessChange,
   localeVersion = 0,
   optionsOpen = false,
   onToggleRail,
@@ -437,8 +442,10 @@ export function MonitoringStage({
           <div className="stage-surface stage-surface--scroll">
             {selectedProject ? (
               <>
-                <AntigravityPanel
+                <IntegrationPanel
                   project={selectedProject}
+                  harness={captureHarness}
+                  onHarnessChange={onCaptureHarnessChange}
                   mode="status"
                   refreshVersion={integrationVersion + localeVersion}
                   onSynced={onRefreshEvents}

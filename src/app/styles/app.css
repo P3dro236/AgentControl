@@ -892,6 +892,11 @@ body,
   gap: var(--space-3);
 }
 
+.integration-harness-switch {
+  max-width: 360px;
+  margin-bottom: var(--space-3);
+}
+
 .options-section-card > .integration-panel {
   padding: 0;
   border: none;

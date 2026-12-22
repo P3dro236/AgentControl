@@ -31,6 +31,7 @@ import { LocaleProvider, translate } from '../shared/i18n';
 import type {
   AppThemeId,
   GraphLayoutId,
+  IntegrationHarnessId,
   PersistedEvent,
   ProjectRecord,
   SessionGraphModel,
@@ -133,6 +134,8 @@ export function App() {
     useState<OptionsCategory>('capture');
   const [optionsOpenSignal, setOptionsOpenSignal] = useState(0);
   const [integrationVersion, setIntegrationVersion] = useState(0);
+  const [captureHarness, setCaptureHarness] =
+    useState<IntegrationHarnessId>('antigravity');
   const [statusState, setStatusState] = useState<StatusLoadState>({
     kind: 'loading',
   });
@@ -899,6 +902,8 @@ export function App() {
             focusedDiffPath={focusedDiffPath}
             openCreateSkillSignal={openCreateSkillSignal}
             integrationVersion={integrationVersion}
+            captureHarness={captureHarness}
+            onCaptureHarnessChange={setCaptureHarness}
             localeVersion={localeVersion}
             optionsOpen={optionsOpen}
             onToggleRail={toggleRail}
@@ -1013,6 +1018,8 @@ export function App() {
           localeVersion={localeVersion}
           statusState={statusState}
           integrationVersion={integrationVersion}
+          captureHarness={captureHarness}
+          onCaptureHarnessChange={setCaptureHarness}
           onClose={closeOptions}
           onChangeGraphLayout={(layout) => void handleChangeGraphLayout(layout)}
           onChangeTheme={(nextTheme) => void handleChangeTheme(nextTheme)}

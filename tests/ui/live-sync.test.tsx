@@ -10,6 +10,19 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/app/App';
 import type { AgentControlBridge } from '../../src/shared/ipc/contracts';
 
+/** Só o Antigravity está habilitado; os demais harnesses respondem sem integração. */
+function onlyAntigravityStatus(result: { ok: true; data: object }) {
+  return vi
+    .fn()
+    .mockImplementation((harness: string) =>
+      Promise.resolve(
+        harness === 'antigravity'
+          ? result
+          : { ...result, data: { ...result.data, integration: null } },
+      ),
+    );
+}
+
 function createLiveSyncBridge(
   overrides: Partial<AgentControlBridge> = {},
 ): AgentControlBridge {
@@ -51,7 +64,7 @@ function createLiveSyncBridge(
       .mockResolvedValue({ ok: true, data: { canceled: true } }),
     listSessions: vi.fn().mockResolvedValue({ ok: true, data: [] }),
     queryEvents: vi.fn().mockResolvedValue({ ok: true, data: [] }),
-    getAntigravityStatus: vi.fn().mockResolvedValue({
+    getIntegrationStatus: onlyAntigravityStatus({
       ok: true,
       data: {
         detection: {
@@ -80,9 +93,9 @@ function createLiveSyncBridge(
         },
       },
     }),
-    previewAntigravityConfiguration: noopOk,
-    configureAntigravity: noopOk,
-    syncAntigravity: vi.fn().mockResolvedValue({
+    previewIntegration: noopOk,
+    configureIntegration: noopOk,
+    syncIntegration: vi.fn().mockResolvedValue({
       ok: true,
       data: {
         eventsAccepted: 0,
@@ -92,7 +105,7 @@ function createLiveSyncBridge(
         warnings: [],
       },
     }),
-    uninstallAntigravity: noopOk,
+    uninstallIntegration: noopOk,
     getSessionGraph: vi.fn().mockResolvedValue({
       ok: true,
       data: {
@@ -246,7 +259,7 @@ describe('useLiveCaptureSync (Fase A)', () => {
 
     setBridge(
       createLiveSyncBridge({
-        syncAntigravity: syncMock,
+        syncIntegration: syncMock,
         queryEvents: queryEventsMock,
       }),
     );
@@ -266,7 +279,9 @@ describe('useLiveCaptureSync (Fase A)', () => {
       await vi.advanceTimersByTimeAsync(4000);
     });
     expect(syncMock).toHaveBeenCalledTimes(1);
-    expect(syncMock).toHaveBeenCalledWith({ projectId: 'proj-live' });
+    expect(syncMock).toHaveBeenCalledWith('antigravity', {
+      projectId: 'proj-live',
+    });
     // eventsAccepted > 0 dispara recarregamento de detalhes do projeto
     expect(queryEventsMock.mock.calls.length).toBeGreaterThan(
       initialQueryCount,
@@ -319,6 +334,43 @@ describe('useLiveCaptureSync (Fase A)', () => {
     expect(syncMock).toHaveBeenCalledTimes(3);
   });
 
+  it('sincroniza todas as capturas habilitadas e uma falha nao bloqueia as demais', async () => {
+    vi.useFakeTimers();
+    const syncMock = vi
+      .fn()
+      .mockImplementation((harness: string) =>
+        harness === 'codex'
+          ? Promise.reject(new Error('falha'))
+          : Promise.resolve({ ok: true, data: { eventsAccepted: 1 } }),
+      );
+    const queryEventsMock = vi.fn().mockResolvedValue({ ok: true, data: [] });
+    setBridge(
+      createLiveSyncBridge({
+        getIntegrationStatus: vi.fn().mockImplementation((harness: string) =>
+          Promise.resolve({
+            ok: true,
+            data: { integration: harness === 'antigravity' ? null : {} },
+          }),
+        ),
+        syncIntegration: syncMock,
+        queryEvents: queryEventsMock,
+      }),
+    );
+    render(<App />);
+    await flushMicrotasks();
+    const initialQueryCount = queryEventsMock.mock.calls.length;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4000);
+    });
+    expect(syncMock.mock.calls).toEqual([
+      ['claude-code', { projectId: 'proj-live' }],
+      ['codex', { projectId: 'proj-live' }],
+    ]);
+    expect(queryEventsMock.mock.calls.length).toBeGreaterThan(
+      initialQueryCount,
+    );
+  });
+
   it('mantem botao estavel em Ao vivo e sem mudar classe/cor durante sincronizacao periodica em andamento', async () => {
     vi.useFakeTimers();
     setDocumentHidden(false);
@@ -331,7 +383,7 @@ describe('useLiveCaptureSync (Fase A)', () => {
         }),
     );
 
-    setBridge(createLiveSyncBridge({ syncAntigravity: syncMock }));
+    setBridge(createLiveSyncBridge({ syncIntegration: syncMock }));
 
     render(<App />);
     await flushMicrotasks();
@@ -392,7 +444,7 @@ describe('useLiveCaptureSync (Fase A)', () => {
         },
       });
 
-    setBridge(createLiveSyncBridge({ syncAntigravity: syncMock }));
+    setBridge(createLiveSyncBridge({ syncIntegration: syncMock }));
     render(<App />);
     await flushMicrotasks();
 

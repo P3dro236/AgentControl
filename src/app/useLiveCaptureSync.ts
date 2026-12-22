@@ -1,9 +1,36 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  type AgentControlBridge,
+  INTEGRATION_HARNESS_IDS,
+  type IntegrationHarnessId,
+} from '../shared/ipc/contracts';
 
 export type LiveCaptureState = 'live' | 'paused' | 'manual' | 'attention';
 
 const BASE_POLL_MS = 4000;
 const ERROR_BACKOFF_MS = [8000, 16000, 30000] as const;
+
+const NO_HARNESSES: readonly IntegrationHarnessId[] = [];
+
+/** Harnesses com captura autorizada para o projeto; falhas isoladas são ignoradas. */
+async function listEnabledHarnesses(
+  bridge: AgentControlBridge,
+  projectId: string,
+): Promise<readonly IntegrationHarnessId[]> {
+  const results = await Promise.allSettled(
+    INTEGRATION_HARNESS_IDS.map((harness) =>
+      bridge.getIntegrationStatus(harness, { projectId }),
+    ),
+  );
+  return INTEGRATION_HARNESS_IDS.filter((_, index) => {
+    const result = results[index];
+    return (
+      result?.status === 'fulfilled' &&
+      result.value.ok &&
+      result.value.data.integration !== null
+    );
+  });
+}
 
 interface UseLiveCaptureSyncOptions {
   readonly projectId: string | null;
@@ -21,7 +48,9 @@ export function useLiveCaptureSync({
   projectId,
   onSynced,
 }: UseLiveCaptureSyncOptions): UseLiveCaptureSyncResult {
-  const [hasIntegration, setHasIntegration] = useState(false);
+  const [harnesses, setHarnesses] =
+    useState<readonly IntegrationHarnessId[]>(NO_HARNESSES);
+  const hasIntegration = harnesses.length > 0;
   const [paused, setPaused] = useState(false);
   const [hasError, setHasError] = useState(false);
 
@@ -47,27 +76,20 @@ export function useLiveCaptureSync({
     const reqId = statusRequestIdRef.current + 1;
     statusRequestIdRef.current = reqId;
     if (!currentProjectId || !bridge) {
-      setHasIntegration(false);
+      setHarnesses(NO_HARNESSES);
       return;
     }
-    bridge
-      .getAntigravityStatus({ projectId: currentProjectId })
-      .then((res) => {
-        if (
-          statusRequestIdRef.current === reqId &&
-          projectIdRef.current === currentProjectId
-        ) {
-          setHasIntegration(res.ok && res.data.integration !== null);
-        }
-      })
-      .catch(() => {
-        if (
-          statusRequestIdRef.current === reqId &&
-          projectIdRef.current === currentProjectId
-        ) {
-          setHasIntegration(false);
-        }
-      });
+    void listEnabledHarnesses(bridge, currentProjectId).then((enabled) => {
+      if (
+        statusRequestIdRef.current === reqId &&
+        projectIdRef.current === currentProjectId
+      ) {
+        // Mantém a referência quando nada mudou para não reiniciar o ciclo.
+        setHarnesses((current) =>
+          current.join() === enabled.join() ? current : enabled,
+        );
+      }
+    });
   }, []);
 
   const togglePause = useCallback(() => {
@@ -81,32 +103,24 @@ export function useLiveCaptureSync({
     });
   }, []);
 
-  // Verifica se a integração Antigravity está habilitada para o projeto atual.
+  // Descobre quais integrações estão habilitadas para o projeto atual.
   useEffect(() => {
     const reqId = statusRequestIdRef.current + 1;
     statusRequestIdRef.current = reqId;
     errorCountRef.current = 0;
     setHasError(false);
-    setHasIntegration(false);
+    setHarnesses(NO_HARNESSES);
 
     const bridge = window.agentControl;
     if (!projectId || !bridge) {
       return undefined;
     }
 
-    bridge
-      .getAntigravityStatus({ projectId })
-      .then((res) => {
-        if (statusRequestIdRef.current !== reqId) {
-          return;
-        }
-        setHasIntegration(res.ok && res.data.integration !== null);
-      })
-      .catch(() => {
-        if (statusRequestIdRef.current === reqId) {
-          setHasIntegration(false);
-        }
-      });
+    void listEnabledHarnesses(bridge, projectId).then((enabled) => {
+      if (statusRequestIdRef.current === reqId) {
+        setHarnesses(enabled);
+      }
+    });
 
     return () => {
       if (statusRequestIdRef.current === reqId) {
@@ -148,36 +162,38 @@ export function useLiveCaptureSync({
       let nextDelay = BASE_POLL_MS;
 
       try {
-        const res = await bridge.syncAntigravity({ projectId });
+        const results = await Promise.allSettled(
+          harnesses.map((harness) =>
+            bridge.syncIntegration(harness, { projectId }),
+          ),
+        );
         if (!active) {
           return;
         }
-        if (res.ok) {
-          errorCountRef.current = 0;
-          setHasError(false);
-          if (res.data.eventsAccepted > 0) {
-            onSyncedRef.current(projectId);
-          }
-        } else {
+        // Uma captura com falha não impede as demais de atualizar a tela.
+        const failed = results.some(
+          (result) => result.status === 'rejected' || !result.value.ok,
+        );
+        const accepted = results.some(
+          (result) =>
+            result.status === 'fulfilled' &&
+            result.value.ok &&
+            result.value.data.eventsAccepted > 0,
+        );
+        setHasError(failed);
+        if (failed) {
           errorCountRef.current += 1;
-          setHasError(true);
           const idx = Math.min(
             errorCountRef.current - 1,
             ERROR_BACKOFF_MS.length - 1,
           );
           nextDelay = ERROR_BACKOFF_MS[idx] ?? 30000;
+        } else {
+          errorCountRef.current = 0;
         }
-      } catch {
-        if (!active) {
-          return;
+        if (accepted) {
+          onSyncedRef.current(projectId);
         }
-        errorCountRef.current += 1;
-        setHasError(true);
-        const idx = Math.min(
-          errorCountRef.current - 1,
-          ERROR_BACKOFF_MS.length - 1,
-        );
-        nextDelay = ERROR_BACKOFF_MS[idx] ?? 30000;
       } finally {
         inFlightRef.current = false;
         if (active) {
@@ -207,7 +223,7 @@ export function useLiveCaptureSync({
       clearTimer();
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [projectId, hasIntegration, paused, clearTimer]);
+  }, [projectId, harnesses, hasIntegration, paused, clearTimer]);
 
   let state: LiveCaptureState = 'manual';
   if (projectId && hasIntegration) {
