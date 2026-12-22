@@ -236,6 +236,18 @@ describe('IPC handlers (seguranca e validacao)', () => {
     expect(
       query?.(frame, { projectId: 'p1', fidelity: 'native', limit: 50 }),
     ).toMatchObject({ ok: true });
+    for (const invalid of [{ harness: 'bogus' }, { order: 'random' }]) {
+      expect(query?.(frame, { projectId: 'p1', ...invalid })).toMatchObject({
+        ok: false,
+        error: { code: 'INVALID_ARGUMENTS' },
+      });
+    }
+    query?.(frame, { projectId: 'p1', harness: 'codex', order: 'desc' });
+    expect(queryEventsExecute).toHaveBeenLastCalledWith({
+      projectId: 'p1',
+      harness: 'codex',
+      order: 'desc',
+    });
   });
 
   it('valida canais Antigravity da Fase 2 incluindo autorizacao explicita', () => {
@@ -295,10 +307,19 @@ describe('IPC handlers (seguranca e validacao)', () => {
       uninstall: vi.fn(),
     };
 
+    const codex = {
+      ...antigravity,
+      id: 'codex' as const,
+      displayName: 'Codex',
+      syncProject: vi.fn(() => {
+        throw new Error('falha');
+      }),
+    };
+
     registerIpcHandlers(
       {
         getSystemHealth: createUseCase(),
-        antigravity,
+        harnessAdapters: [antigravity, codex],
         findProjectById: (id) => (id === 'p1' ? project : null),
         findIntegration: () => null,
       },
@@ -375,6 +396,35 @@ describe('IPC handlers (seguranca e validacao)', () => {
       }),
     ).toMatchObject({ ok: true, data: { removed: true } });
     expect(antigravity.uninstall).toHaveBeenCalledWith(project);
+
+    // Cada harness tem canais, perfis e mensagens próprios.
+    const codexStatus = byChannel.get(IPC_CHANNELS.INTEGRATIONS_CODEX_STATUS)?.(
+      frame,
+      { projectId: 'p1' },
+    ) as {
+      data: {
+        profiles: { mayIncreaseTokens: boolean }[];
+        projectFolderExists: boolean;
+      };
+    };
+    expect(codexStatus.data.projectFolderExists).toBe(true);
+    expect(
+      codexStatus.data.profiles.some((profile) => profile.mayIncreaseTokens),
+    ).toBe(false);
+    expect(
+      byChannel.get(IPC_CHANNELS.INTEGRATIONS_CODEX_SYNC)?.(frame, {
+        projectId: 'p1',
+      }),
+    ).toMatchObject({
+      ok: false,
+      error: {
+        code: 'CODEX_SYNC_ERROR',
+        message: 'Falha ao sincronizar eventos do Codex.',
+      },
+    });
+    expect(byChannel.has(IPC_CHANNELS.INTEGRATIONS_CLAUDE_CODE_SYNC)).toBe(
+      false,
+    );
   });
 
   it('valida canais da Fase 3 (grafo, preferencias de layout, arvore e diff)', async () => {

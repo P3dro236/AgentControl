@@ -17,7 +17,10 @@ import {
 } from './history-reports';
 import { type AppLocaleId, DEFAULT_APP_LOCALE } from './locale';
 import type { SessionRecord, SessionStatus } from './session';
-import { normalizeProjectRelativePath } from './session-graph';
+import {
+  normalizeProjectRelativePath,
+  type ProjectRootPaths,
+} from './session-graph';
 
 export {
   buildComparisonMarkdownReport,
@@ -559,7 +562,7 @@ function accumulateToolInvocations(
 function computeSessionBundle(
   session: SessionRecord,
   facts: readonly AnalyticsEventFact[],
-  projectRootPath?: string,
+  projectRootPath?: ProjectRootPaths,
   eventsOmittedByTruncation = false,
 ): ComputedSessionBundle {
   const { durationMs, durationKind } = computeSessionDuration(session);
@@ -809,7 +812,7 @@ function computeMedian(sortedAsc: readonly number[]): number | null {
 export interface BuildProjectAnalyticsOverviewInput {
   readonly projectId: string;
   readonly projectName: string;
-  readonly projectRootPath?: string;
+  readonly projectRootPath?: ProjectRootPaths;
   readonly sessions: readonly SessionRecord[];
   readonly eventFacts: readonly AnalyticsEventFact[];
   readonly filter: HistoryFilterCriteria;
@@ -1023,7 +1026,7 @@ export function buildProjectAnalyticsOverview(
 export interface CompareSessionExecutionsInput {
   readonly projectId: string;
   readonly projectName: string;
-  readonly projectRootPath?: string;
+  readonly projectRootPath?: ProjectRootPaths;
   readonly baseSession: SessionRecord;
   readonly baseFacts: readonly AnalyticsEventFact[];
   readonly candidateSession: SessionRecord;

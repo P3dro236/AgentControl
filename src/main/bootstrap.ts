@@ -2,6 +2,8 @@ import { join } from 'node:path';
 import { app, safeStorage } from 'electron';
 import { HttpAiGateway } from '../adapters/ai';
 import { AntigravityAdapter } from '../adapters/harness/antigravity';
+import { createClaudeCodeAdapter } from '../adapters/harness/claude-code';
+import { createCodexAdapter } from '../adapters/harness/codex';
 import type { HarnessAdapterPort } from '../core/ports/adapter-port';
 import type { AiGatewayPort } from '../core/ports/ai-gateway-port';
 import type { CredentialStorePort } from '../core/ports/credential-store-port';
@@ -17,6 +19,7 @@ import { IngestEventsUseCase } from '../core/use-cases/ingest-events';
 import {
   ListProjectsUseCase,
   RegisterProjectUseCase,
+  RelocateProjectUseCase,
   UpdateProjectMemoryLocationUseCase,
 } from '../core/use-cases/manage-projects';
 import {
@@ -46,6 +49,7 @@ export interface MainRuntimeContext {
   readonly getSystemHealth: GetSystemHealthUseCase;
   readonly listProjects: ListProjectsUseCase;
   readonly registerProject: RegisterProjectUseCase;
+  readonly relocateProject: RelocateProjectUseCase;
   readonly updateProjectMemoryLocation: UpdateProjectMemoryLocationUseCase;
   readonly memoryStore: MarkdownMemoryStore;
   readonly skillsStore: MarkdownSkillsStore;
@@ -74,7 +78,7 @@ export interface MainRuntimeContext {
     readonly projectEvents?: number;
   };
   readonly watchers: WatcherCoordinator;
-  readonly antigravity: HarnessAdapterPort;
+  readonly harnessAdapters: readonly HarnessAdapterPort[];
   readonly startWatchers: () => void;
   readonly shutdown: () => void;
 }
@@ -120,6 +124,7 @@ export function bootstrapMainRuntime(
     persistence.projects,
     sha256Hex,
   );
+  const relocateProject = new RelocateProjectUseCase(persistence);
   const updateProjectMemoryLocation = new UpdateProjectMemoryLocationUseCase(
     persistence.projects,
   );
@@ -174,11 +179,11 @@ export function bootstrapMainRuntime(
     };
   };
   const watchers = new WatcherCoordinator(ingestEvents);
-  const antigravity = new AntigravityAdapter({
-    persistence,
-    ingestEvents,
-    dataDir,
-  });
+  const harnessAdapters: readonly HarnessAdapterPort[] = [
+    new AntigravityAdapter({ persistence, ingestEvents, dataDir }),
+    createClaudeCodeAdapter({ persistence, ingestEvents }),
+    createCodexAdapter({ persistence, ingestEvents }),
+  ];
 
   let closed = false;
   const startWatchers = (): void => {
@@ -206,6 +211,7 @@ export function bootstrapMainRuntime(
     getSystemHealth,
     listProjects,
     registerProject,
+    relocateProject,
     updateProjectMemoryLocation,
     memoryStore,
     skillsStore,
@@ -222,7 +228,7 @@ export function bootstrapMainRuntime(
     deleteHistorySession,
     getHistoryStorageInfo,
     watchers,
-    antigravity,
+    harnessAdapters,
     startWatchers,
     shutdown,
   };

@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { useI18n } from '../i18n';
 import {
   replaceMarkdownBlockText,
@@ -79,6 +79,7 @@ export function MarkdownEditorPane({
   const resolvedEmptyMessage = emptyMessage ?? t('markdown.selectFile');
   const resolvedEditorAriaLabel =
     editorAriaLabel ?? t('markdown.defaultEditorAria');
+  const tabIdPrefix = useId();
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirmClosePath, setConfirmClosePath] = useState<string | null>(null);
   const [confirmReloadPath, setConfirmReloadPath] = useState<string | null>(
@@ -164,11 +165,13 @@ export function MarkdownEditorPane({
         }
       }}
     >
+      {/* O tablist só pode conter abas; os botões de fechar ficam fora dele via aria-owns. */}
       <div
-        className="memory-tabs"
         role="tablist"
         aria-label={t('markdown.openTabsAria')}
-      >
+        aria-owns={tabs.map((_, index) => `${tabIdPrefix}-${index}`).join(' ')}
+      />
+      <div className="memory-tabs">
         {tabs.map((tab, index) => {
           const selected = tab.relativePath === activeTab.relativePath;
           const tabDirty = tab.content !== tab.savedContent;
@@ -187,6 +190,7 @@ export function MarkdownEditorPane({
                     tabRefs.current.delete(tab.relativePath);
                   }
                 }}
+                id={`${tabIdPrefix}-${index}`}
                 type="button"
                 role="tab"
                 aria-selected={selected}
@@ -291,7 +295,11 @@ export function MarkdownEditorPane({
             {activeTab.mode === 'visual' ? t('common.visual') : t('common.raw')}
           </span>
           <span
-            className={feedback ? 'memory-feedback' : 'memory-feedback sr-only'}
+            className={
+              feedback
+                ? 'memory-feedback memory-feedback--success'
+                : 'memory-feedback sr-only'
+            }
             role="status"
           >
             {feedback ?? ''}

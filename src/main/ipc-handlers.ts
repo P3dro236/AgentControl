@@ -1,4 +1,4 @@
-import { realpathSync, statSync } from 'node:fs';
+import { existsSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 import { type BrowserWindow, dialog, ipcMain } from 'electron';
 import {
@@ -34,10 +34,12 @@ import {
   MAX_HISTORY_SEARCH_QUERY_LENGTH,
 } from '../core/domain/history-analytics';
 import {
-  DETAIL_PROFILE_SPECS,
   DETAIL_PROFILES,
   type DetailProfile,
+  getDetailProfileSpecs,
+  INTEGRATION_HARNESS_LABELS,
   type IntegrationHarnessId,
+  isLocalTranscriptHarness,
   type ProjectIntegrationRecord,
 } from '../core/domain/integration';
 import {
@@ -93,18 +95,20 @@ import type {
 import type {
   ListProjectsUseCase,
   RegisterProjectUseCase,
+  RelocateProjectUseCase,
   UpdateProjectMemoryLocationUseCase,
 } from '../core/use-cases/manage-projects';
 import type {
   ListSessionsUseCase,
   QueryEventsUseCase,
 } from '../core/use-cases/query-events';
-import { IPC_CHANNELS } from '../shared/ipc/channels';
+import { INTEGRATION_CHANNELS, IPC_CHANNELS } from '../shared/ipc/channels';
 import type {
   ExportHistoryProjectJsonResponse,
   ExportHistoryReportResponse,
   IpcResult,
   PickDirectoryResponse,
+  RelocateProjectResponse,
   SkillExportResponse,
   SkillImportResponse,
   SkillsTerminalSessionSnapshot,
@@ -319,6 +323,7 @@ export interface IpcHandlersDependencies {
   readonly getSystemHealth: GetSystemHealthUseCase;
   readonly listProjects?: ListProjectsUseCase;
   readonly registerProject?: RegisterProjectUseCase;
+  readonly relocateProject?: RelocateProjectUseCase;
   readonly updateProjectMemoryLocation?: UpdateProjectMemoryLocationUseCase;
   readonly memoryStore?: MemoryStorePort;
   readonly skillsStore?: SkillsStorePort;
@@ -337,7 +342,7 @@ export interface IpcHandlersDependencies {
     relativePath: string,
   ) => ProjectFileDiff | Promise<ProjectFileDiff>;
   readonly watchers?: WatcherCoordinator;
-  readonly antigravity?: HarnessAdapterPort;
+  readonly harnessAdapters?: readonly HarnessAdapterPort[];
   readonly findProjectById?: (projectId: string) => ProjectRecord | null;
   readonly findIntegration?: (
     projectId: string,
@@ -439,6 +444,28 @@ function isAuthorizedFrame(
       senderFrame.parent === null &&
       isTrustedSenderUrl(senderFrame.url, policy),
   );
+}
+
+/** Valida a pasta escolhida para um projeto e devolve seu caminho canônico. */
+function resolveProjectDirectory(rootPath: string): string | IpcResult<never> {
+  const resolvedRoot = resolve(rootPath.trim());
+  let canonicalRoot = resolvedRoot;
+  try {
+    if (!statSync(resolvedRoot).isDirectory()) {
+      return invalidArgsResult(
+        'O caminho informado deve ser um diretório existente.',
+      );
+    }
+    canonicalRoot = realpathSync.native(resolvedRoot);
+  } catch {
+    return invalidArgsResult('Diretório informado não foi encontrado.');
+  }
+  if (dirname(canonicalRoot) === canonicalRoot) {
+    return invalidArgsResult(
+      'Não é permitido registrar a raiz do sistema de arquivos como projeto.',
+    );
+  }
+  return canonicalRoot;
 }
 
 function registerAuthorizedHandler<T>(
@@ -576,25 +603,11 @@ export function registerIpcHandlers(
           return invalidArgsResult('Localização de memória inválida.');
         }
 
-        const resolvedRoot = resolve(payload.rootPath.trim());
-        let canonicalRoot = resolvedRoot;
-        try {
-          const stats = statSync(resolvedRoot);
-          if (!stats.isDirectory()) {
-            return invalidArgsResult(
-              'O caminho informado deve ser um diretório existente.',
-            );
-          }
-          canonicalRoot = realpathSync.native(resolvedRoot);
-        } catch {
-          return invalidArgsResult('Diretório informado não foi encontrado.');
+        const root = resolveProjectDirectory(payload.rootPath);
+        if (typeof root !== 'string') {
+          return root;
         }
-
-        if (dirname(canonicalRoot) === canonicalRoot) {
-          return invalidArgsResult(
-            'Não é permitido registrar a raiz do sistema de arquivos como projeto.',
-          );
-        }
+        const canonicalRoot = root;
 
         const resolvedName =
           typeof payload.name === 'string' && payload.name.trim().length > 0
@@ -610,6 +623,81 @@ export function registerIpcHandlers(
         });
         deps.watchers?.watchProject(result.project);
         return { ok: true, data: result };
+      },
+    );
+  }
+
+  if (deps.relocateProject) {
+    const relocateProject = deps.relocateProject;
+    registerAuthorizedHandler<RelocateProjectResponse>(
+      IPC_CHANNELS.PROJECTS_RELOCATE,
+      options,
+      logError,
+      'PROJECTS_RELOCATE_ERROR',
+      'Falha ao trocar a pasta do projeto.',
+      (args) => {
+        const payload = args[0];
+        if (
+          args.length !== 1 ||
+          !isPlainObject(payload) ||
+          !isBoundedNonEmptyString(payload.projectId) ||
+          !isBoundedNonEmptyString(payload.rootPath, 4096) ||
+          (payload.mergeExisting !== undefined &&
+            typeof payload.mergeExisting !== 'boolean')
+        ) {
+          return invalidArgsResult(
+            'Informe projectId e um caminho de diretório válidos.',
+          );
+        }
+        const root = resolveProjectDirectory(payload.rootPath);
+        if (typeof root !== 'string') {
+          return root;
+        }
+        const result = relocateProject.execute({
+          projectId: payload.projectId,
+          rootPath: root,
+          mergeExisting: payload.mergeExisting === true,
+        });
+        if (result.kind === 'not-found') {
+          return errorResult(
+            'PROJECT_NOT_FOUND',
+            'Projeto informado não foi encontrado.',
+          );
+        }
+        if (result.kind === 'other-has-hooks') {
+          return errorResult(
+            'PROJECT_HAS_HOOKS',
+            `Esta pasta já é do projeto "${result.other.name}", que tem o Antigravity ativo. Remova essa integração dele antes de juntar os dois.`,
+          );
+        }
+        if (result.kind === 'path-in-use') {
+          return {
+            ok: true,
+            data: { relocated: false, otherProjectName: result.other.name },
+          };
+        }
+        const { project, mergedProjectId } = result;
+        if (mergedProjectId) {
+          deps.watchers?.unwatchProject(mergedProjectId);
+        }
+        deps.watchers?.unwatchProject(project.id);
+        deps.watchers?.watchProject(project);
+        for (const adapter of deps.harnessAdapters ?? []) {
+          try {
+            adapter.handleProjectRelocated?.(project);
+          } catch (error) {
+            // A troca de pasta já foi gravada; a integração pode ser reativada na tela dela.
+            logError(IPC_CHANNELS.PROJECTS_RELOCATE, error);
+          }
+        }
+        return {
+          ok: true,
+          data: {
+            relocated: true,
+            project,
+            ...(mergedProjectId ? { mergedProjectId } : {}),
+          },
+        };
       },
     );
   }
@@ -706,6 +794,20 @@ export function registerIpcHandlers(
           return invalidArgsResult('Campo fidelity inválido.');
         }
         if (
+          payload.harness !== undefined &&
+          (typeof payload.harness !== 'string' ||
+            !HARNESS_SOURCE_SET.has(payload.harness))
+        ) {
+          return invalidArgsResult('Campo harness inválido.');
+        }
+        if (
+          payload.order !== undefined &&
+          payload.order !== 'asc' &&
+          payload.order !== 'desc'
+        ) {
+          return invalidArgsResult('Campo order inválido.');
+        }
+        if (
           payload.afterRowSeq !== undefined &&
           (typeof payload.afterRowSeq !== 'number' ||
             !Number.isInteger(payload.afterRowSeq) ||
@@ -731,6 +833,10 @@ export function registerIpcHandlers(
             ...(payload.fidelity !== undefined
               ? { fidelity: payload.fidelity as EventFidelity }
               : {}),
+            ...(payload.harness !== undefined
+              ? { harness: payload.harness as HarnessSourceId }
+              : {}),
+            ...(payload.order !== undefined ? { order: payload.order } : {}),
             ...(payload.afterRowSeq !== undefined
               ? { afterRowSeq: payload.afterRowSeq }
               : {}),
@@ -741,8 +847,8 @@ export function registerIpcHandlers(
     );
   }
 
-  if (deps.antigravity && deps.findProjectById && deps.findIntegration) {
-    const antigravity = deps.antigravity;
+  if (deps.harnessAdapters && deps.findProjectById && deps.findIntegration) {
+    const harnessAdapters = deps.harnessAdapters;
     const findProjectById = deps.findProjectById;
     const findIntegration = deps.findIntegration;
 
@@ -762,165 +868,178 @@ export function registerIpcHandlers(
       return project;
     };
 
-    registerAuthorizedHandler(
-      IPC_CHANNELS.INTEGRATIONS_ANTIGRAVITY_STATUS,
-      options,
-      logError,
-      'ANTIGRAVITY_STATUS_ERROR',
-      'Falha ao consultar estado da integração Antigravity.',
-      (args) => {
-        const payload = args[0];
-        if (args.length !== 1 || !isPlainObject(payload)) {
-          return invalidArgsResult(
-            'Payload inválido para status do Antigravity.',
-          );
-        }
-        const project = resolveProject(payload);
-        if ('ok' in project) {
-          return project;
-        }
-        return {
-          ok: true,
-          data: {
-            detection: antigravity.detect(),
-            integration: findIntegration(project.id, 'antigravity'),
-            profiles: DETAIL_PROFILE_SPECS,
-          },
-        };
-      },
-    );
+    for (const adapter of harnessAdapters) {
+      const channels = INTEGRATION_CHANNELS[adapter.id];
+      const label = INTEGRATION_HARNESS_LABELS[adapter.id];
+      const errorPrefix = adapter.id.toUpperCase().replace('-', '_');
 
-    registerAuthorizedHandler(
-      IPC_CHANNELS.INTEGRATIONS_ANTIGRAVITY_PREVIEW,
-      options,
-      logError,
-      'ANTIGRAVITY_PREVIEW_ERROR',
-      'Falha ao gerar pré-visualização da configuração Antigravity.',
-      (args) => {
-        const payload = args[0];
-        if (args.length !== 1 || !isPlainObject(payload)) {
-          return invalidArgsResult(
-            'Payload inválido para pré-visualização do Antigravity.',
-          );
-        }
-        const project = resolveProject(payload);
-        if ('ok' in project) {
-          return project;
-        }
-        if (
-          typeof payload.detailProfile !== 'string' ||
-          !DETAIL_PROFILE_SET.has(payload.detailProfile)
-        ) {
-          return invalidArgsResult('Perfil de detalhamento inválido.');
-        }
-        if (typeof payload.enableDiagnosticRule !== 'boolean') {
-          return invalidArgsResult(
-            'Campo enableDiagnosticRule deve ser booleano.',
-          );
-        }
-        return {
-          ok: true,
-          data: antigravity.previewConfiguration({
-            project,
-            detailProfile: payload.detailProfile as DetailProfile,
-            enableDiagnosticRule: payload.enableDiagnosticRule,
-            locale: getActiveLocale(),
-          }),
-        };
-      },
-    );
+      registerAuthorizedHandler(
+        channels.status,
+        options,
+        logError,
+        `${errorPrefix}_STATUS_ERROR`,
+        `Falha ao consultar estado da integração ${label}.`,
+        (args) => {
+          const payload = args[0];
+          if (args.length !== 1 || !isPlainObject(payload)) {
+            return invalidArgsResult(
+              `Payload inválido para status do ${label}.`,
+            );
+          }
+          const project = resolveProject(payload);
+          if ('ok' in project) {
+            return project;
+          }
+          return {
+            ok: true,
+            data: {
+              projectFolderExists: existsSync(project.rootPath),
+              detection: adapter.detect(),
+              integration: findIntegration(project.id, adapter.id),
+              profiles: getDetailProfileSpecs(adapter.id),
+            },
+          };
+        },
+      );
 
-    registerAuthorizedHandler(
-      IPC_CHANNELS.INTEGRATIONS_ANTIGRAVITY_CONFIGURE,
-      options,
-      logError,
-      'ANTIGRAVITY_CONFIGURE_ERROR',
-      'Falha ao aplicar configuração do Antigravity. Verifique se os arquivos alvo são regulares e tente novamente.',
-      (args) => {
-        const payload = args[0];
-        if (args.length !== 1 || !isPlainObject(payload)) {
-          return invalidArgsResult(
-            'Payload inválido para configuração do Antigravity.',
-          );
-        }
-        if (payload.authorized !== true) {
-          return errorResult(
-            'AUTHORIZATION_REQUIRED',
-            'Autorização explícita é obrigatória antes de alterar arquivos do projeto.',
-          );
-        }
-        const project = resolveProject(payload);
-        if ('ok' in project) {
-          return project;
-        }
-        if (
-          typeof payload.detailProfile !== 'string' ||
-          !DETAIL_PROFILE_SET.has(payload.detailProfile)
-        ) {
-          return invalidArgsResult('Perfil de detalhamento inválido.');
-        }
-        if (typeof payload.enableDiagnosticRule !== 'boolean') {
-          return invalidArgsResult(
-            'Campo enableDiagnosticRule deve ser booleano.',
-          );
-        }
-        return {
-          ok: true,
-          data: antigravity.applyConfiguration({
-            project,
-            detailProfile: payload.detailProfile as DetailProfile,
-            enableDiagnosticRule: payload.enableDiagnosticRule,
-            authorized: true,
-          }),
-        };
-      },
-    );
+      registerAuthorizedHandler(
+        channels.preview,
+        options,
+        logError,
+        `${errorPrefix}_PREVIEW_ERROR`,
+        `Falha ao gerar pré-visualização da configuração ${label}.`,
+        (args) => {
+          const payload = args[0];
+          if (args.length !== 1 || !isPlainObject(payload)) {
+            return invalidArgsResult(
+              `Payload inválido para pré-visualização do ${label}.`,
+            );
+          }
+          const project = resolveProject(payload);
+          if ('ok' in project) {
+            return project;
+          }
+          if (
+            typeof payload.detailProfile !== 'string' ||
+            !DETAIL_PROFILE_SET.has(payload.detailProfile)
+          ) {
+            return invalidArgsResult('Perfil de detalhamento inválido.');
+          }
+          if (typeof payload.enableDiagnosticRule !== 'boolean') {
+            return invalidArgsResult(
+              'Campo enableDiagnosticRule deve ser booleano.',
+            );
+          }
+          return {
+            ok: true,
+            data: adapter.previewConfiguration({
+              project,
+              detailProfile: payload.detailProfile as DetailProfile,
+              enableDiagnosticRule: payload.enableDiagnosticRule,
+              locale: getActiveLocale(),
+            }),
+          };
+        },
+      );
 
-    registerAuthorizedHandler(
-      IPC_CHANNELS.INTEGRATIONS_ANTIGRAVITY_SYNC,
-      options,
-      logError,
-      'ANTIGRAVITY_SYNC_ERROR',
-      'Falha ao sincronizar eventos do Antigravity.',
-      (args) => {
-        const payload = args[0];
-        if (args.length !== 1 || !isPlainObject(payload)) {
-          return invalidArgsResult(
-            'Payload inválido para sincronização do Antigravity.',
-          );
-        }
-        const project = resolveProject(payload);
-        if ('ok' in project) {
-          return project;
-        }
-        return {
-          ok: true,
-          data: antigravity.syncProject(project),
-        };
-      },
-    );
+      registerAuthorizedHandler(
+        channels.configure,
+        options,
+        logError,
+        `${errorPrefix}_CONFIGURE_ERROR`,
+        isLocalTranscriptHarness(adapter.id)
+          ? `Falha ao aplicar configuração do ${label}.`
+          : `Falha ao aplicar configuração do ${label}. Verifique se os arquivos alvo são regulares e tente novamente.`,
+        (args) => {
+          const payload = args[0];
+          if (args.length !== 1 || !isPlainObject(payload)) {
+            return invalidArgsResult(
+              `Payload inválido para configuração do ${label}.`,
+            );
+          }
+          if (payload.authorized !== true) {
+            return errorResult(
+              'AUTHORIZATION_REQUIRED',
+              isLocalTranscriptHarness(adapter.id)
+                ? 'Autorização explícita é obrigatória antes de ler os registros locais.'
+                : 'Autorização explícita é obrigatória antes de alterar arquivos do projeto.',
+            );
+          }
+          const project = resolveProject(payload);
+          if ('ok' in project) {
+            return project;
+          }
+          if (
+            typeof payload.detailProfile !== 'string' ||
+            !DETAIL_PROFILE_SET.has(payload.detailProfile)
+          ) {
+            return invalidArgsResult('Perfil de detalhamento inválido.');
+          }
+          if (typeof payload.enableDiagnosticRule !== 'boolean') {
+            return invalidArgsResult(
+              'Campo enableDiagnosticRule deve ser booleano.',
+            );
+          }
+          return {
+            ok: true,
+            data: adapter.applyConfiguration({
+              project,
+              detailProfile: payload.detailProfile as DetailProfile,
+              enableDiagnosticRule: payload.enableDiagnosticRule,
+              authorized: true,
+            }),
+          };
+        },
+      );
 
-    registerAuthorizedHandler(
-      IPC_CHANNELS.INTEGRATIONS_ANTIGRAVITY_UNINSTALL,
-      options,
-      logError,
-      'ANTIGRAVITY_UNINSTALL_ERROR',
-      'Falha ao remover integração do Antigravity.',
-      (args) => {
-        const payload = args[0];
-        if (args.length !== 1 || !isPlainObject(payload)) {
-          return invalidArgsResult(
-            'Payload inválido para remoção do Antigravity.',
-          );
-        }
-        const project = resolveProject(payload);
-        if ('ok' in project) {
-          return project;
-        }
-        antigravity.uninstall(project);
-        return { ok: true, data: { removed: true as const } };
-      },
-    );
+      registerAuthorizedHandler(
+        channels.sync,
+        options,
+        logError,
+        `${errorPrefix}_SYNC_ERROR`,
+        `Falha ao sincronizar eventos do ${label}.`,
+        (args) => {
+          const payload = args[0];
+          if (args.length !== 1 || !isPlainObject(payload)) {
+            return invalidArgsResult(
+              `Payload inválido para sincronização do ${label}.`,
+            );
+          }
+          const project = resolveProject(payload);
+          if ('ok' in project) {
+            return project;
+          }
+          // Volta a observar arquivos de uma pasta que estava ausente e reapareceu.
+          deps.watchers?.watchProject(project);
+          return {
+            ok: true,
+            data: adapter.syncProject(project),
+          };
+        },
+      );
+
+      registerAuthorizedHandler(
+        channels.uninstall,
+        options,
+        logError,
+        `${errorPrefix}_UNINSTALL_ERROR`,
+        `Falha ao remover integração do ${label}.`,
+        (args) => {
+          const payload = args[0];
+          if (args.length !== 1 || !isPlainObject(payload)) {
+            return invalidArgsResult(
+              `Payload inválido para remoção do ${label}.`,
+            );
+          }
+          const project = resolveProject(payload);
+          if ('ok' in project) {
+            return project;
+          }
+          adapter.uninstall(project);
+          return { ok: true, data: { removed: true as const } };
+        },
+      );
+    }
   }
 
   if (deps.getSessionGraph) {

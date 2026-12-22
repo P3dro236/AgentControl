@@ -1,4 +1,8 @@
-import type { CanonicalEvent, EventFidelity } from '../events/canonical-event';
+import type {
+  CanonicalEvent,
+  EventFidelity,
+  HarnessSourceId,
+} from '../events/canonical-event';
 
 export interface PersistedEvent {
   readonly rowSeq: number;
@@ -36,6 +40,7 @@ export interface EventQueryFilter {
   readonly sessionId?: string;
   readonly type?: string;
   readonly fidelity?: EventFidelity;
+  readonly harness?: HarnessSourceId;
   readonly afterRowSeq?: number;
   readonly fromOccurredAt?: string;
   readonly toOccurredAt?: string;

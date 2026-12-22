@@ -56,6 +56,11 @@ export interface ProjectRepositoryPort {
   findById(id: string): ProjectRecord | null;
   findByRootPath(rootPath: string): ProjectRecord | null;
   save(project: ProjectRecord): void;
+  /**
+   * Passa sessões, eventos, cursores e integrações de `sourceId` para `target`, remove
+   * `sourceId` e grava `target`. Chamar dentro de uma transação.
+   */
+  absorbInto(sourceId: string, target: ProjectRecord): void;
 }
 
 export interface SessionRepositoryPort {
@@ -68,6 +73,12 @@ export interface SessionRepositoryPort {
 export interface EventRepositoryPort {
   insertIfAbsent(event: CanonicalEvent, dedupKey: string): boolean;
   query(filter: EventQueryFilter): readonly PersistedEvent[];
+  /** Horário do último evento da sessão gravado por uma versão específica do adaptador. */
+  findLastOccurredAt?(
+    projectId: string,
+    sessionId: string,
+    adapterVersion: string,
+  ): string | null;
   listSessionEventMetas?(
     projectId: string,
     sessionId: string,

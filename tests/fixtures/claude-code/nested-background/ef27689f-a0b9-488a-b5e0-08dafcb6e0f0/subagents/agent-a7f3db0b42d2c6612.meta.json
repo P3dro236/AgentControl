@@ -1,0 +1,14 @@
+{
+  "agentType": "general-purpose",
+  "isBuiltIn": true,
+  "launchedWithDefaults": true,
+  "description": "Revisar em segundo plano",
+  "toolUseId": "toolu_8zrqo5of2oy",
+  "spawnDepth": 1,
+  "requestShape": "background",
+  "requestNonInteractive": true,
+  "model": "claude-sonnet-5-6",
+  "modelNotNamed": true,
+  "pickedEffortModel": "claude-sonnet-5-6",
+  "finished": true
+}

@@ -1,18 +1,21 @@
 {
   "name": "agent-control",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Aplicativo desktop local-first para observabilidade de agentes de programacao, memoria Markdown e gerenciamento de skills",
   "author": "Pedro Henrique Gonçalves",
   "license": "MIT",
   "main": "./out/main/index.js",
   "engines": {
-    "node": ">=22.12.0"
+    "node": ">=22.15.0"
   },
   "scripts": {
     "dev": "electron-vite dev",
     "build": "electron-vite build",
-    "dist:portable": "npm run build && electron-builder --win portable",
+    "dist": "npm run build && node scripts/package-windows.cjs --win nsis zip portable --x64 --publish never",
+    "dist:installer": "npm run build && node scripts/package-windows.cjs --win nsis --x64 --publish never",
+    "dist:zip": "npm run build && node scripts/package-windows.cjs --win zip --x64 --publish never",
+    "dist:portable": "npm run build && node scripts/package-windows.cjs --win portable --x64 --publish never",
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "lint": "biome check src tests electron.vite.config.ts vitest.config.ts",

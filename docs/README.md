@@ -1,10 +1,11 @@
 # Documentação do Agent Control
 
-Mapa da documentação do produto. Esta documentação é a referência para implementação; requisitos descritos como planejados não devem ser apresentados como funcionalidades já existentes.
+Mapa da documentação do produto. Para começar, leia [AGENTS.md](../AGENTS.md) e [CONTRIBUTING.md](../CONTRIBUTING.md). Esta documentação é a referência para implementação; requisitos descritos como planejados não devem ser apresentados como funcionalidades já existentes.
 
 ## Produto
 - [Visão e requisitos](produto/visao-e-requisitos.md)
 - [Roadmap](produto/roadmap.md)
+- [Handoff entre harnesses (planejado)](produto/handoff-entre-harnesses.md)
 - [Pendências e itens adiados](produto/pending.md)
 
 ## Arquitetura
@@ -15,6 +16,8 @@ Mapa da documentação do produto. Esta documentação é a referência para imp
 ## Integrações
 - [Estratégia de adaptadores](integracoes/adaptadores.md)
 - [Antigravity](integracoes/antigravity.md)
+- [Claude Code](integracoes/claude-code.md)
+- [Codex](integracoes/codex.md)
 
 ## Dados e segurança
 - [Persistência local](dados/persistencia-local.md)
@@ -27,6 +30,7 @@ Mapa da documentação do produto. Esta documentação é a referência para imp
 ## Engenharia
 - [Desenvolvimento e build](operacao/desenvolvimento-build.md)
 - [Estratégia de testes](testes/estrategia.md)
+- [Medições de abertura no Windows](testes/auditoria-startup.md)
 
 ## Decisões
 - [ADR-0001 — Arquitetura inicial](decisoes/ADR-0001-arquitetura-inicial.md)
@@ -41,6 +45,8 @@ Mapa da documentação do produto. Esta documentação é a referência para imp
 - [ADR-0010 — Biblioteca de skills, terminal real e Credential Store](decisoes/ADR-0010-biblioteca-de-skills-terminal-e-credenciais.md)
 - [ADR-0011 — Gateway de IA, questionário adaptativo e transparência de escopo](decisoes/ADR-0011-gateway-de-ia-questionario-e-transparencia.md)
 - [ADR-0012 — Histórico analítico, comparação de execuções e retenção](decisoes/ADR-0012-historico-analitico-comparacao-e-retencao.md)
+- [ADR-0013 — Captura passiva de Claude Code e Codex](decisoes/ADR-0013-captura-passiva-claude-code-e-codex.md)
+- [ADR-0014 — Transcripts como fonte principal e captura em tempo real](decisoes/ADR-0014-transcripts-como-fonte-principal-e-captura-em-tempo-real.md)
 
 ### Manutenção
 Atualize o documento temático junto com mudanças de comportamento/contrato. Registre decisões estruturais em ADRs. Mantenha adiamentos em `produto/pending.md`. Não documente como implementado algo que ainda está apenas especificado.

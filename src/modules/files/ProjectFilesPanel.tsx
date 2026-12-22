@@ -12,6 +12,8 @@ import type {
 interface ProjectFilesPanelProps {
   readonly project: ProjectRecord | null;
   readonly fileChanges: readonly GraphFileChangeItem[];
+  /** O painel fica montado ao trocar de aba; ao voltar, os dados são relidos. */
+  readonly active?: boolean;
   readonly initialSelectedPath?: string | null;
   readonly localeVersion?: number;
 }
@@ -114,6 +116,7 @@ function TreeNode({
 export function ProjectFilesPanel({
   project,
   fileChanges,
+  active = true,
   initialSelectedPath,
   localeVersion = 0,
 }: ProjectFilesPanelProps) {
@@ -135,16 +138,21 @@ export function ProjectFilesPanel({
   const selectedPathRef = useRef<string | null>(selectedPath);
   selectedPathRef.current = selectedPath;
   const prevLocaleVersionRef = useRef(localeVersion);
+  const wasActiveRef = useRef(active);
+  const diffPathRef = useRef<string | null>(null);
+  diffPathRef.current = diff?.relativePath ?? null;
 
-  const loadTree = useCallback(async (projectId: string) => {
+  const loadTree = useCallback(async (projectId: string, silent = false) => {
     const bridge = window.agentControl;
     if (!bridge) {
       return;
     }
     const reqId = treeReqRef.current + 1;
     treeReqRef.current = reqId;
-    setTreeLoading(true);
-    setTreeError(null);
+    if (!silent) {
+      setTreeLoading(true);
+      setTreeError(null);
+    }
     try {
       const res = await bridge.listProjectFiles({ projectId });
       if (treeReqRef.current !== reqId) {
@@ -155,6 +163,7 @@ export function ProjectFilesPanel({
         setTreeError(res.error.message);
       } else {
         setTree(res.data);
+        setTreeError(null);
       }
     } catch {
       if (treeReqRef.current === reqId) {
@@ -169,15 +178,17 @@ export function ProjectFilesPanel({
   }, []);
 
   const loadDiff = useCallback(
-    async (projectId: string, relativePath: string) => {
+    async (projectId: string, relativePath: string, silent = false) => {
       const bridge = window.agentControl;
       if (!bridge) {
         return;
       }
       const reqId = diffReqRef.current + 1;
       diffReqRef.current = reqId;
-      setDiffLoading(true);
-      setDiffError(null);
+      if (!silent) {
+        setDiffLoading(true);
+        setDiffError(null);
+      }
       try {
         const res = await bridge.getProjectFileDiff({
           projectId,
@@ -191,6 +202,7 @@ export function ProjectFilesPanel({
           setDiffError(res.error.message);
         } else {
           setDiff(res.data);
+          setDiffError(null);
         }
       } catch {
         if (diffReqRef.current === reqId) {
@@ -250,6 +262,23 @@ export function ProjectFilesPanel({
       void loadDiff(projectId, selectedPathRef.current);
     }
   }, [localeVersion, projectId, loadDiff]);
+
+  useEffect(() => {
+    const reactivated = active && !wasActiveRef.current;
+    wasActiveRef.current = active;
+    if (!reactivated || !projectId) {
+      return;
+    }
+    void loadTree(projectId, true);
+    if (selectedPathRef.current && !initialSelectedPath) {
+      // Em silêncio só quando o diff na tela já é do arquivo selecionado.
+      void loadDiff(
+        projectId,
+        selectedPathRef.current,
+        diffPathRef.current === selectedPathRef.current,
+      );
+    }
+  }, [active, projectId, initialSelectedPath, loadTree, loadDiff]);
 
   const handleSelectFile = (relativePath: string) => {
     setSelectedPath(relativePath);

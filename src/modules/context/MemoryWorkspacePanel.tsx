@@ -672,11 +672,13 @@ export function MemoryWorkspacePanel({
     if (contextVersionRef.current !== version) {
       return;
     }
-    setFeedback(
-      ok
-        ? tRef.current('memory.copiedRaw')
-        : tRef.current('common.clipboardUnavailableEnv'),
-    );
+    if (ok) {
+      setErrorMessage(null);
+      setFeedback(tRef.current('memory.copiedRaw'));
+    } else {
+      setFeedback(null);
+      setErrorMessage(tRef.current('common.clipboardUnavailableEnv'));
+    }
   };
 
   const handleValidateConsistency = async () => {
@@ -1093,7 +1095,9 @@ export function MemoryWorkspacePanel({
 
             <p
               className={
-                feedback ? 'memory-feedback' : 'memory-feedback sr-only'
+                feedback
+                  ? 'memory-feedback memory-feedback--success'
+                  : 'memory-feedback sr-only'
               }
               role="status"
             >
@@ -1112,11 +1116,17 @@ export function MemoryWorkspacePanel({
                     const version = contextVersionRef.current;
                     void copyToClipboard(status.onboardingPrompt).then((ok) => {
                       if (contextVersionRef.current === version) {
-                        setFeedback(
-                          ok
-                            ? tRef.current('memory.onboardingPromptCopied')
-                            : tRef.current('common.clipboardUnavailable'),
-                        );
+                        if (ok) {
+                          setErrorMessage(null);
+                          setFeedback(
+                            tRef.current('memory.onboardingPromptCopied'),
+                          );
+                        } else {
+                          setFeedback(null);
+                          setErrorMessage(
+                            tRef.current('common.clipboardUnavailable'),
+                          );
+                        }
                       }
                     });
                   }}
@@ -1165,7 +1175,9 @@ export function MemoryWorkspacePanel({
 
                 <p
                   className={
-                    feedback ? 'memory-feedback' : 'memory-feedback sr-only'
+                    feedback
+                      ? 'memory-feedback memory-feedback--success'
+                      : 'memory-feedback sr-only'
                   }
                   role="status"
                 >
@@ -1237,11 +1249,17 @@ export function MemoryWorkspacePanel({
                             consistency.reconciliationPrompt,
                           ).then((ok) => {
                             if (contextVersionRef.current === version) {
-                              setFeedback(
-                                ok
-                                  ? tRef.current('memory.reconciliationCopied')
-                                  : tRef.current('common.clipboardUnavailable'),
-                              );
+                              if (ok) {
+                                setErrorMessage(null);
+                                setFeedback(
+                                  tRef.current('memory.reconciliationCopied'),
+                                );
+                              } else {
+                                setFeedback(null);
+                                setErrorMessage(
+                                  tRef.current('common.clipboardUnavailable'),
+                                );
+                              }
                             }
                           });
                         }}

@@ -1,4 +1,10 @@
 import type { DetailProfile } from '../../../core/domain/integration';
+import {
+  SECRET_FIELD_PATTERN,
+  SECRET_LOOKAHEAD_CHARS,
+  SECRET_MASK,
+  SECRET_RULES,
+} from '../../../core/events';
 import { DETAILED_MAX_CHARS, DIAGNOSTIC_MAX_CHARS } from './parser-utils';
 
 const MAX_STDIN_BYTES = 2 * 1024 * 1024;
@@ -16,6 +22,10 @@ const MAX_BYTES = ${MAX_STDIN_BYTES};
 const DETAILED_MAX_CHARS = ${DETAILED_MAX_CHARS};
 const DIAGNOSTIC_MAX_CHARS = ${DIAGNOSTIC_MAX_CHARS};
 const DETAILED_ARG_KEYS = ['CommandLine', 'Path', 'Role', 'TypeName', 'Recipient'];
+const SECRET_MASK = ${JSON.stringify(SECRET_MASK)};
+const SECRET_LOOKAHEAD_CHARS = ${SECRET_LOOKAHEAD_CHARS};
+const SECRET_FIELD_REGEX = new RegExp(${JSON.stringify(SECRET_FIELD_PATTERN)}, 'i');
+const SECRET_RULES = ${JSON.stringify(SECRET_RULES)};
 const STOP_EVENT_REGEX = /"hookEventName"\\s*:\\s*"Stop"/;
 
 function emitAndExit(hookEventName) {
@@ -25,8 +35,35 @@ function emitAndExit(hookEventName) {
   });
 }
 
+function maskSecrets(text) {
+  return SECRET_RULES.reduce(
+    (masked, rule) => masked.replace(new RegExp(rule.pattern, rule.flags), rule.replacement),
+    text,
+  );
+}
+
+function maskValue(value) {
+  if (typeof value === 'string') {
+    return maskSecrets(value);
+  }
+  if (Array.isArray(value)) {
+    return value.map(maskValue);
+  }
+  if (!value || typeof value !== 'object') {
+    return value;
+  }
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]) => [
+      key,
+      typeof item === 'string' && item.length > 0 && SECRET_FIELD_REGEX.test(key) ? SECRET_MASK : maskValue(item),
+    ]),
+  );
+}
+
 function truncateText(text, maxChars) {
-  return text.length <= maxChars ? text : text.slice(0, maxChars) + '…';
+  const masked = maskSecrets(text.slice(0, maxChars + SECRET_LOOKAHEAD_CHARS));
+  const isComplete = text.length <= maxChars + SECRET_LOOKAHEAD_CHARS && masked.length <= maxChars;
+  return isComplete ? masked : masked.slice(0, maxChars) + '…';
 }
 
 function sanitizeArgs(args) {
@@ -38,14 +75,14 @@ function sanitizeArgs(args) {
     for (const key of DETAILED_ARG_KEYS) {
       if (Object.hasOwn(args, key)) {
         const val = args[key];
-        summary[key] = typeof val === 'string' ? truncateText(val, DETAILED_MAX_CHARS) : val;
+        summary[key] = typeof val === 'string' ? truncateText(val, DETAILED_MAX_CHARS) : maskValue(val);
       }
     }
     return Object.keys(summary).length > 0 ? summary : undefined;
   }
   const serialized = JSON.stringify(args);
   return serialized.length <= DIAGNOSTIC_MAX_CHARS
-    ? args
+    ? maskValue(args)
     : { truncated: truncateText(serialized, DIAGNOSTIC_MAX_CHARS) };
 }
 

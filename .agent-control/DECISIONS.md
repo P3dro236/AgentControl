@@ -105,3 +105,25 @@ Este documento registra **apenas** decisões de arquitetura, produto e processo 
 - **Decisão:** Implementar histórico analítico, comparação lado a lado de execuções, relatórios Markdown e planos de melhoria baseados em evidências diretamente sobre `node:sqlite` (`schemaVersion = 3`, zero novas migrações e zero novas dependências), reutilizando os índices da migração `0002_event_core` e `json_valid`/`json_type`/`json_extract`. Preservar **retenção indefinida por padrão** (nunca excluir histórico automaticamente), expondo tamanho em disco (`sqlite` + `-wal` + `-shm`), exportação local atômica (`.tmp` exclusivo `O_CREAT | O_EXCL | NOFOLLOW_FLAG` + `renameSync`) para relatórios `.md` e backups `.json` em streaming, e exclusão explícita de sessões com `confirmed === true` (removendo eventos + sessão em transação e preservando `ingestion_cursors` para evitar reimportação silenciosa). Limitar varreduras analíticas aos `25.000` eventos mais recentes no recorte (`ORDER BY occurred_at DESC, rowid_seq DESC LIMIT ?`, filtrando por data via subconsulta indexada em `sessions` e `session_id IS NULL`), sinalizando truncamento global e `eventsOmittedByTruncation` por sessão. Manter fora de escopo tokens/custo estimado, métricas de desempenho de skills e replay animado.
 - **Justificativa:** Garante previsibilidade de memória e latência em projetos com milhares de eventos sem sacrificar retenção local-first, sem migrações desnecessárias e sem introduzir dados estimados ou dependências extras.
 - **Referências:** [ADR-0012](../docs/decisoes/ADR-0012-historico-analitico-comparacao-e-retencao.md), [docs/dados/persistencia-local.md](../docs/dados/persistencia-local.md), [docs/testes/estrategia.md](../docs/testes/estrategia.md).
+
+## DEC-018 — Captura Passiva de Claude Code e Codex (Fase 8)
+- **Status:** Confirmada
+- **Decisão:** Observar Claude Code e Codex apenas pela leitura dos transcripts locais, após autorização por projeto, sem hooks, regras ou escrita em arquivos.
+- **Justificativa:** Os transcripts já contêm ferramentas, arquivos e vínculos de subagentes. Hooks acrescentariam alteração de configuração sem dados novos relevantes.
+- **Referências:** [ADR-0013](../docs/decisoes/ADR-0013-captura-passiva-claude-code-e-codex.md).
+
+## DEC-019 — Transcripts como Fonte Principal, Captura em Tempo Real e Máscara de Segredos
+- **Status:** Confirmada
+- **Decisão:** As ferramentas do Antigravity vêm do transcript. A leitura dos três harnesses usa ciclos curtos com limite de tempo, e segredos reconhecíveis são ocultados antes de gravar.
+- **Referências:** [ADR-0014](../docs/decisoes/ADR-0014-transcripts-como-fonte-principal-e-captura-em-tempo-real.md).
+
+## DEC-020 — Handoff entre Harnesses como Direção do Roadmap
+- **Status:** Direção confirmada pelo mantenedor em 2026-12-22. Desenho técnico pendente de ADR, sem implementação.
+- **Decisão:** A Fase 9 busca fazer ferramentas diferentes colaborarem: uma planeja, outra implementa e outra revisa, com devolução quando necessário.
+- **Consequências:** Contraria o limite da DEC-005 de não iniciar sessões. Até o novo ADR ser aceito, a DEC-005 continua valendo.
+- **Referências:** [handoff-entre-harnesses.md](../docs/produto/handoff-entre-harnesses.md).
+
+## DEC-021 — README por Branch e Fluxo de Integração
+- **Status:** Confirmada pelo mantenedor em 2026-12-22
+- **Decisão:** O README da `main` apresenta e ensina a usar o produto. O da `staging` orienta quem desenvolve. O trabalho entra na `staging` e segue para a `main` por pull request, preservando o README da `main`.
+- **Referências:** [CONTRIBUTING.md](../CONTRIBUTING.md).

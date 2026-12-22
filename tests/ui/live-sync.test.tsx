@@ -10,6 +10,19 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/app/App';
 import type { AgentControlBridge } from '../../src/shared/ipc/contracts';
 
+/** Só o Antigravity está habilitado; os demais harnesses respondem sem integração. */
+function onlyAntigravityStatus(result: { ok: true; data: object }) {
+  return vi
+    .fn()
+    .mockImplementation((harness: string) =>
+      Promise.resolve(
+        harness === 'antigravity'
+          ? result
+          : { ...result, data: { ...result.data, integration: null } },
+      ),
+    );
+}
+
 function createLiveSyncBridge(
   overrides: Partial<AgentControlBridge> = {},
 ): AgentControlBridge {
@@ -46,12 +59,13 @@ function createLiveSyncBridge(
       ],
     }),
     registerProject: noopOk,
+    relocateProject: vi.fn(),
     pickDirectory: vi
       .fn()
       .mockResolvedValue({ ok: true, data: { canceled: true } }),
     listSessions: vi.fn().mockResolvedValue({ ok: true, data: [] }),
     queryEvents: vi.fn().mockResolvedValue({ ok: true, data: [] }),
-    getAntigravityStatus: vi.fn().mockResolvedValue({
+    getIntegrationStatus: onlyAntigravityStatus({
       ok: true,
       data: {
         detection: {
@@ -80,9 +94,9 @@ function createLiveSyncBridge(
         },
       },
     }),
-    previewAntigravityConfiguration: noopOk,
-    configureAntigravity: noopOk,
-    syncAntigravity: vi.fn().mockResolvedValue({
+    previewIntegration: noopOk,
+    configureIntegration: noopOk,
+    syncIntegration: vi.fn().mockResolvedValue({
       ok: true,
       data: {
         eventsAccepted: 0,
@@ -92,7 +106,7 @@ function createLiveSyncBridge(
         warnings: [],
       },
     }),
-    uninstallAntigravity: noopOk,
+    uninstallIntegration: noopOk,
     getSessionGraph: vi.fn().mockResolvedValue({
       ok: true,
       data: {
@@ -246,7 +260,7 @@ describe('useLiveCaptureSync (Fase A)', () => {
 
     setBridge(
       createLiveSyncBridge({
-        syncAntigravity: syncMock,
+        syncIntegration: syncMock,
         queryEvents: queryEventsMock,
       }),
     );
@@ -256,17 +270,19 @@ describe('useLiveCaptureSync (Fase A)', () => {
 
     // Integração ativa: indicador exibe "Ao vivo"
     const indicator = screen.getByRole('button', {
-      name: 'Captura automática ativa. Clique para pausar',
+      name: 'Ao vivo: Captura automática ativa. Clique para pausar',
     });
     expect(indicator.textContent).toContain('Ao vivo');
     const initialQueryCount = queryEventsMock.mock.calls.length;
 
-    // 1. Disparo automático após 4000ms
+    // 1. O primeiro disparo não espera o intervalo
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(4000);
+      await vi.advanceTimersByTimeAsync(0);
     });
     expect(syncMock).toHaveBeenCalledTimes(1);
-    expect(syncMock).toHaveBeenCalledWith({ projectId: 'proj-live' });
+    expect(syncMock).toHaveBeenCalledWith('antigravity', {
+      projectId: 'proj-live',
+    });
     // eventsAccepted > 0 dispara recarregamento de detalhes do projeto
     expect(queryEventsMock.mock.calls.length).toBeGreaterThan(
       initialQueryCount,
@@ -289,14 +305,14 @@ describe('useLiveCaptureSync (Fase A)', () => {
       document.dispatchEvent(new Event('visibilitychange'));
     });
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(4000);
+      await vi.advanceTimersByTimeAsync(0);
     });
     expect(syncMock).toHaveBeenCalledTimes(2);
 
     // 3. Pausa e retomada manual clicando no indicador da topbar
     fireEvent.click(indicator);
     const pausedBtn = screen.getByRole('button', {
-      name: 'Captura pausada. Clique para retomar',
+      name: 'Pausado: Captura pausada. Clique para retomar',
     });
     expect(pausedBtn.textContent).toContain('Pausado');
 
@@ -309,12 +325,97 @@ describe('useLiveCaptureSync (Fase A)', () => {
     fireEvent.click(pausedBtn);
     expect(
       screen.getByRole('button', {
-        name: 'Captura automática ativa. Clique para pausar',
+        name: 'Ao vivo: Captura automática ativa. Clique para pausar',
       }).textContent,
     ).toContain('Ao vivo');
 
     await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(syncMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('sincroniza todas as capturas habilitadas e uma falha nao bloqueia as demais', async () => {
+    vi.useFakeTimers();
+    const syncMock = vi
+      .fn()
+      .mockImplementation((harness: string) =>
+        harness === 'codex'
+          ? Promise.reject(new Error('falha'))
+          : Promise.resolve({ ok: true, data: { eventsAccepted: 1 } }),
+      );
+    const queryEventsMock = vi.fn().mockResolvedValue({ ok: true, data: [] });
+    setBridge(
+      createLiveSyncBridge({
+        getIntegrationStatus: vi.fn().mockImplementation((harness: string) =>
+          Promise.resolve({
+            ok: true,
+            data: { integration: harness === 'antigravity' ? null : {} },
+          }),
+        ),
+        syncIntegration: syncMock,
+        queryEvents: queryEventsMock,
+      }),
+    );
+    render(<App />);
+    await flushMicrotasks();
+    const initialQueryCount = queryEventsMock.mock.calls.length;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(syncMock.mock.calls).toEqual([
+      ['claude-code', { projectId: 'proj-live' }],
+      ['codex', { projectId: 'proj-live' }],
+    ]);
+    expect(queryEventsMock.mock.calls.length).toBeGreaterThan(
+      initialQueryCount,
+    );
+
+    // A captura saudável segue no ritmo ativo de 1s; a que falhou espera 8s.
+    syncMock.mockClear();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(syncMock.mock.calls.map(([harness]) => harness)).toEqual([
+      'claude-code',
+      'claude-code',
+      'claude-code',
+      'claude-code',
+      'claude-code',
+    ]);
+    await act(async () => {
       await vi.advanceTimersByTimeAsync(4000);
+    });
+    expect(
+      syncMock.mock.calls.filter(([harness]) => harness === 'codex'),
+    ).toHaveLength(1);
+  });
+
+  it('continua logo a importação pendente e desacelera quando não há novidades', async () => {
+    vi.useFakeTimers();
+    setDocumentHidden(false);
+    const syncMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        data: { eventsAccepted: 5, hasPendingData: true },
+      })
+      .mockResolvedValue({ ok: true, data: { eventsAccepted: 0 } });
+    setBridge(createLiveSyncBridge({ syncIntegration: syncMock }));
+    render(<App />);
+    await flushMicrotasks();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    expect(syncMock).toHaveBeenCalledTimes(2);
+
+    // Depois de 30s sem eventos novos, volta ao intervalo de 3s.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(40_000);
+    });
+    syncMock.mockClear();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(9000);
     });
     expect(syncMock).toHaveBeenCalledTimes(3);
   });
@@ -331,13 +432,13 @@ describe('useLiveCaptureSync (Fase A)', () => {
         }),
     );
 
-    setBridge(createLiveSyncBridge({ syncAntigravity: syncMock }));
+    setBridge(createLiveSyncBridge({ syncIntegration: syncMock }));
 
     render(<App />);
     await flushMicrotasks();
 
     const indicator = screen.getByRole('button', {
-      name: 'Captura automática ativa. Clique para pausar',
+      name: 'Ao vivo: Captura automática ativa. Clique para pausar',
     });
     expect(indicator.textContent).toContain('Ao vivo');
     expect(indicator.classList.contains('live-sync-btn--live')).toBe(true);
@@ -392,23 +493,23 @@ describe('useLiveCaptureSync (Fase A)', () => {
         },
       });
 
-    setBridge(createLiveSyncBridge({ syncAntigravity: syncMock }));
+    setBridge(createLiveSyncBridge({ syncIntegration: syncMock }));
     render(<App />);
     await flushMicrotasks();
 
     // Dispara 1º sync (em voo).
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(4000);
+      await vi.advanceTimersByTimeAsync(0);
     });
     expect(syncMock).toHaveBeenCalledTimes(1);
 
     // Pausa e retoma rapidamente enquanto o 1º sync ainda está em voo.
     const pauseBtn = screen.getByRole('button', {
-      name: 'Captura automática ativa. Clique para pausar',
+      name: 'Ao vivo: Captura automática ativa. Clique para pausar',
     });
     fireEvent.click(pauseBtn);
     const resumeBtn = screen.getByRole('button', {
-      name: 'Captura pausada. Clique para retomar',
+      name: 'Pausado: Captura pausada. Clique para retomar',
     });
     fireEvent.click(resumeBtn);
 
@@ -418,7 +519,7 @@ describe('useLiveCaptureSync (Fase A)', () => {
     });
     expect(syncMock).toHaveBeenCalledTimes(1);
 
-    // Finaliza 1º sync e avança 4s -> deve disparar 2º sync automaticamente!
+    // Finaliza 1º sync e avança 1s -> deve disparar 2º sync automaticamente!
     await act(async () => {
       resolveFirst?.({
         ok: true,
@@ -433,7 +534,7 @@ describe('useLiveCaptureSync (Fase A)', () => {
       await Promise.resolve();
     });
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(4000);
+      await vi.advanceTimersByTimeAsync(1000);
     });
     expect(syncMock).toHaveBeenCalledTimes(2);
   });

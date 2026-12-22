@@ -1,10 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import { IPC_CHANNELS } from '../shared/ipc/channels';
+import { INTEGRATION_CHANNELS, IPC_CHANNELS } from '../shared/ipc/channels';
 import type {
   AgentControlBridge,
-  AntigravityConfigurePayload,
-  AntigravityPreviewPayload,
-  AntigravityProjectPayload,
   CancelAiRequestPayload,
   CancelSkillsTerminalPayload,
   CompareHistorySessionsPayload,
@@ -26,6 +23,10 @@ import type {
   GetSessionGraphPayload,
   GraphLayoutPreferencePayload,
   ImportSkillPayload,
+  IntegrationConfigurePayload,
+  IntegrationHarnessId,
+  IntegrationPreviewPayload,
+  IntegrationProjectPayload,
   ListAiModelsPayload,
   ListProjectFilesPayload,
   ListSessionsPayload,
@@ -34,6 +35,7 @@ import type {
   ReadContextFilePayload,
   ReadSkillPayload,
   RegisterProjectPayload,
+  RelocateProjectPayload,
   RunSkillsTerminalPayload,
   SearchHistoryEventsPayload,
   SetAiConfigPayload,
@@ -54,27 +56,33 @@ const agentControlBridge: AgentControlBridge = {
   listProjects: () => ipcRenderer.invoke(IPC_CHANNELS.PROJECTS_LIST),
   registerProject: (payload: RegisterProjectPayload) =>
     ipcRenderer.invoke(IPC_CHANNELS.PROJECTS_REGISTER, payload),
+  relocateProject: (payload: RelocateProjectPayload) =>
+    ipcRenderer.invoke(IPC_CHANNELS.PROJECTS_RELOCATE, payload),
   pickDirectory: () => ipcRenderer.invoke(IPC_CHANNELS.PROJECTS_PICK_DIRECTORY),
   listSessions: (payload: ListSessionsPayload) =>
     ipcRenderer.invoke(IPC_CHANNELS.SESSIONS_LIST, payload),
   queryEvents: (payload: QueryEventsPayload) =>
     ipcRenderer.invoke(IPC_CHANNELS.EVENTS_QUERY, payload),
-  getAntigravityStatus: (payload: AntigravityProjectPayload) =>
-    ipcRenderer.invoke(IPC_CHANNELS.INTEGRATIONS_ANTIGRAVITY_STATUS, payload),
-  previewAntigravityConfiguration: (payload: AntigravityPreviewPayload) =>
-    ipcRenderer.invoke(IPC_CHANNELS.INTEGRATIONS_ANTIGRAVITY_PREVIEW, payload),
-  configureAntigravity: (payload: AntigravityConfigurePayload) =>
-    ipcRenderer.invoke(
-      IPC_CHANNELS.INTEGRATIONS_ANTIGRAVITY_CONFIGURE,
-      payload,
-    ),
-  syncAntigravity: (payload: AntigravityProjectPayload) =>
-    ipcRenderer.invoke(IPC_CHANNELS.INTEGRATIONS_ANTIGRAVITY_SYNC, payload),
-  uninstallAntigravity: (payload: AntigravityProjectPayload) =>
-    ipcRenderer.invoke(
-      IPC_CHANNELS.INTEGRATIONS_ANTIGRAVITY_UNINSTALL,
-      payload,
-    ),
+  getIntegrationStatus: (
+    harness: IntegrationHarnessId,
+    payload: IntegrationProjectPayload,
+  ) => ipcRenderer.invoke(INTEGRATION_CHANNELS[harness].status, payload),
+  previewIntegration: (
+    harness: IntegrationHarnessId,
+    payload: IntegrationPreviewPayload,
+  ) => ipcRenderer.invoke(INTEGRATION_CHANNELS[harness].preview, payload),
+  configureIntegration: (
+    harness: IntegrationHarnessId,
+    payload: IntegrationConfigurePayload,
+  ) => ipcRenderer.invoke(INTEGRATION_CHANNELS[harness].configure, payload),
+  syncIntegration: (
+    harness: IntegrationHarnessId,
+    payload: IntegrationProjectPayload,
+  ) => ipcRenderer.invoke(INTEGRATION_CHANNELS[harness].sync, payload),
+  uninstallIntegration: (
+    harness: IntegrationHarnessId,
+    payload: IntegrationProjectPayload,
+  ) => ipcRenderer.invoke(INTEGRATION_CHANNELS[harness].uninstall, payload),
   getSessionGraph: (payload: GetSessionGraphPayload) =>
     ipcRenderer.invoke(IPC_CHANNELS.SESSIONS_GET_GRAPH, payload),
   getGraphLayout: () =>

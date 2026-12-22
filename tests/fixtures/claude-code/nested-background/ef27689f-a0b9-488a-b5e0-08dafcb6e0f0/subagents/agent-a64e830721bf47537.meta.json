@@ -1,0 +1,14 @@
+{
+  "agentType": "general-purpose",
+  "isBuiltIn": true,
+  "description": "Neto",
+  "toolUseId": "toolu_m2yzxhtpajc",
+  "parentAgentId": "a7f3db0b42d2c6612",
+  "spawnDepth": 2,
+  "requestShape": "foreground",
+  "requestNonInteractive": true,
+  "model": "claude-sonnet-5-6",
+  "modelNotNamed": true,
+  "pickedEffortModel": "claude-sonnet-5-6",
+  "finished": true
+}

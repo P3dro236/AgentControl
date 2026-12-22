@@ -30,7 +30,7 @@ Desenvolvedores de software que utilizam agentes/harnesses de programação loca
 
 ## Não Objetivos Explícitos
 
-- Iniciar sessões ou enviar tarefas aos harnesses.
+- Iniciar sessões ou enviar tarefas aos harnesses. Vale até a Fase 9, que propõe o [handoff entre harnesses](../docs/produto/handoff-entre-harnesses.md) mediante novo ADR.
 - Aprovação, política de execução ou gestão de permissões próprias.
 - Substituir a segurança do harness.
 - Serviço remoto, conta, telemetria, sincronização ou colaboração multiusuário.

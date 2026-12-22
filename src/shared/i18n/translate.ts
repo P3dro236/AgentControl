@@ -75,7 +75,7 @@ export function formatDurationMsLocale(
   }
   const totalTenths = Math.round(durationMs / 100);
   if (totalTenths < 600) {
-    return `${(totalTenths / 10).toFixed(1)} s`;
+    return `${formatDecimal(locale, totalTenths / 10, 1)} s`;
   }
   const totalSeconds = Math.round(durationMs / 1_000);
   const minutes = Math.floor(totalSeconds / 60);
@@ -193,8 +193,15 @@ export function getDetailProfileSummary(
   locale: AppLocaleId,
   id: string,
   fallback: string,
+  localTranscript = false,
 ): string {
   if (locale === 'en-US') {
+    if (localTranscript && id === 'detailed') {
+      return 'Message and tool summaries. No extra token cost.';
+    }
+    if (localTranscript && id === 'diagnostic') {
+      return 'Full payloads available in the local records. No extra token cost.';
+    }
     if (id === 'essential') {
       return 'Lifecycle, phases, agents, and tool metadata without full text.';
     }
@@ -257,7 +264,18 @@ export function getSessionStatusLabel(
         return status;
     }
   }
-  return status;
+  switch (status) {
+    case 'running':
+      return 'em execução';
+    case 'completed':
+      return 'concluída';
+    case 'failed':
+      return 'falhou';
+    case 'unknown':
+      return 'desconhecida';
+    default:
+      return status;
+  }
 }
 
 export function getActorKindLabel(locale: AppLocaleId, kind: string): string {

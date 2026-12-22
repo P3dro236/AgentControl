@@ -2,6 +2,31 @@
 
 Registro cronológico conciso de acontecimentos e marcos técnicos relevantes do projeto. **Não** transforme este arquivo em transcrição integral de conversas.
 
+## 2026-12-22 — Repositório preparado para contribuições
+- Contexto inicial para agentes em `AGENTS.md` e guia para pessoas em `CONTRIBUTING.md`.
+- `CURRENT_STATE.md` e `TODO.md` reescritos só com o que vale hoje; o detalhe das fases segue em `IMPLEMENTATION_HISTORY.md`.
+- Handoff entre harnesses entrou no roadmap como Fase 9, ainda sem código.
+
+## 2026-12-22 — Mensagens legíveis e autoria no nó do usuário
+- `cleanAgentMessageText` extrai o texto digitado do envelope de projeto do Claude Code e apresenta respostas a perguntas do Codex sem JSON. A limpeza vale também na exibição, então cobre eventos já gravados.
+- Títulos antigos gravados com a marcação são ignorados na leitura e derivados de novo do prompt.
+- No nó do usuário, as abas passaram a ser `Do usuário` e `Do agente`; `Recebidas/Enviadas` continua nos nós de agentes. Os dados do Codex já tinham a direção correta.
+
+## 2026-12-22 — Troca da pasta do projeto
+- `projects:relocate` mantém id, histórico e integrações; as pastas anteriores ficam em `previous_root_paths_json` (migração `v5`), para que sessões e caminhos antigos continuem reconhecidos.
+- Se a pasta já for de outro projeto, os dois podem ser unidos após confirmação. A união é recusada enquanto o outro tiver a integração do Antigravity, cujos hooks apontam para o id que deixaria de existir.
+- Versões anteriores do aplicativo não abrem um banco já migrado para `v5`.
+
+## 2026-12-22 — Lista de eventos por ferramenta
+- No primeiro teste no Windows, a aba do Claude Code mostrava eventos do Antigravity: a lista pedia os 100 eventos mais antigos do projeto, sem filtrar por ferramenta.
+- `events:query` aceita `harness` e `order`; `src/modules/monitoring/HarnessEventsSection.tsx` mostra os 100 eventos mais recentes da ferramenta selecionada.
+- O projeto testado apontava para uma pasta que foi movida, por isso nenhuma sessão correspondia; o painel agora avisa quando a pasta registrada não existe.
+
+## 2026-12-22 — Adaptadores Claude Code e Codex (Fase 8)
+- Formatos confirmados com execuções reais do Claude Code 2.1.354 e do Codex 0.179.0 contra um servidor de modelo simulado; registros anonimizados viraram fixtures de teste.
+- Criados a base `PassiveTranscriptAdapter`, os dois adaptadores, os canais IPC por harness, o seletor na interface e a captura ao vivo de várias integrações.
+- Aplicativo aberto no Linux com sessões das duas ferramentas: autorização, captura automática e fluxograma com subagente conferidos.
+
 ## 2026-12-18 — Integração Fase 6 na `main` e Conclusão da Fase 7 (Histórico e métricas)
 - `feat/phase-6-ai` integrada em `main` via fast-forward (`84ce1bc`, local, sem `push`); criada branch `feat/phase-7-history`.
 - Documentado `ADR-0012` (histórico analítico, comparação de execuções, política de retenção indefinida com controles locais e estratégia de volume); implementados `history-analytics.ts`, `history-reports.ts`, `HistoryRepositoryPort`, casos de uso de histórico, `SqliteHistoryRepository` (`node:sqlite`, `schemaVersion = 3`, `json_valid`, subconsulta indexada por data, `25.000` eventos mais recentes, escape `LIKE`, tamanho SQLite e exclusão transacional sem órfãos), `event-row-mapper.ts`, `safe-export-writer.ts` (escrita atômica `.tmp` + `renameSync` para `.md`/`.json`), 7 canais IPC invoke (`history:*`, total 53 invoke + 1 push, `54` métodos no bridge), `HistoryWorkspacePanel` + seções extraídas, `HistoryIcon`, filtro rápido em `ProjectsRail`, aba `Histórico` e tag `Fase 7` (todos os 12 módulos arquiteturais ativos; zero novas dependências).

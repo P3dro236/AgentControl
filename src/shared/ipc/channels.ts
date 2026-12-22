@@ -2,6 +2,7 @@ export const IPC_CHANNELS = {
   SYSTEM_GET_STATUS: 'system:get-status',
   PROJECTS_LIST: 'projects:list',
   PROJECTS_REGISTER: 'projects:register',
+  PROJECTS_RELOCATE: 'projects:relocate',
   PROJECTS_PICK_DIRECTORY: 'projects:pick-directory',
   SESSIONS_LIST: 'sessions:list',
   EVENTS_QUERY: 'events:query',
@@ -10,6 +11,16 @@ export const IPC_CHANNELS = {
   INTEGRATIONS_ANTIGRAVITY_CONFIGURE: 'integrations:antigravity:configure',
   INTEGRATIONS_ANTIGRAVITY_SYNC: 'integrations:antigravity:sync',
   INTEGRATIONS_ANTIGRAVITY_UNINSTALL: 'integrations:antigravity:uninstall',
+  INTEGRATIONS_CLAUDE_CODE_STATUS: 'integrations:claude-code:status',
+  INTEGRATIONS_CLAUDE_CODE_PREVIEW: 'integrations:claude-code:preview',
+  INTEGRATIONS_CLAUDE_CODE_CONFIGURE: 'integrations:claude-code:configure',
+  INTEGRATIONS_CLAUDE_CODE_SYNC: 'integrations:claude-code:sync',
+  INTEGRATIONS_CLAUDE_CODE_UNINSTALL: 'integrations:claude-code:uninstall',
+  INTEGRATIONS_CODEX_STATUS: 'integrations:codex:status',
+  INTEGRATIONS_CODEX_PREVIEW: 'integrations:codex:preview',
+  INTEGRATIONS_CODEX_CONFIGURE: 'integrations:codex:configure',
+  INTEGRATIONS_CODEX_SYNC: 'integrations:codex:sync',
+  INTEGRATIONS_CODEX_UNINSTALL: 'integrations:codex:uninstall',
   SESSIONS_GET_GRAPH: 'sessions:get-graph',
   PREFERENCES_GET_GRAPH_LAYOUT: 'preferences:get-graph-layout',
   PREFERENCES_SET_GRAPH_LAYOUT: 'preferences:set-graph-layout',
@@ -60,3 +71,28 @@ export const IPC_CHANNELS = {
 } as const;
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS];
+
+/** Canais por harness. O preload só alcança os canais deste mapa fechado. */
+export const INTEGRATION_CHANNELS = {
+  antigravity: {
+    status: IPC_CHANNELS.INTEGRATIONS_ANTIGRAVITY_STATUS,
+    preview: IPC_CHANNELS.INTEGRATIONS_ANTIGRAVITY_PREVIEW,
+    configure: IPC_CHANNELS.INTEGRATIONS_ANTIGRAVITY_CONFIGURE,
+    sync: IPC_CHANNELS.INTEGRATIONS_ANTIGRAVITY_SYNC,
+    uninstall: IPC_CHANNELS.INTEGRATIONS_ANTIGRAVITY_UNINSTALL,
+  },
+  'claude-code': {
+    status: IPC_CHANNELS.INTEGRATIONS_CLAUDE_CODE_STATUS,
+    preview: IPC_CHANNELS.INTEGRATIONS_CLAUDE_CODE_PREVIEW,
+    configure: IPC_CHANNELS.INTEGRATIONS_CLAUDE_CODE_CONFIGURE,
+    sync: IPC_CHANNELS.INTEGRATIONS_CLAUDE_CODE_SYNC,
+    uninstall: IPC_CHANNELS.INTEGRATIONS_CLAUDE_CODE_UNINSTALL,
+  },
+  codex: {
+    status: IPC_CHANNELS.INTEGRATIONS_CODEX_STATUS,
+    preview: IPC_CHANNELS.INTEGRATIONS_CODEX_PREVIEW,
+    configure: IPC_CHANNELS.INTEGRATIONS_CODEX_CONFIGURE,
+    sync: IPC_CHANNELS.INTEGRATIONS_CODEX_SYNC,
+    uninstall: IPC_CHANNELS.INTEGRATIONS_CODEX_UNINSTALL,
+  },
+} as const;

@@ -85,8 +85,13 @@ export function GraphInspectorPanel({
     if (actorToolNodes.some((t) => t.failedCount > 0)) {
       return 'tools';
     }
+    // No nó do usuário, o que ele escreveu vem antes das respostas.
+    const isUser = graph.actors.some(
+      (a) => a.id === selection.id && a.kind === 'user',
+    );
     // Recebidas primeiro: é a tarefa que o agente recebeu.
     if (
+      !isUser &&
       graph.messages.some(
         (m) => m.toNodeId === selection.id && m.fromNodeId !== selection.id,
       )
@@ -272,18 +277,28 @@ export function GraphInspectorPanel({
     : actor.toolInvocationCount;
 
   // Abas vazias não são exibidas: menos alvos de clique sem esconder dados.
+  // "Recebidas/Enviadas" só é claro do ponto de vista de um agente; no nó do
+  // usuário as abas dizem quem escreveu.
+  const isUserNode = actor.kind === 'user';
+  const receivedTab = [
+    'received',
+    t(isUserNode ? 'inspector.tab.fromAgent' : 'inspector.tab.received', {
+      count: receivedMessages.length,
+    }),
+    receivedMessages.length,
+  ] as const;
+  const sentTab = [
+    'sent',
+    t(isUserNode ? 'inspector.tab.fromUser' : 'inspector.tab.sent', {
+      count: sentMessages.length,
+    }),
+    sentMessages.length,
+  ] as const;
   const tabs: readonly (readonly [InspectorTab, string])[] = (
     [
-      [
-        'received',
-        t('inspector.tab.received', { count: receivedMessages.length }),
-        receivedMessages.length,
-      ],
-      [
-        'sent',
-        t('inspector.tab.sent', { count: sentMessages.length }),
-        sentMessages.length,
-      ],
+      ...(isUserNode
+        ? ([sentTab, receivedTab] as const)
+        : ([receivedTab, sentTab] as const)),
       [
         'tools',
         t('inspector.tab.tools', { count: toolInvocationTotal }),

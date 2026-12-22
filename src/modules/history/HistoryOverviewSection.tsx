@@ -325,21 +325,21 @@ export function HistoryOverviewSection({
                           </button>
                           <button
                             type="button"
-                            className="rail-action-btn"
+                            className="rail-action-btn rail-action-btn--quiet"
                             onClick={() => onSelectBase(s.id)}
                           >
                             {t('history.baseA')}
                           </button>
                           <button
                             type="button"
-                            className="rail-action-btn"
+                            className="rail-action-btn rail-action-btn--quiet"
                             onClick={() => onSelectCandidate(s.id)}
                           >
                             {t('history.compareB')}
                           </button>
                           <button
                             type="button"
-                            className="rail-action-btn"
+                            className="rail-action-btn rail-action-btn--quiet rail-action-btn--danger"
                             onClick={() => onRequestDelete(s.id)}
                           >
                             {t('common.delete')}

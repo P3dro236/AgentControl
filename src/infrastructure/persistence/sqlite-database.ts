@@ -3,7 +3,8 @@ import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 const IN_MEMORY_PATH = ':memory:';
-const BUSY_TIMEOUT_MS = 5000;
+/** Curto porque o SQLite síncrono congela a interface enquanto espera outro processo. */
+const BUSY_TIMEOUT_MS = 1500;
 
 export class SqliteDatabase {
   readonly #connection: DatabaseSync;

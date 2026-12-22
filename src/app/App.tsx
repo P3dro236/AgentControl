@@ -31,6 +31,7 @@ import { LocaleProvider, translate } from '../shared/i18n';
 import type {
   AppThemeId,
   GraphLayoutId,
+  IntegrationHarnessId,
   PersistedEvent,
   ProjectRecord,
   SessionGraphModel,
@@ -102,6 +103,18 @@ function writeStoredTheme(theme: AppThemeId): void {
   }
 }
 
+function applyThemeToDocument(theme: AppThemeId): void {
+  const root = document.documentElement;
+  if (root.dataset.theme === theme) {
+    return;
+  }
+  root.classList.add('theme-switching');
+  root.dataset.theme = theme;
+  // A leitura força o recálculo das cores enquanto as transições estão desligadas.
+  void root.offsetHeight;
+  root.classList.remove('theme-switching');
+}
+
 function readStoredLocale(): AppLocaleId {
   try {
     return parseAppLocale(window.localStorage.getItem(APP_LOCALE_STORAGE_KEY));
@@ -118,6 +131,8 @@ function writeStoredLocale(locale: AppLocaleId): void {
   }
 }
 
+const DEFAULT_CAPTURE_HARNESS: IntegrationHarnessId = 'antigravity';
+
 export function App() {
   const [railOpen, setRailOpen] = useState<boolean>(readInitialRailOpen);
   const [rightSidebarWidth, setRightSidebarWidth] = useState(0);
@@ -133,13 +148,22 @@ export function App() {
     useState<OptionsCategory>('capture');
   const [optionsOpenSignal, setOptionsOpenSignal] = useState(0);
   const [integrationVersion, setIntegrationVersion] = useState(0);
+  const [captureHarnessChoices, setCaptureHarnessChoices] = useState<
+    Readonly<Record<string, IntegrationHarnessId>>
+  >({});
   const [statusState, setStatusState] = useState<StatusLoadState>({
     kind: 'loading',
   });
   const [projects, setProjects] = useState<readonly ProjectRecord[]>([]);
+  const [projectsState, setProjectsState] = useState<
+    'loading' | 'ready' | 'error'
+  >('loading');
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(
     null,
   );
+  const [detailsLoadedProjectId, setDetailsLoadedProjectId] = useState<
+    string | null
+  >(null);
   const [sessions, setSessions] = useState<readonly SessionRecord[]>([]);
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(
     null,
@@ -366,6 +390,14 @@ export function App() {
       if (sessionsRes.ok) {
         const nextSessions = sessionsRes.data;
         setSessions(nextSessions);
+        if (
+          nextSessions.length > 0 &&
+          !selectedSessionIdRef.current &&
+          !manualEmptySessionRef.current
+        ) {
+          // A primeira sessão será escolhida abaixo; evita um quadro de estado vazio antes do grafo.
+          setGraphLoading(true);
+        }
         if (!manualEmptySessionRef.current) {
           setSelectedSessionId((current) => {
             if (
@@ -400,10 +432,11 @@ export function App() {
       setEvents([]);
       setProjectError(translate(localeRef.current, 'shell.errorLoadSessions'));
     }
+    setDetailsLoadedProjectId(projectId);
   }, []);
 
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
+    applyThemeToDocument(theme);
   }, [theme]);
 
   useEffect(() => {
@@ -419,6 +452,7 @@ export function App() {
         kind: 'error',
         message: translate(localeRef.current, 'shell.errorIpcUnavailable'),
       });
+      setProjectsState('error');
       return undefined;
     }
 
@@ -489,9 +523,11 @@ export function App() {
           return;
         }
         if (!result.ok) {
+          setProjectsState('error');
           setProjectError(result.error.message);
           return;
         }
+        setProjectsState('ready');
         setProjects(result.data);
         const first = result.data[0];
         if (first) {
@@ -500,6 +536,7 @@ export function App() {
       })
       .catch(() => {
         if (active) {
+          setProjectsState('error');
           setProjectError(
             translate(localeRef.current, 'shell.errorLoadProjects'),
           );
@@ -551,6 +588,7 @@ export function App() {
     setGraph(null);
     setGraphLoading(false);
     graphRequestIdRef.current += 1;
+    setDetailsLoadedProjectId(null);
     setSelectedProjectId(projectId);
   }, []);
 
@@ -593,7 +631,7 @@ export function App() {
     themeModifiedByUserRef.current = true;
     setTheme(nextTheme);
     writeStoredTheme(nextTheme);
-    document.documentElement.dataset.theme = nextTheme;
+    applyThemeToDocument(nextTheme);
     const bridge = window.agentControl;
     if (!bridge) {
       return;
@@ -688,6 +726,7 @@ export function App() {
               ? 'history'
               : 'files';
       setActiveTab(targetTab);
+      setFocusedDiffPath(null);
       if (moduleId === 'create-skill') {
         setOpenCreateSkillSignal((n) => n + 1);
       }
@@ -714,6 +753,7 @@ export function App() {
         ? null
         : resolvedId;
       setSelectedSessionId(resolvedId);
+      setFocusedDiffPath(null);
       setActiveTab('graph');
     },
     [sessions],
@@ -797,6 +837,10 @@ export function App() {
 
   const handleLiveSynced = useCallback(
     (projectId: string) => {
+      // Uma resposta atrasada de outro projeto não pode substituir os dados do atual.
+      if (projectId !== selectedProjectIdRef.current) {
+        return;
+      }
       void loadProjectDetails(projectId);
       if (selectedSessionIdRef.current) {
         void loadSessionGraph(projectId, selectedSessionIdRef.current, {
@@ -812,10 +856,47 @@ export function App() {
     onSynced: handleLiveSynced,
   });
 
+  const chosenHarness = selectedProjectId
+    ? captureHarnessChoices[selectedProjectId]
+    : undefined;
+  const captureHarness =
+    chosenHarness ?? liveSync.harnesses[0] ?? DEFAULT_CAPTURE_HARNESS;
+  const captureHarnessReady =
+    chosenHarness !== undefined || liveSync.harnessesReady;
+
+  const handleCaptureHarnessChange = useCallback(
+    (harness: IntegrationHarnessId) => {
+      if (selectedProjectId) {
+        setCaptureHarnessChoices((current) => ({
+          ...current,
+          [selectedProjectId]: harness,
+        }));
+      }
+    },
+    [selectedProjectId],
+  );
+
   const handleIntegrationChanged = useCallback(() => {
+    // Mantém à vista a integração que acabou de mudar, mesmo ao desativá-la.
+    handleCaptureHarnessChange(captureHarness);
     setIntegrationVersion((n) => n + 1);
     liveSync.refreshIntegration();
-  }, [liveSync]);
+  }, [liveSync, captureHarness, handleCaptureHarnessChange]);
+
+  const handleProjectRelocated = useCallback(
+    (updated: ProjectRecord, mergedProjectId?: string) => {
+      setProjects((prev) =>
+        prev
+          .filter((item) => item.id !== mergedProjectId)
+          .map((item) => (item.id === updated.id ? updated : item)),
+      );
+      if (updated.id === selectedProjectIdRef.current) {
+        handleIntegrationChanged();
+        handleLiveSynced(updated.id);
+      }
+    },
+    [handleIntegrationChanged, handleLiveSynced],
+  );
 
   const handleLiveSyncClick = useCallback(() => {
     if (liveSync.state === 'manual') {
@@ -843,6 +924,11 @@ export function App() {
     loadSessionGraph,
   ]);
 
+  const graphPending =
+    graphLoading ||
+    projectsState === 'loading' ||
+    (selectedProjectId !== null &&
+      detailsLoadedProjectId !== selectedProjectId);
   const selectedProject =
     projects.find((item) => item.id === selectedProjectId) ?? null;
 
@@ -893,12 +979,16 @@ export function App() {
             selectedProject={selectedProject}
             events={events}
             graph={graph}
-            graphLoading={graphLoading}
+            graphLoading={graphPending}
             graphLayout={graphLayout}
             activeTab={activeTab}
             focusedDiffPath={focusedDiffPath}
             openCreateSkillSignal={openCreateSkillSignal}
             integrationVersion={integrationVersion}
+            captureHarness={captureHarness}
+            captureHarnessReady={captureHarnessReady}
+            onCaptureHarnessChange={handleCaptureHarnessChange}
+            onProjectRelocated={handleProjectRelocated}
             localeVersion={localeVersion}
             optionsOpen={optionsOpen}
             onToggleRail={toggleRail}
@@ -915,6 +1005,15 @@ export function App() {
             onInspectSessionInGraph={handleInspectSessionInGraph}
             onSessionDeleted={handleSessionDeleted}
             onOpenCaptureOptions={() => openOptions('capture')}
+            onAddFirstProject={
+              projectsState === 'ready' && projects.length === 0
+                ? () => {
+                    // O projeto novo e os erros de cadastro aparecem na barra lateral.
+                    setRailOpen(true);
+                    void handlePickProject();
+                  }
+                : undefined
+            }
           />
         </div>
 
@@ -1013,6 +1112,9 @@ export function App() {
           localeVersion={localeVersion}
           statusState={statusState}
           integrationVersion={integrationVersion}
+          captureHarness={captureHarness}
+          onCaptureHarnessChange={handleCaptureHarnessChange}
+          onProjectRelocated={handleProjectRelocated}
           onClose={closeOptions}
           onChangeGraphLayout={(layout) => void handleChangeGraphLayout(layout)}
           onChangeTheme={(nextTheme) => void handleChangeTheme(nextTheme)}

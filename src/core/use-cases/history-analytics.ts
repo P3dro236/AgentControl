@@ -12,6 +12,7 @@ import {
   type SessionComparisonReport,
 } from '../domain/history-analytics';
 import { type AppLocaleId, DEFAULT_APP_LOCALE } from '../domain/locale';
+import { listProjectRoots } from '../domain/project';
 import type {
   DeleteSessionResult,
   HistoryRepositoryPort,
@@ -82,7 +83,7 @@ export class GetProjectHistoryOverviewUseCase {
     return buildProjectAnalyticsOverview({
       projectId: project.id,
       projectName: project.name,
-      projectRootPath: project.rootPath,
+      projectRootPath: listProjectRoots(project),
       sessions,
       eventFacts: facts,
       filter,
@@ -163,7 +164,7 @@ export class CompareSessionsUseCase {
     return compareSessionExecutions({
       projectId: project.id,
       projectName: project.name,
-      projectRootPath: project.rootPath,
+      projectRootPath: listProjectRoots(project),
       baseSession,
       baseFacts: baseRes.facts,
       candidateSession,

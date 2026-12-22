@@ -3,11 +3,13 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
+  rmdirSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { basename, delimiter, dirname, join, resolve } from 'node:path';
 import {
   type ConfigurationFilePreview,
   type ConfigurationPreview,
@@ -19,6 +21,7 @@ import {
   DEFAULT_APP_LOCALE,
 } from '../../../core/domain/locale';
 import type { ProjectRecord } from '../../../core/domain/project';
+import { isRealDirectory } from '../transcript/source-files';
 import {
   buildCollectorScriptContent,
   buildDiagnosticRuleContent,
@@ -27,7 +30,8 @@ import {
 
 export const HOOK_ENTRY_KEY = 'agent-control-observer';
 const SAFE_PROJECT_ID_REGEX = /^[a-zA-Z0-9_-]+$/;
-const SHELL_META_REGEX = /["'`$&|;<>%!^\n\r]/;
+/** Caracteres que o shell interpreta mesmo entre aspas duplas; os demais são literais. */
+const SHELL_META_REGEX = /["`$!\n\r]|%[^%]+%/;
 
 export interface AntigravityPaths {
   readonly agentsDir: string;
@@ -87,6 +91,15 @@ function assertNotSymlinkIfExists(targetPath: string): void {
       `Operação bloqueada: caminho é um link simbólico (${targetPath}).`,
     );
   }
+}
+
+function isNodeOnPath(): boolean {
+  const executable = process.platform === 'win32' ? 'node.exe' : 'node';
+  return (process.env.PATH ?? '')
+    .split(delimiter)
+    .some(
+      (folder) => folder.length > 0 && existsSync(join(folder, executable)),
+    );
 }
 
 function buildHookCommand(collectorScriptPath: string): string {
@@ -228,6 +241,12 @@ export function previewAntigravityConfiguration(
       : profileSpec.tokenWarning
     : undefined;
 
+  const environmentWarning = isNodeOnPath()
+    ? undefined
+    : isEn
+      ? 'Node.js was not found on this computer. Without it Antigravity cannot run the hooks: sessions are still captured, but take up to 2 minutes to show as finished.'
+      : 'O Node.js não foi encontrado neste computador. Sem ele o Antigravity não executa os hooks: as sessões continuam sendo capturadas, mas levam até 2 minutos para aparecer como concluídas.';
+
   return {
     harness: 'antigravity',
     projectId: project.id,
@@ -235,6 +254,7 @@ export function previewAntigravityConfiguration(
     enableDiagnosticRule: includeRule,
     mayIncreaseTokens,
     ...(tokenWarning ? { tokenWarning } : {}),
+    ...(environmentWarning ? { environmentWarning } : {}),
     files,
     structuredPrompt: buildStructuredPrompt(
       project.name,
@@ -286,6 +306,12 @@ export function applyAntigravityConfiguration(
   assertNotSymlinkIfExists(paths.collectorScriptPath);
   assertOutputDirectoriesSafe(paths);
 
+  if (!isRealDirectory(resolve(project.rootPath))) {
+    throw new Error(
+      'A pasta do projeto não foi encontrada. Informe a pasta atual antes de ativar a integração.',
+    );
+  }
+
   const existingHooks = readExistingHooksObject(paths.hooksJsonPath);
   const preview = previewAntigravityConfiguration(
     project,
@@ -316,28 +342,55 @@ export function applyAntigravityConfiguration(
   return preview;
 }
 
-export function uninstallAntigravityConfiguration(
-  project: ProjectRecord,
-  dataDir: string,
-): void {
-  const paths = resolveAntigravityProjectPaths(project, dataDir);
-  assertNotSymlinkIfExists(resolve(project.rootPath));
+function assertProjectFilesSafe(paths: AntigravityPaths): void {
+  assertNotSymlinkIfExists(dirname(paths.agentsDir));
   assertNotSymlinkIfExists(paths.agentsDir);
   assertNotSymlinkIfExists(paths.hooksJsonPath);
   assertNotSymlinkIfExists(paths.hooksBackupPath);
   assertNotSymlinkIfExists(paths.rulesDir);
   assertNotSymlinkIfExists(paths.diagnosticRulePath);
-  assertNotSymlinkIfExists(paths.collectorScriptPath);
-  assertOutputDirectoriesSafe(paths);
+}
 
+function removeFileIfExists(path: string): void {
+  if (existsSync(path)) {
+    unlinkSync(path);
+  }
+}
+
+function removeDirectoryIfEmpty(path: string): void {
+  if (isRealDirectory(path) && readdirSync(path).length === 0) {
+    rmdirSync(path);
+  }
+}
+
+/** A cópia de segurança só é apagada quando o arquivo atual já é igual a ela. */
+function removeRedundantBackup(
+  paths: AntigravityPaths,
+  restoredHooks: Record<string, unknown>,
+): void {
+  if (!existsSync(paths.hooksBackupPath)) {
+    return;
+  }
+  let original: Record<string, unknown>;
+  try {
+    original = readExistingHooksObject(paths.hooksBackupPath);
+  } catch {
+    return;
+  }
+  if (JSON.stringify(original) === JSON.stringify(restoredHooks)) {
+    unlinkSync(paths.hooksBackupPath);
+  }
+}
+
+/** Desfaz na pasta do projeto o que a ativação criou, preservando os hooks de terceiros. */
+function removeProjectFiles(paths: AntigravityPaths): void {
+  assertProjectFilesSafe(paths);
   if (existsSync(paths.hooksJsonPath)) {
     const existing = readExistingHooksObject(paths.hooksJsonPath);
     if (HOOK_ENTRY_KEY in existing) {
       delete existing[HOOK_ENTRY_KEY];
-      const hasThirdPartyKeys = Object.keys(existing).length > 0;
-      if (hasThirdPartyKeys) {
+      if (Object.keys(existing).length > 0) {
         if (!existsSync(paths.hooksBackupPath)) {
-          assertNotSymlinkIfExists(paths.hooksBackupPath);
           copyFileSync(paths.hooksJsonPath, paths.hooksBackupPath);
         }
         writeFileSync(
@@ -348,19 +401,96 @@ export function uninstallAntigravityConfiguration(
       } else {
         unlinkSync(paths.hooksJsonPath);
       }
+      removeRedundantBackup(paths, existing);
     }
   }
+  removeFileIfExists(paths.diagnosticRulePath);
+  removeDirectoryIfEmpty(paths.rulesDir);
+  removeDirectoryIfEmpty(paths.agentsDir);
+}
 
-  if (existsSync(paths.diagnosticRulePath)) {
-    unlinkSync(paths.diagnosticRulePath);
+/** Uma pasta antiga pode ser hoje de outro projeto: só sai o hook que usa o coletor deste. */
+function removeHooksFromPreviousRoots(
+  project: ProjectRecord,
+  dataDir: string,
+): void {
+  for (const rootPath of project.previousRootPaths ?? []) {
+    const paths = resolveAntigravityProjectPaths(
+      { ...project, rootPath },
+      dataDir,
+    );
+    if (hasOwnHook(paths)) {
+      removeProjectFiles(paths);
+    }
   }
+}
 
-  if (existsSync(paths.collectorScriptPath)) {
-    unlinkSync(paths.collectorScriptPath);
+function hasOwnHook(paths: AntigravityPaths): boolean {
+  try {
+    assertProjectFilesSafe(paths);
+    const observerHook = readExistingHooksObject(paths.hooksJsonPath)[
+      HOOK_ENTRY_KEY
+    ];
+    return (JSON.stringify(observerHook) ?? '').includes(
+      basename(paths.collectorScriptPath),
+    );
+  } catch {
+    // Link simbólico ou arquivo ilegível na pasta antiga: nada é alterado nela, e a
+    // remoção na pasta atual não pode depender disso.
+    return false;
   }
+}
 
-  if (existsSync(paths.streamFilePath)) {
-    assertNotSymlinkIfExists(paths.streamFilePath);
-    unlinkSync(paths.streamFilePath);
+export function uninstallAntigravityConfiguration(
+  project: ProjectRecord,
+  dataDir: string,
+): void {
+  const paths = resolveAntigravityProjectPaths(project, dataDir);
+  assertNotSymlinkIfExists(paths.collectorScriptPath);
+  assertOutputDirectoriesSafe(paths);
+
+  removeProjectFiles(paths);
+  removeHooksFromPreviousRoots(project, dataDir);
+  removeFileIfExists(paths.collectorScriptPath);
+  removeFileIfExists(paths.streamFilePath);
+  removeFileIfExists(`${paths.streamFilePath}.rotated`);
+}
+
+/** Leva os hooks para a pasta atual do projeto e os retira das anteriores. */
+export function moveAntigravityHooks(
+  project: ProjectRecord,
+  dataDir: string,
+  profile: {
+    readonly detailProfile: DetailProfile;
+    readonly enableDiagnosticRule: boolean;
+  },
+): void {
+  applyAntigravityConfiguration(
+    project,
+    dataDir,
+    profile.detailProfile,
+    profile.enableDiagnosticRule,
+  );
+  removeHooksFromPreviousRoots(project, dataDir);
+}
+
+/** Regrava o coletor quando ele difere do gerado por esta versão do aplicativo. */
+export function refreshCollectorScript(
+  project: ProjectRecord,
+  dataDir: string,
+  detailProfile: DetailProfile,
+): void {
+  const paths = resolveAntigravityProjectPaths(project, dataDir);
+  if (!existsSync(paths.collectorScriptPath)) {
+    return;
+  }
+  assertNotSymlinkIfExists(paths.collectorScriptPath);
+  assertOutputDirectoriesSafe(paths);
+  const current = buildCollectorScriptContent(
+    paths.streamFilePath,
+    detailProfile,
+  );
+  if (readFileSync(paths.collectorScriptPath, 'utf8') !== current) {
+    writeFileSync(paths.collectorScriptPath, current, 'utf8');
   }
 }

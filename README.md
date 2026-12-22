@@ -1,212 +1,195 @@
 <div align="center">
   <img src="build/icon.png" alt="Ícone do Agent Control" width="112" height="112" />
   <h1>Agent Control</h1>
+  <p><strong>Veja o que seus agentes de programação estão fazendo.</strong></p>
   <p>
-    <strong>Observabilidade local-first para agentes de programação.</strong><br />
-    Visualize delegações multiagente em grafo, audite diffs reais via Git, organize memória operacional em Markdown, gerencie skills e compare execuções — tudo em um app desktop open source, offline e sem telemetria.
+    Aplicativo desktop gratuito e de código aberto para acompanhar o Claude Code, o Codex e o Antigravity.<br />
+    Tudo fica no seu computador.
   </p>
   <p>
-    <a href="#telas-do-aplicativo">Telas</a> ·
-    <a href="#criação-de-skills-a-partir-de-perguntas">Skills com IA</a> ·
-    <a href="#o-que-o-app-faz">Funcionalidades</a> ·
-    <a href="#como-executar">Começar</a> ·
-    <a href="#contribuindo">Contribuindo</a> ·
-    <a href="#arquitetura-e-privacidade">Arquitetura</a> ·
-    <a href="#licença">Licença MIT</a>
+    <a href="#instalar">Instalar</a> ·
+    <a href="#primeiros-passos">Primeiros passos</a> ·
+    <a href="#usar">Usar</a> ·
+    <a href="#privacidade">Privacidade</a> ·
+    <a href="#problemas-comuns">Problemas comuns</a> ·
+    <a href="#contribuir">Contribuir</a>
   </p>
 </div>
 
-> **Projeto open source aberto a contribuições:** o Agent Control é livre sob a [Licença MIT](LICENSE) e **está aberto a alterações, sugestões, correções e Pull Requests de outras pessoas**. Veja como participar na seção [Contribuindo](#contribuindo).
+![Fluxograma de uma sessão do Claude Code com um agente principal e três subagentes](docs/assets/screenshots/graph-dark.png)
 
-<p align="center">
-  <img src="docs/assets/screenshots/graph-dark.png" alt="Agent Control — Fluxograma multiagente no modo escuro com inspetor lateral do agente" />
-</p>
+Quando um agente chama outros agentes, fica difícil saber quem fez o quê, qual comando falhou e quais arquivos mudaram. O Agent Control lê os registros que essas ferramentas já gravam e monta um mapa da sessão, enquanto ela acontece ou depois.
 
----
+- **Fluxograma** de agentes e subagentes, com mensagens, ferramentas e erros.
+- **Arquivos alterados** e o diff de cada um.
+- **Histórico** com duração, falhas e comparação entre sessões.
+- **Memória e skills** em Markdown, para dar contexto aos agentes.
 
-## Por que o Agent Control existe?
+Interface em português e inglês, nos temas escuro e claro. As imagens deste README usam um projeto fictício.
 
-Fluxos com agentes e subagentes de código (incluindo swarms) facilmente viram uma caixa-preta: você vê o resultado final no editor, mas perde clareza sobre quem delegou o quê, quais comandos falharam antes de passar, quais arquivos realmente mudaram e qual contexto operacional está guiando a sessão.
+## Ferramentas compatíveis
 
-O **Agent Control** traz transparência total direto na sua máquina:
+| Ferramenta | Como é lida | O que muda no seu projeto |
+|---|---|---|
+| Claude Code | Registros locais de sessão | Nada |
+| Codex | Registros locais de sessão | Nada |
+| Antigravity | Registros locais e hooks | Cria ou atualiza `.agents/hooks.json`, com prévia e autorização |
 
-- **Sem backend, sem conta e sem nuvem:** eventos, banco SQLite, memória e skills permanecem locais.
-- **Sem eventos inventados:** cada dado exibido vem de hooks, transcripts ou Git reais — quando algo está incompleto, o app sinaliza explicitamente.
-- **Feito para uso diário de devs:** interface mineral focada em leitura rápida (modos Escuro e Claro), atalhos de teclado e empacotamento desktop simples.
+A leitura não gasta tokens. A única exceção é uma regra opcional do Antigravity, desligada por padrão.
 
----
+## Instalar
 
-## Telas do aplicativo
+Ainda não há um instalador pronto para baixar. Por enquanto, você gera o seu a partir do código, com três comandos.
 
-*Capturas reais da interface executada com um projeto demonstrativo fictício (`forge-api`).*
+**Você precisa de:** Windows 10 ou 11 de 64 bits, [Node.js](https://nodejs.org/) 22.15 ou mais recente e [Git](https://git-scm.com/).
 
-### Modo Claro Mineral e Mensagens Separadas (`Recebidas` / `Enviadas`)
-Alternância instantânea entre **Escuro (obsidiana mineral)** e **Claro (calcário quente)** com contraste WCAG AA, barras laterais redimensionáveis, fundo de mapa recessivo e inspetor enxuto com ferramentas agrupadas e mensagens separadas por direção.
+1. Baixe o código e as dependências:
 
-![Modo claro mineral com grafo de sessão e aba Recebidas](docs/assets/screenshots/graph-light.png)
-
-### Árvore de Arquivos e Diffs Honestos via Git `HEAD`
-Separa alterações atribuídas pelo harness das mudanças detectadas no filesystem e exibe diffs unificados reais contra o `HEAD` do Git (com suporte a arquivos novos não rastreados, removidos, binários e fallback de último commit).
-
-![Árvore de arquivos e diff unificado do arquivo jwt-middleware.ts](docs/assets/screenshots/files-diff.png)
-
-### Memória Operacional em Markdown
-Editor estilo VS Code (modos **Visual** e **Raw**) para manter documentação viva global ou por projeto (`.agent-control/`), com onboarding sem inventar arquivos falsos, validação somente leitura de consistência e edição opcional assistida por IA via diff.
-
-![Editor Visual de Memória Operacional exibindo ARCHITECTURE.md](docs/assets/screenshots/memory-editor.png)
-
-### Histórico Analítico e Métricas Locais
-Acompanhe duração, taxa de falhas, uso por ferramenta, comparação lado a lado entre execuções, pesquisa paginada de eventos, planos de melhoria em Markdown e backup local atômico (`.md` e `.json`).
-
-![Painel de Histórico e Métricas com KPIs e barras por ferramenta](docs/assets/screenshots/history-metrics.png)
-
----
-
-## Criação de Skills a partir de perguntas
-
-Em vez de escrever instruções longas do zero (ou gerar um `SKILL.md` genérico), o Agent Control inclui um **assistente guiado em 3 etapas** para criar skills sob medida para o seu projeto ou escopo global (`.agents/skills/`):
-
-1. **Descrição e escopo:** você explica o objetivo da skill em poucas linhas e escolhe se ela será do projeto ou global.
-2. **Questionário adaptativo (3 a 10 perguntas):** usando a sua chave de IA (Gemini, OpenAI ou Anthropic) — **sempre após exibir o escopo e o payload exato para confirmação** — o app gera perguntas específicas para eliminar ambiguidades (diretórios alvo, regras obrigatórias, comandos de validação e critérios de bloqueio).
-
-![Assistente de criação de skill — Etapa 2: Questionário adaptativo preenchido](docs/assets/screenshots/skills-ai-questions.png)
-
-3. **Revisão e gravação:** a partir das suas respostas, o app classifica a categoria, sugere o slug e monta o `SKILL.md` completo com prévia **Visual** e **Raw** para revisão antes de salvar em disco.
-
-![Assistente de criação de skill — Etapa 3: Revisão visual da skill gerada](docs/assets/screenshots/skills-ai-review.png)
-
----
-
-## O que o app faz
-
-| Área | Recursos implementados |
-|---|---|
-| **Observabilidade e Harness** | Contrato canônico `CanonicalEvent`, ingestão incremental, *file watcher* não bloqueante e integração **Antigravity** (Lifecycle Hooks + `transcript.jsonl`) com autorização explícita, prévia de arquivos e perfis `Essencial`, `Detalhado` e `Diagnóstico`. Escopo por turno de prompt, rastreamento de espera de subagentes/swarms e reconciliação de sessões inativas. |
-| **Fluxograma Interativo** | Layouts **Hierárquico** (com quebra balanceada para muitos agentes) e **Radial**; arrasto livre com colisão e inércia local; pan com momento (`Espaço + arrastar` ou botão do meio); zoom logarítmico ancorado no cursor; LOD compacto e hibernação em repouso (`0 rAF`). |
-| **Inspetor do Agente** | Painel lateral redimensionável com abas dinâmicas (`Recebidas`, `Enviadas`, `Ferramentas`, `Arquivos`) que ocultam seções vazias, ferramentas agrupadas e recolhíveis com um clique por chamada e abertura direta do diff ao clicar em um arquivo. |
-| **Arquivos e Diffs** | Árvore do projeto sob demanda e diff unificado via Git `HEAD` sem shell (`execFile` assíncrono), tratando arquivos novos, removidos, grandes, binários e diferenças de capitalização no Windows. |
-| **Memória em Markdown** | Escopo **global** e **por projeto** (local em `.agent-control/` ou central), editor Visual/Raw com abas, Undo/Redo (100 níveis), cópia sempre em Markdown bruto e checagem somente leitura de consistência. |
-| **Skills, Terminal e Credenciais** | Biblioteca global e por projeto (`.agents/skills/`), 10 categorias padrão + personalizadas, compatível com `npx skills add`, terminal real com confirmação explícita e streaming IPC, e **Credential Store nativo do SO** (`electron.safeStorage`, canais *write-only*). |
-| **IA Opcional (BYOK)** | Gateway HTTP no processo principal para **Google Gemini**, **OpenAI** e **Anthropic** com filtro unificado de modelos textuais, transparência obrigatória do payload literal antes do envio, criação guiada de skills (questionário adaptativo) e edição assistida por diff unificado. |
-| **Histórico e Retenção** | Métricas de duração, falhas e ferramentas (sem coleta de tokens/custo), comparação A vs. B, pesquisa paginada, exportação local atômica (`.md`/`.json`), tamanho do SQLite em disco e exclusão explícita com confirmação. |
-
----
-
-## Como executar
-
-### Pré-requisitos
-- **Node.js `>= 22.12.0`** *(sem necessidade de Rust ou compilador C++ — usa `node:sqlite` nativo).*
-- **Git** no `PATH` (usado pela aba de diffs).
-
-### Rodar em desenvolvimento
-
-```bash
-git clone https://github.com/P3dro236/AgentControl.git
-cd AgentControl
-npm install
-npm run dev
-```
-
-### Gerar executável portátil para Windows (`.exe` standalone)
-
-```bash
-npm run dist:portable
-```
-
-O comando gera `release/AgentControl-0.1.0-portable.exe` (arquivo único x64 com `asar`, `electronFuses` de hardening e ícone embutido, sem instalador).
-
-### Scripts disponíveis
-
-| Comando | O que faz |
-|---|---|
-| `npm run dev` | Inicia o app em modo desenvolvimento (`electron-vite dev`) |
-| `npm run typecheck` | Checa tipagem isolada (`tsconfig.node.json` e `tsconfig.web.json`) |
-| `npm run lint` | Executa lint e verificação de formatação com Biome |
-| `npm run format` | Formata o código com Biome |
-| `npm run test` | Executa a suíte automatizada com Vitest (**36 suítes / 249 testes**) |
-| `npm run build` | Compila `main`, `preload` e `renderer` em `out/` |
-| `npm run dist:portable` | Gera o build de produção e empacota o `.exe` portátil Windows |
-
----
-
-## Arquitetura e privacidade
-
-- **Stack:** Electron + React 19 + TypeScript + SQLite nativo (`node:sqlite`), organizado em monólito modular (`src/core`, `src/adapters`, `src/infrastructure`, `src/main`, `src/preload`, `src/app`, `src/modules`).
-- **Persistência:** banco local SQLite com **4 migrações** (`v1`–`v4`) e índices de consulta; nenhuma dependência nativa externa.
-- **Segurança Electron:** `contextIsolation: true`, `sandbox: true`, `nodeIntegration: false`, CSP estrita em produção, **55 canais IPC `invoke` + 1 canal `push`** (`56` no bridge), bloqueio de symlinks/path traversal (`O_NOFOLLOW`/`O_EXCL`), escritas atômicas e `electronFuses` aplicados no empacotamento.
-- **Privacidade:** monitoramento 100% offline. A única comunicação externa possível é a chamada opcional a provedores de IA configurados com a **sua** chave, sempre após confirmação explícita do conteúdo literal enviado. Consulte [docs/seguranca/privacidade.md](docs/seguranca/privacidade.md).
-
-Toda a documentação técnica, arquitetura e ADRs (`ADR-0001` a `ADR-0012`) estão indexadas em [docs/README.md](docs/README.md).
-
----
-
-## Roadmap
-
-Os 12 módulos centrais (Fases 0 a 7) estão ativos e testados. Próximas frentes da **Fase 8**:
-
-- [ ] Adaptadores para **Claude Code** e **Codex** (hoje apenas Antigravity).
-- [ ] Validação completa, smoke test e empacotamento em **Linux** (hoje validado em Windows).
-- [ ] Assinatura digital (Code Signing) para releases sem aviso do SmartScreen.
-- [ ] Modo de captura contínua com a interface fechada e melhorias de correlação de delegação.
-
-Consulte [docs/produto/roadmap.md](docs/produto/roadmap.md) para detalhes.
-
----
-
-## Contribuindo
-
-O **Agent Control** é um projeto open source e **está aberto a alterações de outras pessoas** — seja corrigindo um bug, melhorando a acessibilidade, criando um novo adaptador de harness, validando no Linux ou refinando a documentação.
-
-### Como contribuir
-
-1. **Abra uma Issue ou discussão** antes de mudanças grandes de arquitetura para alinharmos a direção (para correções pequenas e melhorias de documentação, pode ir direto para o PR).
-2. **Faça um fork** do repositório e crie uma branch a partir de `staging` (ou `main` para docs/hotfixes):
    ```bash
-   git checkout -b feat/minha-melhoria
+   git clone https://github.com/P3dro236/AgentControl.git
+   cd AgentControl
+   npm install
    ```
-3. **Respeite o padrão do repositório:**
-   - Commits no padrão [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `refactor:`, `docs:`, `test:`, `chore:`).
-   - Preserve a regra local-first (sem telemetria, sem eventos inventados, sem expor segredos no renderer).
-4. **Valide antes de abrir o Pull Request:**
+
+2. Gere o instalador:
+
    ```bash
-   npm run lint
-   npm run typecheck
-   npm run test
-   npm run build
+   npm run dist:installer
    ```
-5. **Abra o Pull Request** descrevendo o problema resolvido, como testar e (para mudanças visuais) um print antes/depois.
 
-### Boas áreas para começar
-- Novos adaptadores seguindo `HarnessAdapterPort` em `src/adapters/harness/`.
-- Testes e empacotamento em **Linux** (`AppImage` / `.deb`).
-- Melhorias de usabilidade, acessibilidade por teclado e tradução/documentação.
+3. Abra o arquivo `AgentControl-<versão>-setup.exe`, na pasta `release`. Ele instala só para o seu usuário e cria os atalhos.
 
----
+O executável não tem assinatura digital, então o Windows pode mostrar um aviso do SmartScreen. Para continuar, escolha **Mais informações** e **Executar assim mesmo**.
+
+<details>
+<summary>Outras formas de executar</summary>
+
+| Formato | Comando | Quando usar |
+|---|---|---|
+| ZIP | `npm run dist:zip` | Sem instalar. Extraia em uma pasta fixa e abra `Agent Control.exe` |
+| Arquivo único | `npm run dist:portable` | Para levar em um pendrive. Demora mais para abrir, porque se extrai toda vez |
+| Direto do código | `npm run dev` | Para experimentar ou desenvolver |
+
+**Linux:** use `npm run dev`. Ainda não há pacote pronto, e o aplicativo foi menos testado nesse sistema.
+
+</details>
+
+**Atualizar:** feche o aplicativo, rode `git pull`, `npm install` e `npm run dist:installer`, e abra o novo instalador. Seus dados são mantidos, também ao desinstalar.
+
+## Primeiros passos
+
+1. **Adicione um projeto.** Em **Projetos**, clique em **Adicionar** e escolha a pasta em que você usa o agente.
+2. **Ative a captura.** Abra **Opções** (`Ctrl+.`), entre em **Captura e Detalhamento** e selecione a ferramenta.
+3. **Escolha o nível de detalhe:**
+
+   | Perfil | O que guarda |
+   |---|---|
+   | **Essencial** | Agentes, ferramentas e arquivos, sem o texto das mensagens |
+   | **Detalhado** | Também resumos das mensagens e do uso das ferramentas |
+   | **Diagnóstico** | Também o conteúdo completo disponível nos registros |
+
+   O padrão é o Essencial. Para ler as conversas no mapa, escolha **Detalhado**.
+4. **Autorize.** Clique em **Revisar acesso** (no Antigravity, **Revisar alterações**), confira o que será lido ou alterado, marque a autorização e clique em **Autorizar e configurar**.
+5. **Use o agente normalmente.** A sessão aparece na barra lateral em poucos segundos. As sessões recentes desse projeto também são importadas.
+
+Repita os passos 2 a 4 para cada ferramenta que você usa. A autorização vale por projeto.
+
+## Usar
+
+### Acompanhar uma sessão
+
+Selecione a sessão na barra lateral. Cada cartão é um agente, e as linhas mostram pedidos e respostas. Clique em um cartão para ver mensagens, ferramentas e arquivos.
+
+![Subagente selecionado, com a resposta enviada ao agente principal](docs/assets/screenshots/agent-inspector.png)
+
+Arraste o fundo para mover o mapa e use a roda do mouse para o zoom. O botão **Ao vivo** pausa e retoma a captura.
+
+### Conferir o que mudou
+
+**Arquivos e Diffs** lista as alterações do projeto e compara cada arquivo com o último commit. A etiqueta `harness` indica que a mudança foi registrada pela própria ferramenta. O diff exige um repositório Git.
+
+![Diff de um arquivo alterado por um agente](docs/assets/screenshots/files-diff.png)
+
+### Comparar e exportar
+
+**Histórico** reúne duração, falhas e uso de ferramentas. Ali você compara duas sessões, pesquisa eventos, exporta um relatório em Markdown ou um backup em JSON e exclui sessões. Tokens e custo não são coletados.
+
+![Histórico com duração, falhas e uso por ferramenta](docs/assets/screenshots/history-metrics.png)
+
+### Dar contexto aos agentes
+
+**Memória** guarda em Markdown o que um agente precisa saber sobre o projeto: objetivo, arquitetura, decisões e pendências.
+
+1. Clique em **Onboarding** e crie a estrutura de pastas.
+2. Copie o prompt e envie ao seu agente, que analisa o projeto e propõe o conteúdo.
+3. Revise e edite os arquivos no aplicativo.
+
+Os arquivos ficam em `.agent-control/`, dentro do projeto, ou em uma pasta central fora dele.
+
+![Editor de memória com o contexto do projeto](docs/assets/screenshots/memory-editor.png)
+
+### Criar skills
+
+**Skills** organiza instruções reutilizáveis, por projeto ou para todos. Você pode escrever do zero, importar, instalar com `npx skills add` no terminal integrado ou usar **Criar com IA**: descreva o objetivo, responda de 3 a 10 perguntas e revise o resultado antes de salvar.
+
+![Perguntas do assistente de criação de skills](docs/assets/screenshots/skills-ai-questions.png)
+
+O terminal executa comandos reais com as permissões do seu usuário. Instale só skills em que você confia.
+
+## Configurar a IA (opcional)
+
+A captura e o histórico funcionam sem nenhuma chave. Ela só é necessária para criar skills e editar textos com IA.
+
+1. Em **Opções**, abra **Credenciais (SO)** e salve a chave do Google Gemini, da OpenAI ou da Anthropic.
+2. Em **Provedor de IA**, escolha o provedor, o modelo e a credencial, e salve.
+
+Antes de cada envio, o aplicativo mostra o destino e o texto exato, e espera sua confirmação. O provedor pode cobrar pelo uso.
+
+## Aparência e idioma
+
+Em **Opções**, abra **Aparência e Geral** para trocar o tema, o idioma e o layout do fluxograma.
+
+![Fluxograma no tema claro](docs/assets/screenshots/graph-light.png)
+
+## Atalhos
+
+| Atalho | Ação |
+|---|---|
+| `Ctrl+1` a `Ctrl+6` | Trocar de aba |
+| `Ctrl+B` | Mostrar ou ocultar os projetos |
+| `Ctrl+.` | Abrir as opções |
+| `Ctrl+S` | Salvar o arquivo em edição |
+| `Esc` | Fechar o painel |
+
+## Privacidade
+
+- Sem conta, telemetria ou servidor. A captura funciona sem internet.
+- Os dados ficam em um banco local. No Windows, em `%APPDATA%\agent-control\data`.
+- As chaves de IA são criptografadas pelo sistema operacional e não voltam a aparecer na tela.
+- Chaves e senhas em formatos conhecidos são ocultadas antes de gravar. O reconhecimento não é infalível, então prefira o perfil Essencial em projetos sensíveis.
+
+Mais em [Privacidade e limites de confiança](docs/seguranca/privacidade.md).
+
+## Problemas comuns
+
+**Nenhuma sessão aparece.** Confira se a pasta do projeto é a mesma em que o agente foi aberto, ou uma pasta acima dela, e se a ferramenta está ativa em **Captura e Detalhamento**. Depois clique em **Sincronizar agora**.
+
+**A pasta do projeto mudou de lugar.** Use **Trocar pasta** no painel da integração. O histórico é mantido.
+
+**As mensagens não têm texto.** O perfil está em Essencial. Mude para Detalhado. A mudança vale para as próximas mensagens.
+
+**Uma sessão terminada continua em execução.** O Claude Code e o Codex não registram o fim da sessão. O aplicativo o deduz após 2 a 15 minutos sem atividade.
+
+**O diff não está disponível.** O projeto precisa ser um repositório Git com pelo menos um commit, e o arquivo deve ser de texto e ter até 256 KB.
+
+Não resolveu? Abra uma [issue](https://github.com/P3dro236/AgentControl/issues) com a versão do aplicativo, a ferramenta e os passos. Remova dados pessoais de imagens e registros.
+
+## Contribuir
+
+O projeto está aberto a código, testes, traduções e ideias. O desenvolvimento acontece na branch [`staging`](https://github.com/P3dro236/AgentControl/tree/staging), que mostra o que falta fazer e onde começar. Leia também o [guia de contribuição](CONTRIBUTING.md) e o [AGENTS.md](AGENTS.md), com o contexto para quem programa com IA.
+
+O próximo grande passo é fazer ferramentas diferentes trabalharem juntas: uma planeja, outra implementa e outra revisa. Isso ainda é um [plano](docs/produto/handoff-entre-harnesses.md), não um recurso pronto.
 
 ## Licença
 
-Distribuído sob a **Licença MIT**. Consulte o arquivo [LICENSE](LICENSE) ou o texto completo abaixo:
-
-```text
-MIT License
-
-Copyright (c) 2026 Pedro Henrique Gonçalves
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
+[MIT](LICENSE)

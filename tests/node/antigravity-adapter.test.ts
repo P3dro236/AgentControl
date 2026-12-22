@@ -28,6 +28,7 @@ import {
   buildDiagnosticRuleContent,
 } from '../../src/adapters/harness/antigravity/collector-template';
 import { parseAntigravityHookRecord } from '../../src/adapters/harness/antigravity/hook-parser';
+import type { ProjectRecord } from '../../src/core/domain/project';
 import {
   CANONICAL_EVENT_TYPES,
   validateIngestEventInput,
@@ -47,6 +48,21 @@ function makeTempDir(prefix: string): string {
   const dir = mkdtempSync(join(tmpdir(), prefix));
   tempDirs.push(dir);
   return dir;
+}
+
+function authorizeCapture(
+  persistence: SqlitePersistence,
+  project: ProjectRecord,
+): void {
+  persistence.integrations.save({
+    projectId: project.id,
+    harness: 'antigravity',
+    enabled: true,
+    detailProfile: 'essential',
+    enableDiagnosticRule: false,
+    authorizedAt: '2026-12-18T00:00:00.000Z',
+    updatedAt: '2026-12-18T00:00:00.000Z',
+  });
 }
 
 afterEach(() => {
@@ -122,6 +138,7 @@ describe('AntigravityAdapter (E2E e contrato)', () => {
         persistence.projects,
         sha256Hex,
       ).execute({ name: 'demo-app', rootPath: projectDir });
+      authorizeCapture(persistence, project);
 
       const ingest = new IngestEventsUseCase(persistence, sha256Hex);
       const adapter = new AntigravityAdapter({
@@ -233,6 +250,7 @@ describe('AntigravityAdapter (E2E e contrato)', () => {
         persistence.projects,
         sha256Hex,
       ).execute({ name: 'repo', rootPath: projectDir });
+      authorizeCapture(persistence, project);
 
       const adapter = new AntigravityAdapter({
         persistence,
@@ -350,6 +368,7 @@ describe('AntigravityAdapter (E2E e contrato)', () => {
         persistence.projects,
         sha256Hex,
       ).execute({ name: 'repo', rootPath: projectDir });
+      authorizeCapture(persistence, project);
       const adapter = new AntigravityAdapter({
         persistence,
         ingestEvents: new IngestEventsUseCase(persistence, sha256Hex),
@@ -422,6 +441,7 @@ describe('AntigravityAdapter (E2E e contrato)', () => {
         persistence.projects,
         sha256Hex,
       ).execute({ name: 'repo', rootPath: projectDir });
+      authorizeCapture(persistence, project);
 
       const streamDir = join(dataDir, 'streams', project.id);
       mkdirSync(streamDir, { recursive: true });
@@ -507,6 +527,7 @@ describe('AntigravityAdapter (E2E e contrato)', () => {
         persistence.projects,
         sha256Hex,
       ).execute({ name: 'repo', rootPath: projectDir });
+      authorizeCapture(persistence, project);
 
       const streamDir = join(dataDir, 'streams', project.id);
       mkdirSync(streamDir, { recursive: true });
@@ -617,6 +638,7 @@ describe('AntigravityAdapter (E2E e contrato)', () => {
         persistence.projects,
         sha256Hex,
       ).execute({ name: 'repo', rootPath: projectDir });
+      authorizeCapture(persistence, project);
       const ingestEvents = new IngestEventsUseCase(persistence, sha256Hex);
 
       const firstAdapter = new AntigravityAdapter({
@@ -687,8 +709,9 @@ describe('AntigravityAdapter (E2E e contrato)', () => {
         persistence.projects,
         sha256Hex,
       ).execute({ name: 'repo', rootPath: projectDir });
+      authorizeCapture(persistence, project);
 
-      for (const badDir of ['%TEMP%', 'a!b', 'a^b', 'a;b', 'a&b', 'a\0b']) {
+      for (const badDir of ['%TEMP%', 'a!b', 'a$b', 'a`b', 'a\0b']) {
         const badAdapter = new AntigravityAdapter({
           persistence,
           ingestEvents: new IngestEventsUseCase(persistence, sha256Hex),
@@ -843,6 +866,7 @@ describe('AntigravityAdapter (E2E e contrato)', () => {
         persistence.projects,
         sha256Hex,
       ).execute({ name: 'repo', rootPath: projectDir });
+      authorizeCapture(persistence, project);
 
       let currentNow = new Date('2026-12-18T10:01:30.000Z'); // 30s após mtime -> ainda ativas.
       const ingestEvents = new IngestEventsUseCase(
@@ -1094,6 +1118,7 @@ describe('AntigravityAdapter (E2E e contrato)', () => {
         persistence.projects,
         sha256Hex,
       ).execute({ name: 'repo', rootPath: projectDir });
+      authorizeCapture(persistence, project);
 
       let currentNow = new Date(tDone.getTime() + 30_000);
       const makeAdapter = () =>
@@ -1425,6 +1450,7 @@ describe('AntigravityAdapter (E2E e contrato)', () => {
         persistence.projects,
         sha256Hex,
       ).execute({ name: 'demo-swarm', rootPath: projectDir });
+      authorizeCapture(persistence, project);
       const ingest = new IngestEventsUseCase(persistence, sha256Hex);
       const adapter = new AntigravityAdapter({
         persistence,
@@ -1893,6 +1919,7 @@ describe('AntigravityAdapter (E2E e contrato)', () => {
         persistence.projects,
         sha256Hex,
       ).execute({ name: 'repo', rootPath: projectDir });
+      authorizeCapture(persistence, project);
       const ingest = new IngestEventsUseCase(persistence, sha256Hex);
       const adapter = new AntigravityAdapter({
         persistence,
@@ -1900,6 +1927,8 @@ describe('AntigravityAdapter (E2E e contrato)', () => {
         dataDir,
         geminiHomeDir: geminiHome,
         now: () => new Date(t0.getTime() + FINISHED_TURN_IDLE_MS + 10_000),
+        // Um lote por ciclo, para observar a leitura parcial.
+        syncTimeBudgetMs: 0,
       });
 
       // 1o sync lê lote 1 (USER_INPUT) e para antes da linha >4MB -> não fecha prematuramente!

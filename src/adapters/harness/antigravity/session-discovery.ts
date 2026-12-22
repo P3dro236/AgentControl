@@ -12,15 +12,18 @@ import type {
   AdapterCapabilities,
   HarnessDetectionResult,
 } from '../../../core/domain/integration';
+import { isRealDirectory, statRegularFile } from '../transcript/source-files';
 
-const PRODUCT_DIRS = [
+export const PRODUCT_DIRS = [
   'antigravity',
   'antigravity-cli',
   'antigravity-ide',
 ] as const;
-const MAX_DISCOVERED_TRANSCRIPTS = 50;
-const SAMPLE_BYTES = 64 * 1024;
-const BOUNDARY_CHARS = new Set(['/', '\\', '"', "'", ' ', '\n', '\r', '\t']);
+export const SAMPLE_BYTES = 64 * 1024;
+const PATH_END_REGEX = /^(?:$|[\\/"'`\n\r\t,;:)\]}>|]|\.(?![a-z0-9]))/i;
+/** "C:/App 2/src" cita outra pasta; "C:/App e depois" cita a raiz. */
+const SPACE_CONTINUES_FOLDER_NAME_REGEX = /^ [^/"'`:\n\r\t]{1,60}\//;
+const LOOKAHEAD_CHARS = 64;
 const SAFE_CONVERSATION_ID_REGEX = /^[a-zA-Z0-9_-]+$/;
 
 export const ANTIGRAVITY_CAPABILITIES: AdapterCapabilities = {
@@ -40,15 +43,8 @@ export interface DiscoveredTranscript {
   readonly conversationId: string;
   readonly transcriptPath: string;
   readonly mtimeMs: number;
-}
-
-function isRealDirectory(targetPath: string): boolean {
-  try {
-    const stats = lstatSync(targetPath);
-    return !stats.isSymbolicLink() && stats.isDirectory();
-  } catch {
-    return false;
-  }
+  readonly fileSize: number;
+  readonly product: (typeof PRODUCT_DIRS)[number];
 }
 
 export function isTrustedTranscriptPath(
@@ -191,9 +187,14 @@ export function textReferencesProjectRoot(
       return false;
     }
     const prevChar = idx > 0 ? haystack[idx - 1] : undefined;
-    const nextChar = haystack[idx + needle.length];
+    const rest = haystack.slice(
+      idx + needle.length,
+      idx + needle.length + LOOKAHEAD_CHARS,
+    );
     const prevOk = prevChar === undefined || !/[a-zA-Z0-9._-]/.test(prevChar);
-    const nextOk = nextChar === undefined || BOUNDARY_CHARS.has(nextChar);
+    const nextOk =
+      PATH_END_REGEX.test(rest) ||
+      (rest.startsWith(' ') && !SPACE_CONTINUES_FOLDER_NAME_REGEX.test(rest));
     if (prevOk && nextOk) {
       return true;
     }
@@ -202,7 +203,7 @@ export function textReferencesProjectRoot(
   return false;
 }
 
-function readSampleText(filePath: string): string | null {
+export function readSampleText(filePath: string): string | null {
   let fd: number | undefined;
   try {
     const stats = lstatSync(filePath);
@@ -227,66 +228,41 @@ function readSampleText(filePath: string): string | null {
   }
 }
 
-export function discoverProjectTranscripts(
+/** Conversas com transcript, da mais recente para a mais antiga. */
+export function listTranscripts(
   geminiHomeDir: string,
-  projectRootPath: string,
-  platform: string = process.platform,
 ): readonly DiscoveredTranscript[] {
   const homeAbs = resolve(geminiHomeDir);
-  const candidates: DiscoveredTranscript[] = [];
-
+  const found: DiscoveredTranscript[] = [];
   for (const product of PRODUCT_DIRS) {
     const brainDir = join(homeAbs, product, 'brain');
     if (!isRealDirectory(brainDir)) {
       continue;
     }
-
-    let entries: string[] = [];
-    try {
-      entries = readdirSync(brainDir);
-    } catch {
-      continue;
-    }
-
-    for (const conversationId of entries) {
-      const convDir = join(brainDir, conversationId);
-      const sysDir = join(convDir, '.system_generated');
-      const logsDir = join(sysDir, 'logs');
+    for (const entry of readdirSync(brainDir, { withFileTypes: true })) {
       if (
-        !isRealDirectory(convDir) ||
-        !isRealDirectory(sysDir) ||
-        !isRealDirectory(logsDir)
+        !entry.isDirectory() ||
+        !SAFE_CONVERSATION_ID_REGEX.test(entry.name)
       ) {
         continue;
       }
-      const transcriptPath = join(logsDir, 'transcript.jsonl');
-      try {
-        const stats = lstatSync(transcriptPath);
-        if (!stats.isSymbolicLink() && stats.isFile()) {
-          candidates.push({
-            conversationId,
-            transcriptPath,
-            mtimeMs: stats.mtimeMs,
-          });
-        }
-      } catch {
-        // Transcript não existe nesta conversa.
+      const transcriptPath = join(
+        brainDir,
+        entry.name,
+        '.system_generated',
+        'logs',
+        'transcript.jsonl',
+      );
+      const info = statRegularFile(transcriptPath);
+      if (info) {
+        found.push({
+          conversationId: entry.name,
+          transcriptPath,
+          product,
+          ...info,
+        });
       }
     }
   }
-
-  candidates.sort((a, b) => b.mtimeMs - a.mtimeMs);
-  const recent = candidates.slice(0, MAX_DISCOVERED_TRANSCRIPTS);
-
-  const matched: DiscoveredTranscript[] = [];
-  for (const item of recent) {
-    const sample = readSampleText(item.transcriptPath);
-    if (
-      sample !== null &&
-      textReferencesProjectRoot(sample, projectRootPath, platform)
-    ) {
-      matched.push(item);
-    }
-  }
-  return matched;
+  return found.sort((a, b) => b.mtimeMs - a.mtimeMs);
 }

@@ -5,66 +5,119 @@ import {
   getDetailProfileTokenWarning,
   useI18n,
 } from '../../shared/i18n';
-import type {
-  AdapterCapabilities,
-  AdapterSyncSummary,
-  AntigravityIntegrationStatus,
-  ConfigurationPreview,
-  DetailProfile,
-  ProjectRecord,
+import {
+  type AdapterCapabilities,
+  type AdapterSyncSummary,
+  type ConfigurationPreview,
+  type DetailProfile,
+  type HarnessIntegrationStatus,
+  INTEGRATION_HARNESS_IDS,
+  INTEGRATION_HARNESS_LABELS,
+  type IntegrationHarnessId,
+  isLocalTranscriptHarness,
+  type ProjectRecord,
 } from '../../shared/ipc/contracts';
+import { ProjectFolderSection } from '../projects/ProjectFolderSection';
 
-export type AntigravityPanelMode = 'full' | 'status' | 'settings';
+export type IntegrationPanelMode = 'full' | 'status' | 'settings';
 
-interface AntigravityPanelProps {
+interface IntegrationPanelProps {
   readonly project: ProjectRecord;
-  readonly mode?: AntigravityPanelMode;
+  readonly harness?: IntegrationHarnessId;
+  readonly onHarnessChange?: (harness: IntegrationHarnessId) => void;
+  readonly mode?: IntegrationPanelMode;
   readonly refreshVersion?: number;
   readonly onSynced: () => void;
   readonly onOpenSettings?: () => void;
   readonly onConfigChanged?: () => void;
+  readonly onProjectRelocated?: (
+    project: ProjectRecord,
+    mergedProjectId?: string,
+  ) => void;
 }
 
 const CAPABILITY_LABEL_KEYS: readonly {
   readonly key: keyof AdapterCapabilities;
   readonly labelKey:
-    | 'antigravity.cap.sessions'
-    | 'antigravity.cap.agents'
-    | 'antigravity.cap.delegation'
-    | 'antigravity.cap.messages'
-    | 'antigravity.cap.tools'
-    | 'antigravity.cap.phases'
-    | 'antigravity.cap.commands'
-    | 'antigravity.cap.files'
-    | 'antigravity.cap.inProgress'
-    | 'antigravity.cap.resume';
+    | 'integration.cap.sessions'
+    | 'integration.cap.agents'
+    | 'integration.cap.delegation'
+    | 'integration.cap.messages'
+    | 'integration.cap.tools'
+    | 'integration.cap.phases'
+    | 'integration.cap.commands'
+    | 'integration.cap.files'
+    | 'integration.cap.inProgress'
+    | 'integration.cap.resume';
 }[] = [
-  { key: 'sessions', labelKey: 'antigravity.cap.sessions' },
-  { key: 'agents', labelKey: 'antigravity.cap.agents' },
-  { key: 'delegation', labelKey: 'antigravity.cap.delegation' },
-  { key: 'messages', labelKey: 'antigravity.cap.messages' },
-  { key: 'tools', labelKey: 'antigravity.cap.tools' },
-  { key: 'phases', labelKey: 'antigravity.cap.phases' },
-  { key: 'commands', labelKey: 'antigravity.cap.commands' },
-  { key: 'files', labelKey: 'antigravity.cap.files' },
-  { key: 'runningSessions', labelKey: 'antigravity.cap.inProgress' },
-  { key: 'cursorResume', labelKey: 'antigravity.cap.resume' },
+  { key: 'sessions', labelKey: 'integration.cap.sessions' },
+  { key: 'agents', labelKey: 'integration.cap.agents' },
+  { key: 'delegation', labelKey: 'integration.cap.delegation' },
+  { key: 'messages', labelKey: 'integration.cap.messages' },
+  { key: 'tools', labelKey: 'integration.cap.tools' },
+  { key: 'phases', labelKey: 'integration.cap.phases' },
+  { key: 'commands', labelKey: 'integration.cap.commands' },
+  { key: 'files', labelKey: 'integration.cap.files' },
+  { key: 'runningSessions', labelKey: 'integration.cap.inProgress' },
+  { key: 'cursorResume', labelKey: 'integration.cap.resume' },
 ] as const;
 
-export function AntigravityPanel({
+export function IntegrationPanel({
+  harness = 'antigravity',
+  onHarnessChange,
+  ...panelProps
+}: IntegrationPanelProps) {
+  const { t } = useI18n();
+  return (
+    <>
+      {onHarnessChange && (
+        <fieldset
+          className="memory-segmented memory-segmented--3 integration-harness-switch"
+          aria-label={t('integration.harnessAria')}
+        >
+          {INTEGRATION_HARNESS_IDS.map((id) => (
+            <button
+              key={id}
+              type="button"
+              className={
+                id === harness
+                  ? 'memory-seg-btn memory-seg-btn--active'
+                  : 'memory-seg-btn'
+              }
+              aria-pressed={id === harness}
+              onClick={() => onHarnessChange(id)}
+            >
+              {INTEGRATION_HARNESS_LABELS[id]}
+            </button>
+          ))}
+        </fieldset>
+      )}
+      <HarnessPanel key={harness} harness={harness} {...panelProps} />
+    </>
+  );
+}
+
+interface HarnessPanelProps
+  extends Omit<IntegrationPanelProps, 'harness' | 'onHarnessChange'> {
+  readonly harness: IntegrationHarnessId;
+}
+
+function HarnessPanel({
   project,
+  harness,
   mode = 'full',
   refreshVersion = 0,
   onSynced,
   onOpenSettings,
   onConfigChanged,
-}: AntigravityPanelProps) {
+  onProjectRelocated,
+}: HarnessPanelProps) {
   const { locale, t } = useI18n();
+  const harnessLabel = INTEGRATION_HARNESS_LABELS[harness];
+  const readsLocalRecords = isLocalTranscriptHarness(harness);
   const tRef = useRef(t);
   tRef.current = t;
-  const [status, setStatus] = useState<AntigravityIntegrationStatus | null>(
-    null,
-  );
+  const [status, setStatus] = useState<HarnessIntegrationStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -100,7 +153,9 @@ export function AntigravityPanel({
       setErrorMessage(null);
 
       try {
-        const result = await bridge.getAntigravityStatus({ projectId });
+        const result = await bridge.getIntegrationStatus(harness, {
+          projectId,
+        });
         if (requestIdRef.current !== requestId) {
           return;
         }
@@ -124,14 +179,16 @@ export function AntigravityPanel({
           return;
         }
         setStatus(null);
-        setErrorMessage(tRef.current('antigravity.errorStatus'));
+        setErrorMessage(
+          tRef.current('integration.errorStatus', { harness: harnessLabel }),
+        );
       } finally {
         if (requestIdRef.current === requestId) {
           setLoading(false);
         }
       }
     },
-    [],
+    [harness, harnessLabel],
   );
 
   useEffect(() => {
@@ -207,7 +264,7 @@ export function AntigravityPanel({
     setAuthorized(false);
     setConfirmUninstall(false);
     await runAction(async (bridge, isCurrent) => {
-      const result = await bridge.previewAntigravityConfiguration({
+      const result = await bridge.previewIntegration(harness, {
         projectId: project.id,
         detailProfile: selectedProfile,
         enableDiagnosticRule:
@@ -221,7 +278,7 @@ export function AntigravityPanel({
       } else {
         setPreview(result.data);
       }
-    }, t('antigravity.errorPreview'));
+    }, t('integration.errorPreview'));
   };
 
   const handleConfigure = async () => {
@@ -229,7 +286,7 @@ export function AntigravityPanel({
       return;
     }
     await runAction(async (bridge, isCurrent) => {
-      const result = await bridge.configureAntigravity({
+      const result = await bridge.configureIntegration(harness, {
         projectId: project.id,
         detailProfile: selectedProfile,
         enableDiagnosticRule:
@@ -250,13 +307,15 @@ export function AntigravityPanel({
         selfMutatedRef.current = true;
         onConfigChanged?.();
       }
-    }, t('antigravity.errorConfigure'));
+    }, t('integration.errorConfigure'));
   };
 
   const handleSync = async () => {
     setConfirmUninstall(false);
     await runAction(async (bridge, isCurrent) => {
-      const result = await bridge.syncAntigravity({ projectId: project.id });
+      const result = await bridge.syncIntegration(harness, {
+        projectId: project.id,
+      });
       if (!isCurrent()) {
         return;
       }
@@ -266,12 +325,12 @@ export function AntigravityPanel({
         setSyncSummary(result.data);
         onSynced();
       }
-    }, t('antigravity.errorSync'));
+    }, t('integration.errorSync'));
   };
 
   const handleUninstall = async () => {
     await runAction(async (bridge, isCurrent) => {
-      const result = await bridge.uninstallAntigravity({
+      const result = await bridge.uninstallIntegration(harness, {
         projectId: project.id,
       });
       if (!isCurrent()) {
@@ -290,7 +349,7 @@ export function AntigravityPanel({
         selfMutatedRef.current = true;
         onConfigChanged?.();
       }
-    }, t('antigravity.errorUninstall'));
+    }, t('integration.errorUninstall'));
   };
 
   const handleCopyPrompt = async (promptText: string) => {
@@ -304,7 +363,7 @@ export function AntigravityPanel({
       }
     } catch {
       if (projectEpochRef.current === epoch) {
-        setErrorMessage(t('antigravity.errorCopyPrompt'));
+        setErrorMessage(t('integration.errorCopyPrompt'));
       }
     }
   };
@@ -329,7 +388,7 @@ export function AntigravityPanel({
         ({ key }) => status.detection.capabilities[key] === 'available',
       ).length
     : 0;
-  const headingId = `antigravity-integration-heading-${mode}`;
+  const headingId = `integration-heading-${mode}`;
   const activeTokenWarning = activeSpec
     ? getDetailProfileTokenWarning(locale, activeSpec.tokenWarning)
     : undefined;
@@ -339,8 +398,8 @@ export function AntigravityPanel({
       <div className="diagnostics-header">
         <h2 id={headingId} className="panel-heading">
           {mode === 'settings'
-            ? t('antigravity.headingOptions')
-            : t('antigravity.headingIntegration')}
+            ? t('integration.headingOptions', { harness: harnessLabel })
+            : t('integration.headingIntegration', { harness: harnessLabel })}
         </h2>
         <span
           className={
@@ -350,44 +409,60 @@ export function AntigravityPanel({
           }
         >
           {integration?.enabled
-            ? t('antigravity.activeBadge', {
+            ? t('integration.activeBadge', {
                 profile: activeProfileLabel ?? integration.detailProfile,
               })
-            : t('antigravity.notConfigured')}
+            : t('integration.notConfigured')}
         </span>
       </div>
 
       {loading && (
         <p className="diagnostics-message" role="status">
-          {t('antigravity.checking')}
+          {t('integration.checking')}
         </p>
       )}
 
       {!loading && status && (
         <div className="integration-body">
+          {onProjectRelocated && (
+            <ProjectFolderSection
+              key={project.id}
+              project={project}
+              folderMissing={status.projectFolderExists === false}
+              onRelocated={onProjectRelocated}
+            />
+          )}
           <p className="integration-detection">
             {status.detection.detected
-              ? t('antigravity.detected', {
+              ? t('integration.detected', {
                   count: status.detection.detectedPaths.length,
                   dirWord:
                     status.detection.detectedPaths.length === 1
-                      ? t('antigravity.dirSingular')
-                      : t('antigravity.dirPlural'),
+                      ? t('integration.dirSingular')
+                      : t('integration.dirPlural'),
                 })
-              : t('antigravity.notDetected')}
+              : readsLocalRecords
+                ? t('integration.notDetectedLocal', { harness: harnessLabel })
+                : t('integration.notDetected')}
           </p>
+
+          {readsLocalRecords && (
+            <p className="integration-detection">
+              {t('integration.localNote', { harness: harnessLabel })}
+            </p>
+          )}
 
           {showCapabilities && (
             <details className="preview-details">
               <summary className="tabular">
-                {t('antigravity.capabilitiesHeading', {
+                {t('integration.capabilitiesHeading', {
                   available: availableCapabilitiesCount,
                   total: CAPABILITY_LABEL_KEYS.length,
                 })}
               </summary>
               <ul
                 className="capabilities-list"
-                aria-label={t('antigravity.capabilitiesAria')}
+                aria-label={t('integration.capabilitiesAria')}
               >
                 {CAPABILITY_LABEL_KEYS.map(({ key, labelKey }) => {
                   const available =
@@ -415,7 +490,7 @@ export function AntigravityPanel({
             <>
               <fieldset className="profile-fieldset">
                 <legend className="profile-legend">
-                  {t('antigravity.profileLegend')}
+                  {t('integration.profileLegend')}
                 </legend>
                 <div className="profile-grid">
                   {profiles.map((spec) => {
@@ -431,7 +506,7 @@ export function AntigravityPanel({
                       >
                         <input
                           type="radio"
-                          name={`antigravity-profile-${mode}-${project.id}`}
+                          name={`integration-profile-${harness}-${mode}-${project.id}`}
                           value={spec.id}
                           checked={checked}
                           disabled={busy}
@@ -445,6 +520,7 @@ export function AntigravityPanel({
                             locale,
                             spec.id,
                             spec.summary,
+                            readsLocalRecords,
                           )}
                         </span>
                       </label>
@@ -459,7 +535,7 @@ export function AntigravityPanel({
                 </div>
               )}
 
-              {selectedProfile === 'diagnostic' && (
+              {!readsLocalRecords && selectedProfile === 'diagnostic' && (
                 <label className="checkbox-row">
                   <input
                     type="checkbox"
@@ -471,7 +547,7 @@ export function AntigravityPanel({
                       setAuthorized(false);
                     }}
                   />
-                  <span>{t('antigravity.includeRule')}</span>
+                  <span>{t('integration.includeRule')}</span>
                 </label>
               )}
             </>
@@ -479,7 +555,7 @@ export function AntigravityPanel({
 
           {integration?.enabled && (
             <p className="integration-live-note">
-              {t('antigravity.liveActive')}
+              {t('integration.liveActive')}
             </p>
           )}
 
@@ -491,7 +567,9 @@ export function AntigravityPanel({
                 disabled={busy}
                 onClick={() => void handlePreview()}
               >
-                {t('antigravity.reviewChanges')}
+                {readsLocalRecords
+                  ? t('integration.reviewAccess')
+                  : t('integration.reviewChanges')}
               </button>
             )}
             {integration?.enabled && (
@@ -501,7 +579,7 @@ export function AntigravityPanel({
                 disabled={busy}
                 onClick={() => void handleSync()}
               >
-                {t('antigravity.syncNow')}
+                {t('integration.syncNow')}
               </button>
             )}
             {mode === 'status' && onOpenSettings && (
@@ -510,7 +588,7 @@ export function AntigravityPanel({
                 className="rail-action-btn rail-action-btn--primary"
                 onClick={onOpenSettings}
               >
-                {t('antigravity.configureInOptions')}
+                {t('integration.configureInOptions')}
               </button>
             )}
             {showProfileConfig &&
@@ -523,7 +601,7 @@ export function AntigravityPanel({
                     disabled={busy}
                     onClick={() => void handleUninstall()}
                   >
-                    {t('antigravity.confirmRemove')}
+                    {t('integration.confirmRemove')}
                   </button>
                   <button
                     type="button"
@@ -531,7 +609,7 @@ export function AntigravityPanel({
                     disabled={busy}
                     onClick={() => setConfirmUninstall(false)}
                   >
-                    {t('antigravity.cancelRemove')}
+                    {t('integration.cancelRemove')}
                   </button>
                 </>
               ) : (
@@ -541,7 +619,7 @@ export function AntigravityPanel({
                   disabled={busy}
                   onClick={() => setConfirmUninstall(true)}
                 >
-                  {t('antigravity.removeIntegration')}
+                  {t('integration.removeIntegration')}
                 </button>
               ))}
           </div>
@@ -549,67 +627,80 @@ export function AntigravityPanel({
           {showProfileConfig && preview && (
             <section
               className="preview-box"
-              aria-label={t('antigravity.previewAria')}
+              aria-label={t('integration.previewAria')}
             >
               <h3 className="panel-heading">
-                {t('antigravity.filesChanged', { count: preview.files.length })}
+                {preview.files.length === 0
+                  ? t('integration.noFilesChanged')
+                  : t('integration.filesChanged', {
+                      count: preview.files.length,
+                    })}
               </h3>
-              <ul className="preview-files">
-                {preview.files.map((file) => (
-                  <li key={file.path} className="preview-file-item">
-                    <div className="preview-file-head">
-                      <span className="preview-file-path tabular">
-                        {file.path}
-                      </span>
-                      <span className="module-badge tabular">
-                        {file.action === 'create'
-                          ? t('antigravity.action.create')
-                          : file.action === 'delete'
-                            ? t('antigravity.action.remove')
-                            : t('antigravity.action.update')}
-                      </span>
-                    </div>
-                    <p className="preview-file-desc">{file.description}</p>
-                    {file.backupPath && (
-                      <p className="preview-file-desc tabular">
-                        {t('antigravity.autoBackup', {
-                          path: file.backupPath,
-                        })}
-                      </p>
-                    )}
-                    {file.action !== 'delete' && (
-                      <details className="preview-details">
-                        <summary>{t('antigravity.viewGenerated')}</summary>
-                        <pre className="ag-code tabular">
-                          {file.previewContent}
-                        </pre>
-                      </details>
-                    )}
-                  </li>
-                ))}
-              </ul>
-
-              <div className="preview-prompt">
-                <div className="preview-file-head">
-                  <span className="panel-heading">
-                    {t('antigravity.referencePrompt')}
-                  </span>
-                  <button
-                    type="button"
-                    className="rail-action-btn"
-                    onClick={() =>
-                      void handleCopyPrompt(preview.structuredPrompt)
-                    }
-                  >
-                    {copiedPrompt
-                      ? t('common.copied')
-                      : t('antigravity.copyPrompt')}
-                  </button>
+              {preview.environmentWarning && (
+                <div className="token-warning" role="note">
+                  {preview.environmentWarning}
                 </div>
-                <pre className="ag-code tabular">
-                  {preview.structuredPrompt}
-                </pre>
-              </div>
+              )}
+              {preview.files.length > 0 && (
+                <ul className="preview-files">
+                  {preview.files.map((file) => (
+                    <li key={file.path} className="preview-file-item">
+                      <div className="preview-file-head">
+                        <span className="preview-file-path tabular">
+                          {file.path}
+                        </span>
+                        <span className="module-badge tabular">
+                          {file.action === 'create'
+                            ? t('integration.action.create')
+                            : file.action === 'delete'
+                              ? t('integration.action.remove')
+                              : t('integration.action.update')}
+                        </span>
+                      </div>
+                      <p className="preview-file-desc">{file.description}</p>
+                      {file.backupPath && (
+                        <p className="preview-file-desc tabular">
+                          {t('integration.autoBackup', {
+                            path: file.backupPath,
+                          })}
+                        </p>
+                      )}
+                      {file.action !== 'delete' && (
+                        <details className="preview-details">
+                          <summary>{t('integration.viewGenerated')}</summary>
+                          <pre className="ag-code tabular">
+                            {file.previewContent}
+                          </pre>
+                        </details>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              {preview.structuredPrompt !== '' && (
+                <div className="preview-prompt">
+                  <div className="preview-file-head">
+                    <span className="panel-heading">
+                      {t('integration.referencePrompt')}
+                    </span>
+                    <button
+                      type="button"
+                      className="rail-action-btn"
+                      onClick={() =>
+                        void handleCopyPrompt(preview.structuredPrompt)
+                      }
+                    >
+                      {copiedPrompt
+                        ? t('common.copied')
+                        : t('integration.copyPrompt')}
+                    </button>
+                  </div>
+                  <pre className="ag-code tabular">
+                    {preview.structuredPrompt}
+                  </pre>
+                </div>
+              )}
 
               <label className="checkbox-row checkbox-row--auth">
                 <input
@@ -618,7 +709,13 @@ export function AntigravityPanel({
                   disabled={busy}
                   onChange={(event) => setAuthorized(event.target.checked)}
                 />
-                <span>{t('antigravity.authorizeCheckbox')}</span>
+                <span>
+                  {readsLocalRecords
+                    ? t('integration.authorizeReadCheckbox', {
+                        harness: harnessLabel,
+                      })
+                    : t('integration.authorizeCheckbox')}
+                </span>
               </label>
 
               <div className="integration-actions">
@@ -628,7 +725,7 @@ export function AntigravityPanel({
                   disabled={!authorized || busy}
                   onClick={() => void handleConfigure()}
                 >
-                  {t('antigravity.authorizeAndConfigure')}
+                  {t('integration.authorizeAndConfigure')}
                 </button>
                 <button
                   type="button"
@@ -654,7 +751,7 @@ export function AntigravityPanel({
             role="status"
           >
             {syncSummary
-              ? t('antigravity.syncDone', {
+              ? t('integration.syncDone', {
                   accepted: syncSummary.eventsAccepted,
                   duplicates: syncSummary.duplicatesSkipped,
                   sessions: syncSummary.sessionsDiscovered,

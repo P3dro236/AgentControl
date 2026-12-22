@@ -1,6 +1,6 @@
 # ADR-0006 — Integração Antigravity via Hooks e Transcripts Locais
 
-- Status: Aceito
+- Status: Aceito, alterado por [ADR-0014](ADR-0014-transcripts-como-fonte-principal-e-captura-em-tempo-real.md)
 - Decisão: Observabilidade híbrida do Antigravity combinando **Lifecycle Hooks** (`<projectRoot>/.agents/hooks.json`) e leitura incremental de **Transcripts nativos** (`~/.gemini/{antigravity,antigravity-cli,antigravity-ide}/brain/<conversation-id>/.system_generated/logs/transcript.jsonl`).
 
 ## Contexto

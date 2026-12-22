@@ -70,9 +70,26 @@ Prioridade: validar funcionamento real antes de investir no acabamento visual.
 **Saída:** histórico analítico.
 
 ## Fase 8 — Expansão
-- [ ] Adaptadores Claude Code e Codex.
-- [ ] Polimento visual, acessibilidade e movimento reduzido.
-- [ ] Releases/instaladores Windows e Linux.
+- [x] Adaptadores Claude Code e Codex.
+- [x] Captura em tempo real e máscara de segredos.
+- [x] Interface em português e inglês.
+- [x] Polimento de navegação, tipografia e estados da interface.
+- [x] Instalador, ZIP e portátil para Windows x64.
+- [ ] Validação e pacotes para Linux.
+- [ ] Assinatura digital e primeira release publicada.
+- [ ] Verificação automática de pull requests.
+- [ ] Decidir a captura contínua com a interface fechada.
 **Saída:** distribuição estável.
+
+## Fase 9 — Handoff entre harnesses
+Uma ferramenta planeja, outra implementa e outra revisa, com devolução quando necessário. Desenho, decisões em aberto e etapas em [handoff-entre-harnesses.md](handoff-entre-harnesses.md).
+- [ ] ADR que revê o limite de não iniciar sessões.
+- [ ] Domínio, estados e limites.
+- [ ] Persistência e pacote em Markdown.
+- [ ] Despacho para Claude Code e Codex.
+- [ ] IPC e correlação de sessões.
+- [ ] Regras, fila, aprovação e aresta no grafo.
+- [ ] Revisão com devolução.
+**Saída:** uma cadeia completa entre ferramentas diferentes, aprovada pela pessoa e visível no grafo.
 
 Não avançar por estética enquanto a captura e os contratos da fase anterior não forem demonstráveis.

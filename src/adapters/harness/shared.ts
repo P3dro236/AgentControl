@@ -1,15 +1,15 @@
-import type { HarnessAdapterDescriptor } from '../../core/ports/adapter-port';
+import type { AdapterCapabilities } from '../../core/domain/integration';
 
-export const UNAVAILABLE_HARNESS_CAPABILITIES: HarnessAdapterDescriptor['capabilities'] =
-  {
-    sessions: 'unavailable',
-    agents: 'unavailable',
-    delegation: 'unavailable',
-    messages: 'unavailable',
-    tools: 'unavailable',
-    phases: 'unavailable',
-    commands: 'unavailable',
-    files: 'unavailable',
-    runningSessions: 'unavailable',
-    cursorResume: 'unavailable',
-  };
+/** Capacidades comprovadas pelos transcripts locais do Claude Code e do Codex. */
+export const LOCAL_TRANSCRIPT_CAPABILITIES: AdapterCapabilities = {
+  sessions: 'available',
+  agents: 'available',
+  delegation: 'available',
+  messages: 'available',
+  tools: 'available',
+  phases: 'available',
+  commands: 'available',
+  files: 'available',
+  runningSessions: 'available',
+  cursorResume: 'available',
+};

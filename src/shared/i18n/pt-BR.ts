@@ -91,64 +91,85 @@ export const PT_BR_MESSAGES = {
     'Captura manual. Abrir opções de captura e detalhamento',
   'monitoring.sync.ariaPaused': 'Captura pausada. Clique para retomar',
   'monitoring.sync.ariaLive': 'Captura automática ativa. Clique para pausar',
-  'monitoring.eventsHeading': 'Eventos ({count})',
-  'monitoring.eventsEmpty': 'Sem eventos registrados.',
+  'monitoring.eventsHeading': 'Eventos · {harness} ({count})',
+  'monitoring.eventsHeadingRecent':
+    'Eventos · {harness} ({count} mais recentes)',
+  'monitoring.eventsError': 'Falha ao carregar os eventos.',
+  'monitoring.eventsEmpty':
+    'Sem eventos do {harness} registrados neste projeto.',
 
-  // Antigravity panel
-  'antigravity.headingOptions': 'Captura e Detalhamento · Antigravity',
-  'antigravity.headingIntegration': 'Integração · Antigravity',
-  'antigravity.checking': 'Verificando…',
-  'antigravity.activeBadge': 'Ativa · {profile}',
-  'antigravity.notConfigured': 'Não configurada',
-  'antigravity.detected': 'Instalação local detectada ({count} {dirWord}).',
-  'antigravity.dirSingular': 'diretório',
-  'antigravity.dirPlural': 'diretórios',
-  'antigravity.notDetected':
+  // Harness integration panel
+  'integration.headingOptions': 'Captura e Detalhamento · {harness}',
+  'integration.headingIntegration': 'Integração · {harness}',
+  'integration.checking': 'Verificando…',
+  'integration.activeBadge': 'Ativa · {profile}',
+  'integration.notConfigured': 'Não configurada',
+  'integration.detected': 'Instalação local detectada ({count} {dirWord}).',
+  'integration.dirSingular': 'diretório',
+  'integration.dirPlural': 'diretórios',
+  'integration.notDetected':
     'Antigravity não detectado. Hooks locais disponíveis.',
-  'antigravity.liveActive':
+  'projectFolder.missing':
+    'A pasta deste projeto não existe mais no caminho abaixo. Sessões abertas em outra pasta não aparecem aqui. Escolha a pasta atual para continuar com o mesmo histórico.',
+  'projectFolder.current': 'Pasta do projeto: {path}',
+  'projectFolder.change': 'Trocar pasta',
+  'projectFolder.mergeWarning':
+    'A pasta {path} já é do projeto "{other}". Juntar os dois passa o histórico dele para "{current}" e o tira da lista. Isso não pode ser desfeito.',
+  'projectFolder.mergeConfirm': 'Juntar os projetos',
+  'projectFolder.error': 'Erro inesperado ao trocar a pasta do projeto.',
+  'integration.notDetectedLocal':
+    '{harness} não detectado neste computador para o usuário atual.',
+  'integration.harnessAria': 'Ferramenta monitorada',
+  'integration.localNote':
+    'O {harness} já grava as sessões neste computador. O AgentControl só lê os registros deste projeto e não altera nenhum arquivo do projeto nem do {harness}.',
+  'integration.reviewAccess': 'Revisar acesso',
+  'integration.noFilesChanged': 'Nenhum arquivo será alterado',
+  'integration.authorizeReadCheckbox':
+    'Autorizo ler os registros locais do {harness} deste projeto',
+  'integration.liveActive':
     'Sincronização automática ao vivo ativa enquanto o projeto estiver selecionado.',
-  'antigravity.profileLegend': 'Perfil de detalhamento',
-  'antigravity.includeRule':
+  'integration.profileLegend': 'Perfil de detalhamento',
+  'integration.includeRule':
     'Incluir regra opcional (.agents/rules/agent-control-observability.md)',
-  'antigravity.capabilitiesAria': 'Capacidades declaradas',
-  'antigravity.capabilitiesHeading': 'Capacidades ({available}/{total})',
-  'antigravity.cap.sessions': 'Sessões',
-  'antigravity.cap.agents': 'Agentes',
-  'antigravity.cap.delegation': 'Delegação',
-  'antigravity.cap.messages': 'Mensagens',
-  'antigravity.cap.tools': 'Ferramentas',
-  'antigravity.cap.phases': 'Fases',
-  'antigravity.cap.commands': 'Comandos',
-  'antigravity.cap.files': 'Arquivos',
-  'antigravity.cap.inProgress': 'Em andamento',
-  'antigravity.cap.resume': 'Retomada',
-  'antigravity.reviewChanges': 'Revisar alterações',
-  'antigravity.syncNow': 'Sincronizar agora',
-  'antigravity.configureInOptions': 'Configurar perfil nas Opções',
-  'antigravity.confirmRemove': 'Confirmar remoção',
-  'antigravity.cancelRemove': 'Cancelar remoção',
-  'antigravity.removeIntegration': 'Remover integração',
-  'antigravity.previewAria': 'Pré-visualização de alterações',
-  'antigravity.filesChanged': 'Arquivos alterados ({count})',
-  'antigravity.action.create': 'criar',
-  'antigravity.action.remove': 'remover',
-  'antigravity.action.update': 'atualizar',
-  'antigravity.viewGenerated': 'Ver conteúdo gerado',
-  'antigravity.autoBackup': 'Backup automático: {path}',
-  'antigravity.referencePrompt': 'Prompt de referência',
-  'antigravity.copyPrompt': 'Copiar prompt',
-  'antigravity.authorizeCheckbox':
+  'integration.capabilitiesAria': 'Capacidades declaradas',
+  'integration.capabilitiesHeading': 'Capacidades ({available}/{total})',
+  'integration.cap.sessions': 'Sessões',
+  'integration.cap.agents': 'Agentes',
+  'integration.cap.delegation': 'Delegação',
+  'integration.cap.messages': 'Mensagens',
+  'integration.cap.tools': 'Ferramentas',
+  'integration.cap.phases': 'Fases',
+  'integration.cap.commands': 'Comandos',
+  'integration.cap.files': 'Arquivos',
+  'integration.cap.inProgress': 'Em andamento',
+  'integration.cap.resume': 'Retomada',
+  'integration.reviewChanges': 'Revisar alterações',
+  'integration.syncNow': 'Sincronizar agora',
+  'integration.configureInOptions': 'Configurar perfil nas Opções',
+  'integration.confirmRemove': 'Confirmar remoção',
+  'integration.cancelRemove': 'Cancelar remoção',
+  'integration.removeIntegration': 'Remover integração',
+  'integration.previewAria': 'Pré-visualização de alterações',
+  'integration.filesChanged': 'Arquivos alterados ({count})',
+  'integration.action.create': 'criar',
+  'integration.action.remove': 'remover',
+  'integration.action.update': 'atualizar',
+  'integration.viewGenerated': 'Ver conteúdo gerado',
+  'integration.autoBackup': 'Backup automático: {path}',
+  'integration.referencePrompt': 'Prompt de referência',
+  'integration.copyPrompt': 'Copiar prompt',
+  'integration.authorizeCheckbox':
     'Autorizo aplicar estas alterações nos arquivos listados',
-  'antigravity.authorizeAndConfigure': 'Autorizar e configurar',
-  'antigravity.syncDone':
+  'integration.authorizeAndConfigure': 'Autorizar e configurar',
+  'integration.syncDone':
     'Sincronização concluída: {accepted} eventos aceitos, {duplicates} duplicados, {sessions} sessões descobertas.',
-  'antigravity.errorStatus':
-    'Erro inesperado ao consultar estado da integração Antigravity.',
-  'antigravity.errorPreview': 'Erro inesperado ao gerar pré-visualização.',
-  'antigravity.errorConfigure': 'Erro inesperado ao aplicar configuração.',
-  'antigravity.errorSync': 'Erro inesperado ao sincronizar captura.',
-  'antigravity.errorUninstall': 'Erro inesperado ao remover integração.',
-  'antigravity.errorCopyPrompt':
+  'integration.errorStatus':
+    'Erro inesperado ao consultar estado da integração {harness}.',
+  'integration.errorPreview': 'Erro inesperado ao gerar pré-visualização.',
+  'integration.errorConfigure': 'Erro inesperado ao aplicar configuração.',
+  'integration.errorSync': 'Erro inesperado ao sincronizar captura.',
+  'integration.errorUninstall': 'Erro inesperado ao remover integração.',
+  'integration.errorCopyPrompt':
     'Não foi possível copiar o prompt automaticamente.',
 
   // Options modal
@@ -181,7 +202,7 @@ export const PT_BR_MESSAGES = {
     'Localização da memória alterada para .agent-control/ no projeto.',
   'options.memoryError': 'Não foi possível atualizar a localização da memória.',
   'options.noProjectCapture':
-    'Selecione ou registre um projeto na barra lateral para configurar o perfil de detalhamento do Antigravity.',
+    'Selecione ou registre um projeto na barra lateral para configurar o perfil de detalhamento da captura.',
   'options.quickLinksHeading': 'Atalhos rápidos',
   'options.quick.files': 'Arquivos e diffs',
   'options.quick.context': 'Memória operacional',
@@ -282,6 +303,10 @@ export const PT_BR_MESSAGES = {
   'graph.emptyDescription':
     'Nenhuma sessão selecionada. Escolha uma na barra lateral ou conecte uma integração.',
   'graph.openIntegration': 'Abrir integração',
+  'graph.noProjectsTitle': 'Nenhum projeto ainda',
+  'graph.noProjectsDescription':
+    'Adicione a pasta de um projeto para acompanhar as sessões dos agentes.',
+  'graph.addProject': 'Adicionar projeto',
   'graph.edgeAria': 'Conexão {label} de {from} para {to}',
   'graph.toolAria': 'Ferramenta {name}, {count} {invWord}{failedPart}',
   'graph.invSingular': 'invocação',
@@ -299,6 +324,8 @@ export const PT_BR_MESSAGES = {
   'inspector.bodyAria': 'Atividade do agente',
   'inspector.tab.received': 'Recebidas ({count})',
   'inspector.tab.sent': 'Enviadas ({count})',
+  'inspector.tab.fromUser': 'Do usuário ({count})',
+  'inspector.tab.fromAgent': 'Do agente ({count})',
   'inspector.tab.tools': 'Ferramentas ({count})',
   'inspector.tab.files': 'Arquivos ({count})',
   'inspector.emptyActivity': 'Sem atividade.',

@@ -20,7 +20,7 @@ Requisitos:
 Usar armazenamento seguro nativo do sistema operacional. Preferências guardam somente referência, nunca segredo em texto puro. Implementação via `electron.safeStorage` (IPC write-only) detalhada em [ADR-0010](../decisoes/ADR-0010-biblioteca-de-skills-terminal-e-credenciais.md).
 
 ## Conteúdo sensível
-Usuário pode ocultar argumentos/resultados. Aplicar filtro antes da persistência quando configurado. Não há requisito de redação automática universal nesta versão.
+Usuário pode ocultar argumentos/resultados. Aplicar filtro antes da persistência quando configurado. Segredos em formatos conhecidos (chaves de API, tokens, chaves privadas, senhas em endereços e variáveis) são sempre ocultados antes de gravar, em todos os perfis ([ADR-0014](../decisoes/ADR-0014-transcripts-como-fonte-principal-e-captura-em-tempo-real.md)). O reconhecimento é por formato e não cobre todo segredo possível; eventos gravados antes dessa regra não são alterados.
 
 ## Terminal
 Terminal real executa comandos locais com privilégios do usuário. Não alegar sandbox própria. Mostrar comando e origem. Skills externas não são validadas automaticamente na primeira versão; instalação é responsabilidade do usuário.

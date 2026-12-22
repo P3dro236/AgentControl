@@ -1,5 +1,4 @@
 import type { DetailProfile } from '../../../core/domain/integration';
-import { cleanAgentMessageText } from '../../../core/domain/message-text';
 import { deriveSessionTitleFromPrompt } from '../../../core/domain/session-turns';
 import {
   CANONICAL_EVENT_TYPES,
@@ -7,13 +6,12 @@ import {
 } from '../../../core/events';
 import {
   ADAPTER_VERSION,
-  DETAILED_MAX_CHARS,
-  DIAGNOSTIC_MAX_CHARS,
   isPlainObject,
+  parseOptionalIso,
+  shapeMessageData,
   shapeToolArgs,
   shapeToolOutput,
   trimNonEmpty,
-  truncateText,
 } from './parser-utils';
 
 const UUID_REGEX =
@@ -23,6 +21,13 @@ const COMPLETED_AT_LINE_REGEX = /^Completed At:\s*(.+)$/m;
 const SUBAGENT_ID_REGEX = /"conversation(?:Id|_id)"\s*:\s*"([^"]+)"/;
 const SWARM_ROLE_ASSIGNMENT_REGEX = /\bfor\s+@([a-z0-9][a-z0-9_-]{0,23})\b/i;
 const SWARM_WAIT_MARKER = 'Waiting for a message';
+const FAILED_RESULT_STATUSES = new Set(['ERROR', 'INVALID', 'CANCELED']);
+const BACKGROUND_TASK_REGEX =
+  /running as a background task with task id:\s*(\S+)/i;
+const BACKGROUND_TASK_SENDER_REGEX = /\/task-\d+$/;
+const BACKGROUND_TASK_END_REGEX =
+  /^Task id "[^"]+" (finished|was canceled|failed)\b/;
+const COMMAND_EXIT_CODE_REGEX = /^Command exited with code (-?\d+)/m;
 const SYSTEM_MSG_REGEX =
   /\[Message\]\s+timestamp=([^\s]+)\s+sender=([^\s]+)\s+priority=[^\s]+\s+content=([\s\S]*?)(?:\n<\/SYSTEM_MESSAGE>|$)/;
 
@@ -30,18 +35,29 @@ interface PendingToolCall {
   readonly invocationId: string;
   readonly toolName: string;
   readonly args: Record<string, unknown>;
+  /** Os resultados de um passo vêm nos passos seguintes, na ordem das chamadas. */
+  readonly resultStepIndex?: number;
 }
 
 export interface TranscriptCorrelationState {
   readonly pendingTools: PendingToolCall[];
   readonly swarmWorkersByName: Map<string, string>;
+  /** Comandos que seguem rodando em segundo plano, por id da tarefa. */
+  readonly backgroundTools: Map<string, PendingToolCall>;
   lastStepIndex?: number;
+  /**
+   * O arquivo foi reescrito e reutiliza números de passo: registros posteriores a este
+   * instante recebem identificadores próprios. Vale sempre a primeira reescrita, para que
+   * os identificadores não mudem depois.
+   */
+  rewrittenAfter?: string;
 }
 
 export function createTranscriptCorrelationState(): TranscriptCorrelationState {
   return {
     pendingTools: [],
     swarmWorkersByName: new Map<string, string>(),
+    backgroundTools: new Map<string, PendingToolCall>(),
   };
 }
 
@@ -187,6 +203,7 @@ function dequeueMatchingPendingTool(
   pendingTools: PendingToolCall[],
   content: string | undefined,
   exitCode: number | undefined,
+  stepIndex: number | undefined,
 ): PendingToolCall | undefined {
   if (pendingTools.length <= 1) {
     return pendingTools.shift();
@@ -238,6 +255,14 @@ function dequeueMatchingPendingTool(
         return pendingTools.splice(idxByName, 1)[0];
       }
     }
+  }
+
+  const idxByStep =
+    stepIndex === undefined
+      ? -1
+      : pendingTools.findIndex((item) => item.resultStepIndex === stepIndex);
+  if (idxByStep >= 0) {
+    return pendingTools.splice(idxByStep, 1)[0];
   }
 
   if (content) {
@@ -339,43 +364,9 @@ function unwrapToolArgs(rawArgs: unknown): Record<string, unknown> {
   return unwrapped;
 }
 
-function shapeMessageData(
-  base: Record<string, unknown>,
-  rawText: string | undefined,
-  profile: DetailProfile,
-): Record<string, unknown> {
-  if (profile === 'essential' || rawText === undefined) {
-    return { ...base, visibility: 'metadata-only' };
-  }
-  const cleaned = cleanAgentMessageText(rawText);
-  if (cleaned.length === 0) {
-    return { ...base, visibility: 'metadata-only' };
-  }
-  if (profile === 'detailed') {
-    return {
-      ...base,
-      visibility: 'summary',
-      summary: truncateText(cleaned, DETAILED_MAX_CHARS),
-    };
-  }
-  return {
-    ...base,
-    visibility: 'full',
-    content: truncateText(cleaned, DIAGNOSTIC_MAX_CHARS),
-  };
-}
-
-function parseOptionalIso(value: string | undefined): string | undefined {
-  if (!value) {
-    return undefined;
-  }
-  const trimmed = value.trim();
-  const ms = Date.parse(trimmed);
-  return Number.isNaN(ms) ? undefined : new Date(ms).toISOString();
-}
-
 export interface TranscriptTailRecordSummary {
   readonly isFinishedTurn: boolean;
+  readonly hasFailed?: boolean;
   readonly isWaitingOnBoard?: boolean;
   readonly createdAt?: string;
 }
@@ -387,11 +378,16 @@ export function summarizeTranscriptTailRecord(
     return null;
   }
   const toolCalls = Array.isArray(raw.tool_calls) ? raw.tool_calls : [];
+  const isPlannerResponse =
+    raw.source === 'MODEL' && raw.type === 'PLANNER_RESPONSE';
+  const hasFailed =
+    raw.type === 'ERROR_MESSAGE' ||
+    (isPlannerResponse && raw.status === 'ERROR');
   const isFinishedTurn =
-    raw.source === 'MODEL' &&
-    raw.type === 'PLANNER_RESPONSE' &&
-    raw.status === 'DONE' &&
-    toolCalls.length === 0;
+    hasFailed ||
+    (isPlannerResponse &&
+      (raw.status === 'CANCELED' ||
+        (raw.status === 'DONE' && toolCalls.length === 0)));
   const isWaitingOnBoard =
     raw.source === 'MODEL' &&
     raw.type === 'GENERIC' &&
@@ -404,6 +400,7 @@ export function summarizeTranscriptTailRecord(
   );
   return {
     isFinishedTurn,
+    ...(hasFailed ? { hasFailed: true } : {}),
     ...(isWaitingOnBoard ? { isWaitingOnBoard: true } : {}),
     ...(createdAt ? { createdAt } : {}),
   };
@@ -444,6 +441,10 @@ export function parseAntigravityTranscriptRecord(
   const content = typeof raw.content === 'string' ? raw.content : undefined;
   const model = trimNonEmpty(raw.model);
   const events: IngestEventInput[] = [];
+  const isRewrittenStep =
+    ctx.state.rewrittenAfter !== undefined &&
+    occurredAt > ctx.state.rewrittenAfter;
+  const stepId = `ag:${ctx.conversationId}:step:${stepIndex}${isRewrittenStep ? `@${occurredAt}` : ''}`;
 
   const baseSource = {
     harness: 'antigravity' as const,
@@ -452,30 +453,34 @@ export function parseAntigravityTranscriptRecord(
     sourcePath: ctx.sourcePath,
   };
 
-  if (source === 'USER_EXPLICIT' && type === 'USER_INPUT') {
+  const isUserInput = source === 'USER_EXPLICIT' && type === 'USER_INPUT';
+  if (hasValidStepIndex && stepIndex === 0) {
+    const derivedTitle =
+      isUserInput && ctx.detailProfile !== 'essential'
+        ? deriveSessionTitleFromPrompt(content)
+        : undefined;
+    events.push({
+      nativeId: `ag:${ctx.conversationId}:session.started`,
+      source: baseSource,
+      projectId: ctx.projectId,
+      sessionId: ctx.conversationId,
+      occurredAt,
+      receivedAt: ctx.receivedAt,
+      sequence: stepIndex,
+      actor: isUserInput
+        ? { kind: 'user' }
+        : { id: ctx.conversationId, kind: 'agent' },
+      type: CANONICAL_EVENT_TYPES.SESSION_STARTED,
+      data: derivedTitle ? { title: derivedTitle } : {},
+      fidelity: 'native',
+    });
+  }
+
+  if (isUserInput) {
     // Novo turno do usuário invalida chamadas de ferramenta pendentes de um turno interrompido.
     ctx.state.pendingTools.length = 0;
-    if (hasValidStepIndex && stepIndex === 0) {
-      const derivedTitle =
-        ctx.detailProfile === 'essential'
-          ? undefined
-          : deriveSessionTitleFromPrompt(content);
-      events.push({
-        nativeId: `ag:${ctx.conversationId}:session.started`,
-        source: baseSource,
-        projectId: ctx.projectId,
-        sessionId: ctx.conversationId,
-        occurredAt,
-        receivedAt: ctx.receivedAt,
-        sequence: stepIndex,
-        actor: { kind: 'user' },
-        type: CANONICAL_EVENT_TYPES.SESSION_STARTED,
-        data: derivedTitle ? { title: derivedTitle } : {},
-        fidelity: 'native',
-      });
-    }
     events.push({
-      nativeId: `ag:${ctx.conversationId}:step:${stepIndex}:user-msg`,
+      nativeId: `${stepId}:user-msg`,
       source: baseSource,
       projectId: ctx.projectId,
       sessionId: ctx.conversationId,
@@ -507,7 +512,7 @@ export function parseAntigravityTranscriptRecord(
       const body = match[3] ?? '';
       if (UUID_REGEX.test(sender)) {
         events.push({
-          nativeId: `ag:${ctx.conversationId}:step:${stepIndex}:sys-msg`,
+          nativeId: `${stepId}:sys-msg`,
           source: baseSource,
           projectId: ctx.projectId,
           sessionId: ctx.conversationId,
@@ -529,12 +534,82 @@ export function parseAntigravityTranscriptRecord(
           fidelity: 'native',
         });
       }
+      const backgroundTool = ctx.state.backgroundTools.get(sender);
+      const ending = BACKGROUND_TASK_SENDER_REGEX.test(sender)
+        ? BACKGROUND_TASK_END_REGEX.exec(body.trimStart())?.[1]
+        : undefined;
+      if (backgroundTool && ending) {
+        ctx.state.backgroundTools.delete(sender);
+        const exitCodeText = COMMAND_EXIT_CODE_REGEX.exec(body)?.[1];
+        const exitCode =
+          exitCodeText === undefined ? undefined : Number(exitCodeText);
+        const failed =
+          ending !== 'finished' || (exitCode !== undefined && exitCode !== 0);
+        const output = shapeToolOutput(body, ctx.detailProfile);
+        if (!ctx.skipToolLifecycleEvents) {
+          events.push({
+            nativeId: `${backgroundTool.invocationId}:done`,
+            source: baseSource,
+            projectId: ctx.projectId,
+            sessionId: ctx.conversationId,
+            occurredAt: msgTimestamp,
+            receivedAt: ctx.receivedAt,
+            sequence: stepIndex,
+            correlationId: backgroundTool.invocationId,
+            actor: { id: ctx.conversationId, kind: 'agent' },
+            type: failed
+              ? CANONICAL_EVENT_TYPES.TOOL_FAILED
+              : CANONICAL_EVENT_TYPES.TOOL_COMPLETED,
+            data: {
+              invocationId: backgroundTool.invocationId,
+              toolName: backgroundTool.toolName,
+              status: failed ? 'failed' : 'succeeded',
+              completedAt: msgTimestamp,
+              ...(exitCode !== undefined ? { exitCode } : {}),
+              ...(output !== undefined ? { output } : {}),
+            },
+            fidelity: 'native',
+          });
+        }
+      }
     }
     return events;
   }
 
   if (source === 'MODEL' && type === 'PLANNER_RESPONSE') {
-    const toolCalls = Array.isArray(raw.tool_calls) ? raw.tool_calls : [];
+    const answer = trimNonEmpty(content);
+    if (answer) {
+      events.push({
+        nativeId: `${stepId}:text`,
+        source: baseSource,
+        projectId: ctx.projectId,
+        sessionId: ctx.conversationId,
+        occurredAt,
+        receivedAt: ctx.receivedAt,
+        sequence: stepIndex,
+        actor: {
+          id: ctx.conversationId,
+          ...(model ? { label: model } : {}),
+          kind: 'agent',
+        },
+        type: CANONICAL_EVENT_TYPES.AGENT_MESSAGE_SENT,
+        data: shapeMessageData(
+          {
+            direction: 'outbound',
+            fromAgentId: ctx.conversationId,
+            toAgentId: 'user',
+            contentFormat: 'markdown',
+          },
+          answer,
+          ctx.detailProfile,
+        ),
+        fidelity: 'native',
+      });
+    }
+    // Uma resposta cancelada ou com erro não chega a executar as ferramentas que pediu.
+    const wasAborted = raw.status === 'CANCELED' || raw.status === 'ERROR';
+    const toolCalls =
+      Array.isArray(raw.tool_calls) && !wasAborted ? raw.tool_calls : [];
     for (let callIdx = 0; callIdx < toolCalls.length; callIdx += 1) {
       const call = toolCalls[callIdx];
       if (!isPlainObject(call)) {
@@ -545,8 +620,15 @@ export function parseAntigravityTranscriptRecord(
         continue;
       }
       const args = unwrapToolArgs(call.args);
-      const invocationId = `ag:${ctx.conversationId}:step:${stepIndex}:call:${callIdx}`;
-      ctx.state.pendingTools.push({ invocationId, toolName, args });
+      const invocationId = `${stepId}:call:${callIdx}`;
+      ctx.state.pendingTools.push({
+        invocationId,
+        toolName,
+        args,
+        ...(hasValidStepIndex
+          ? { resultStepIndex: stepIndex + 1 + callIdx }
+          : {}),
+      });
 
       if (toolName === 'exit_plan_mode' || toolName === 'enter_plan_mode') {
         events.push({
@@ -636,10 +718,24 @@ export function parseAntigravityTranscriptRecord(
       ctx.state.pendingTools,
       content,
       exitCode,
+      hasValidStepIndex ? stepIndex : undefined,
     );
+    const backgroundTaskId =
+      raw.status === 'RUNNING' && pending?.toolName === 'run_command'
+        ? BACKGROUND_TASK_REGEX.exec(content ?? '')?.[1]
+        : undefined;
+    if (pending && backgroundTaskId) {
+      ctx.state.backgroundTools.set(backgroundTaskId, pending);
+      return events;
+    }
+    const errorText = trimNonEmpty(raw.error);
     const hasErrorText =
       content?.includes('Encountered error in tool execution:') ?? false;
-    const failed = (exitCode !== undefined && exitCode !== 0) || hasErrorText;
+    const failed =
+      (exitCode !== undefined && exitCode !== 0) ||
+      hasErrorText ||
+      errorText !== undefined ||
+      FAILED_RESULT_STATUSES.has(String(raw.status));
     const startedAt = parseOptionalIso(
       content ? CREATED_AT_LINE_REGEX.exec(content)?.[1] : undefined,
     );
@@ -648,10 +744,12 @@ export function parseAntigravityTranscriptRecord(
         content ? COMPLETED_AT_LINE_REGEX.exec(content)?.[1] : undefined,
       ) ?? occurredAt;
     const toolName = pending?.toolName ?? 'unknown_tool';
-    const invocationId =
-      pending?.invocationId ?? `ag:${ctx.conversationId}:step:${stepIndex}:res`;
+    const invocationId = pending?.invocationId ?? `${stepId}:res`;
     if (!ctx.skipToolLifecycleEvents) {
-      const output = shapeToolOutput(content, ctx.detailProfile);
+      const output = shapeToolOutput(
+        trimNonEmpty(content) ? content : errorText,
+        ctx.detailProfile,
+      );
       events.push({
         nativeId: `${invocationId}:done`,
         source: baseSource,

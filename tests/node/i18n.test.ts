@@ -98,12 +98,18 @@ describe('i18n domain and dictionaries', () => {
   });
 
   it('interpolates parameters in translate()', () => {
-    expect(translate('pt-BR', 'monitoring.eventsHeading', { count: 7 })).toBe(
-      'Eventos (7)',
-    );
-    expect(translate('en-US', 'monitoring.eventsHeading', { count: 7 })).toBe(
-      'Events (7)',
-    );
+    expect(
+      translate('pt-BR', 'monitoring.eventsHeading', {
+        harness: 'Codex',
+        count: 7,
+      }),
+    ).toBe('Eventos · Codex (7)');
+    expect(
+      translate('en-US', 'monitoring.eventsHeading', {
+        harness: 'Codex',
+        count: 7,
+      }),
+    ).toBe('Events · Codex (7)');
     expect(translate('en-US', 'graph.svgAria', { layout: 'radial' })).toBe(
       'Session graph using radial layout',
     );
@@ -116,7 +122,9 @@ describe('i18n domain and dictionaries', () => {
     expect(formatBytesLocale('en-US', 2048)).toBe('2.0 KB');
     expect(formatPercentLocale('pt-BR', 0.25)).toBe('25,0%');
     expect(formatPercentLocale('en-US', 0.25)).toBe('25.0%');
-    expect(formatDurationMsLocale('pt-BR', 15_000)).toBe('15.0 s');
+    expect(formatDurationMsLocale('pt-BR', 15_000)).toBe('15,0 s');
+    expect(getSessionStatusLabel('pt-BR', 'completed')).toBe('concluída');
+    expect(getSessionStatusLabel('en-US', 'completed')).toBe('completed');
     expect(formatDurationMsLocale('en-US', 15_000)).toBe('15.0 s');
     expect(formatSignedDurationMsLocale('en-US', 15_000)).toBe('+15.0 s');
     expect(formatSignedDurationMsLocale('en-US', -5_000)).toBe('−5.0 s');
