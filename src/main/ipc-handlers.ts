@@ -34,10 +34,12 @@ import {
   MAX_HISTORY_SEARCH_QUERY_LENGTH,
 } from '../core/domain/history-analytics';
 import {
-  DETAIL_PROFILE_SPECS,
   DETAIL_PROFILES,
   type DetailProfile,
+  getDetailProfileSpecs,
+  INTEGRATION_HARNESS_LABELS,
   type IntegrationHarnessId,
+  isLocalTranscriptHarness,
   type ProjectIntegrationRecord,
 } from '../core/domain/integration';
 import {
@@ -99,7 +101,7 @@ import type {
   ListSessionsUseCase,
   QueryEventsUseCase,
 } from '../core/use-cases/query-events';
-import { IPC_CHANNELS } from '../shared/ipc/channels';
+import { INTEGRATION_CHANNELS, IPC_CHANNELS } from '../shared/ipc/channels';
 import type {
   ExportHistoryProjectJsonResponse,
   ExportHistoryReportResponse,
@@ -337,7 +339,7 @@ export interface IpcHandlersDependencies {
     relativePath: string,
   ) => ProjectFileDiff | Promise<ProjectFileDiff>;
   readonly watchers?: WatcherCoordinator;
-  readonly antigravity?: HarnessAdapterPort;
+  readonly harnessAdapters?: readonly HarnessAdapterPort[];
   readonly findProjectById?: (projectId: string) => ProjectRecord | null;
   readonly findIntegration?: (
     projectId: string,
@@ -741,8 +743,8 @@ export function registerIpcHandlers(
     );
   }
 
-  if (deps.antigravity && deps.findProjectById && deps.findIntegration) {
-    const antigravity = deps.antigravity;
+  if (deps.harnessAdapters && deps.findProjectById && deps.findIntegration) {
+    const harnessAdapters = deps.harnessAdapters;
     const findProjectById = deps.findProjectById;
     const findIntegration = deps.findIntegration;
 
@@ -762,165 +764,175 @@ export function registerIpcHandlers(
       return project;
     };
 
-    registerAuthorizedHandler(
-      IPC_CHANNELS.INTEGRATIONS_ANTIGRAVITY_STATUS,
-      options,
-      logError,
-      'ANTIGRAVITY_STATUS_ERROR',
-      'Falha ao consultar estado da integração Antigravity.',
-      (args) => {
-        const payload = args[0];
-        if (args.length !== 1 || !isPlainObject(payload)) {
-          return invalidArgsResult(
-            'Payload inválido para status do Antigravity.',
-          );
-        }
-        const project = resolveProject(payload);
-        if ('ok' in project) {
-          return project;
-        }
-        return {
-          ok: true,
-          data: {
-            detection: antigravity.detect(),
-            integration: findIntegration(project.id, 'antigravity'),
-            profiles: DETAIL_PROFILE_SPECS,
-          },
-        };
-      },
-    );
+    for (const adapter of harnessAdapters) {
+      const channels = INTEGRATION_CHANNELS[adapter.id];
+      const label = INTEGRATION_HARNESS_LABELS[adapter.id];
+      const errorPrefix = adapter.id.toUpperCase().replace('-', '_');
 
-    registerAuthorizedHandler(
-      IPC_CHANNELS.INTEGRATIONS_ANTIGRAVITY_PREVIEW,
-      options,
-      logError,
-      'ANTIGRAVITY_PREVIEW_ERROR',
-      'Falha ao gerar pré-visualização da configuração Antigravity.',
-      (args) => {
-        const payload = args[0];
-        if (args.length !== 1 || !isPlainObject(payload)) {
-          return invalidArgsResult(
-            'Payload inválido para pré-visualização do Antigravity.',
-          );
-        }
-        const project = resolveProject(payload);
-        if ('ok' in project) {
-          return project;
-        }
-        if (
-          typeof payload.detailProfile !== 'string' ||
-          !DETAIL_PROFILE_SET.has(payload.detailProfile)
-        ) {
-          return invalidArgsResult('Perfil de detalhamento inválido.');
-        }
-        if (typeof payload.enableDiagnosticRule !== 'boolean') {
-          return invalidArgsResult(
-            'Campo enableDiagnosticRule deve ser booleano.',
-          );
-        }
-        return {
-          ok: true,
-          data: antigravity.previewConfiguration({
-            project,
-            detailProfile: payload.detailProfile as DetailProfile,
-            enableDiagnosticRule: payload.enableDiagnosticRule,
-            locale: getActiveLocale(),
-          }),
-        };
-      },
-    );
+      registerAuthorizedHandler(
+        channels.status,
+        options,
+        logError,
+        `${errorPrefix}_STATUS_ERROR`,
+        `Falha ao consultar estado da integração ${label}.`,
+        (args) => {
+          const payload = args[0];
+          if (args.length !== 1 || !isPlainObject(payload)) {
+            return invalidArgsResult(
+              `Payload inválido para status do ${label}.`,
+            );
+          }
+          const project = resolveProject(payload);
+          if ('ok' in project) {
+            return project;
+          }
+          return {
+            ok: true,
+            data: {
+              detection: adapter.detect(),
+              integration: findIntegration(project.id, adapter.id),
+              profiles: getDetailProfileSpecs(adapter.id),
+            },
+          };
+        },
+      );
 
-    registerAuthorizedHandler(
-      IPC_CHANNELS.INTEGRATIONS_ANTIGRAVITY_CONFIGURE,
-      options,
-      logError,
-      'ANTIGRAVITY_CONFIGURE_ERROR',
-      'Falha ao aplicar configuração do Antigravity. Verifique se os arquivos alvo são regulares e tente novamente.',
-      (args) => {
-        const payload = args[0];
-        if (args.length !== 1 || !isPlainObject(payload)) {
-          return invalidArgsResult(
-            'Payload inválido para configuração do Antigravity.',
-          );
-        }
-        if (payload.authorized !== true) {
-          return errorResult(
-            'AUTHORIZATION_REQUIRED',
-            'Autorização explícita é obrigatória antes de alterar arquivos do projeto.',
-          );
-        }
-        const project = resolveProject(payload);
-        if ('ok' in project) {
-          return project;
-        }
-        if (
-          typeof payload.detailProfile !== 'string' ||
-          !DETAIL_PROFILE_SET.has(payload.detailProfile)
-        ) {
-          return invalidArgsResult('Perfil de detalhamento inválido.');
-        }
-        if (typeof payload.enableDiagnosticRule !== 'boolean') {
-          return invalidArgsResult(
-            'Campo enableDiagnosticRule deve ser booleano.',
-          );
-        }
-        return {
-          ok: true,
-          data: antigravity.applyConfiguration({
-            project,
-            detailProfile: payload.detailProfile as DetailProfile,
-            enableDiagnosticRule: payload.enableDiagnosticRule,
-            authorized: true,
-          }),
-        };
-      },
-    );
+      registerAuthorizedHandler(
+        channels.preview,
+        options,
+        logError,
+        `${errorPrefix}_PREVIEW_ERROR`,
+        `Falha ao gerar pré-visualização da configuração ${label}.`,
+        (args) => {
+          const payload = args[0];
+          if (args.length !== 1 || !isPlainObject(payload)) {
+            return invalidArgsResult(
+              `Payload inválido para pré-visualização do ${label}.`,
+            );
+          }
+          const project = resolveProject(payload);
+          if ('ok' in project) {
+            return project;
+          }
+          if (
+            typeof payload.detailProfile !== 'string' ||
+            !DETAIL_PROFILE_SET.has(payload.detailProfile)
+          ) {
+            return invalidArgsResult('Perfil de detalhamento inválido.');
+          }
+          if (typeof payload.enableDiagnosticRule !== 'boolean') {
+            return invalidArgsResult(
+              'Campo enableDiagnosticRule deve ser booleano.',
+            );
+          }
+          return {
+            ok: true,
+            data: adapter.previewConfiguration({
+              project,
+              detailProfile: payload.detailProfile as DetailProfile,
+              enableDiagnosticRule: payload.enableDiagnosticRule,
+              locale: getActiveLocale(),
+            }),
+          };
+        },
+      );
 
-    registerAuthorizedHandler(
-      IPC_CHANNELS.INTEGRATIONS_ANTIGRAVITY_SYNC,
-      options,
-      logError,
-      'ANTIGRAVITY_SYNC_ERROR',
-      'Falha ao sincronizar eventos do Antigravity.',
-      (args) => {
-        const payload = args[0];
-        if (args.length !== 1 || !isPlainObject(payload)) {
-          return invalidArgsResult(
-            'Payload inválido para sincronização do Antigravity.',
-          );
-        }
-        const project = resolveProject(payload);
-        if ('ok' in project) {
-          return project;
-        }
-        return {
-          ok: true,
-          data: antigravity.syncProject(project),
-        };
-      },
-    );
+      registerAuthorizedHandler(
+        channels.configure,
+        options,
+        logError,
+        `${errorPrefix}_CONFIGURE_ERROR`,
+        isLocalTranscriptHarness(adapter.id)
+          ? `Falha ao aplicar configuração do ${label}.`
+          : `Falha ao aplicar configuração do ${label}. Verifique se os arquivos alvo são regulares e tente novamente.`,
+        (args) => {
+          const payload = args[0];
+          if (args.length !== 1 || !isPlainObject(payload)) {
+            return invalidArgsResult(
+              `Payload inválido para configuração do ${label}.`,
+            );
+          }
+          if (payload.authorized !== true) {
+            return errorResult(
+              'AUTHORIZATION_REQUIRED',
+              isLocalTranscriptHarness(adapter.id)
+                ? 'Autorização explícita é obrigatória antes de ler os registros locais.'
+                : 'Autorização explícita é obrigatória antes de alterar arquivos do projeto.',
+            );
+          }
+          const project = resolveProject(payload);
+          if ('ok' in project) {
+            return project;
+          }
+          if (
+            typeof payload.detailProfile !== 'string' ||
+            !DETAIL_PROFILE_SET.has(payload.detailProfile)
+          ) {
+            return invalidArgsResult('Perfil de detalhamento inválido.');
+          }
+          if (typeof payload.enableDiagnosticRule !== 'boolean') {
+            return invalidArgsResult(
+              'Campo enableDiagnosticRule deve ser booleano.',
+            );
+          }
+          return {
+            ok: true,
+            data: adapter.applyConfiguration({
+              project,
+              detailProfile: payload.detailProfile as DetailProfile,
+              enableDiagnosticRule: payload.enableDiagnosticRule,
+              authorized: true,
+            }),
+          };
+        },
+      );
 
-    registerAuthorizedHandler(
-      IPC_CHANNELS.INTEGRATIONS_ANTIGRAVITY_UNINSTALL,
-      options,
-      logError,
-      'ANTIGRAVITY_UNINSTALL_ERROR',
-      'Falha ao remover integração do Antigravity.',
-      (args) => {
-        const payload = args[0];
-        if (args.length !== 1 || !isPlainObject(payload)) {
-          return invalidArgsResult(
-            'Payload inválido para remoção do Antigravity.',
-          );
-        }
-        const project = resolveProject(payload);
-        if ('ok' in project) {
-          return project;
-        }
-        antigravity.uninstall(project);
-        return { ok: true, data: { removed: true as const } };
-      },
-    );
+      registerAuthorizedHandler(
+        channels.sync,
+        options,
+        logError,
+        `${errorPrefix}_SYNC_ERROR`,
+        `Falha ao sincronizar eventos do ${label}.`,
+        (args) => {
+          const payload = args[0];
+          if (args.length !== 1 || !isPlainObject(payload)) {
+            return invalidArgsResult(
+              `Payload inválido para sincronização do ${label}.`,
+            );
+          }
+          const project = resolveProject(payload);
+          if ('ok' in project) {
+            return project;
+          }
+          return {
+            ok: true,
+            data: adapter.syncProject(project),
+          };
+        },
+      );
+
+      registerAuthorizedHandler(
+        channels.uninstall,
+        options,
+        logError,
+        `${errorPrefix}_UNINSTALL_ERROR`,
+        `Falha ao remover integração do ${label}.`,
+        (args) => {
+          const payload = args[0];
+          if (args.length !== 1 || !isPlainObject(payload)) {
+            return invalidArgsResult(
+              `Payload inválido para remoção do ${label}.`,
+            );
+          }
+          const project = resolveProject(payload);
+          if ('ok' in project) {
+            return project;
+          }
+          adapter.uninstall(project);
+          return { ok: true, data: { removed: true as const } };
+        },
+      );
+    }
   }
 
   if (deps.getSessionGraph) {

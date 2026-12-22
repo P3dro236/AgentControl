@@ -56,12 +56,13 @@ import type {
 import type {
   AdapterCapabilities,
   AdapterSyncSummary,
-  AntigravityIntegrationStatus,
   ConfigurationFilePreview,
   ConfigurationPreview,
   DetailProfile,
   DetailProfileSpec,
   HarnessDetectionResult,
+  HarnessIntegrationStatus,
+  IntegrationHarnessId,
   ProjectIntegrationRecord,
 } from '../../core/domain/integration';
 import type { AppLocaleId } from '../../core/domain/locale';
@@ -116,6 +117,11 @@ import type {
   HarnessSourceId,
 } from '../../core/events/canonical-event';
 
+export {
+  INTEGRATION_HARNESS_IDS,
+  INTEGRATION_HARNESS_LABELS,
+  isLocalTranscriptHarness,
+} from '../../core/domain/integration';
 export type {
   AdapterCapabilities,
   AdapterSyncSummary,
@@ -133,7 +139,6 @@ export type {
   AiQuestionAnswer,
   AiQuestionnaireResult,
   AiScopeItem,
-  AntigravityIntegrationStatus,
   AppThemeId,
   AppThemeSpec,
   ConfigurationFilePreview,
@@ -167,12 +172,14 @@ export type {
   GraphToolInvocationItem,
   GraphToolNode,
   HarnessDetectionResult,
+  HarnessIntegrationStatus,
   HarnessSourceId,
   HistoryEventSearchFilter,
   HistoryEventSearchResult,
   HistoryFilterCriteria,
   HistoryStorageInfo,
   ImprovementRecommendation,
+  IntegrationHarnessId,
   MemoryDocument,
   MemoryFileDescriptor,
   MemoryLocation,
@@ -245,17 +252,17 @@ export interface QueryEventsPayload {
   readonly limit?: number;
 }
 
-export interface AntigravityProjectPayload {
+export interface IntegrationProjectPayload {
   readonly projectId: string;
 }
 
-export interface AntigravityPreviewPayload {
+export interface IntegrationPreviewPayload {
   readonly projectId: string;
   readonly detailProfile: DetailProfile;
   readonly enableDiagnosticRule: boolean;
 }
 
-export interface AntigravityConfigurePayload extends AntigravityPreviewPayload {
+export interface IntegrationConfigurePayload extends IntegrationPreviewPayload {
   readonly authorized: boolean;
 }
 
@@ -567,20 +574,25 @@ export interface AgentControlBridge {
   queryEvents(
     payload: QueryEventsPayload,
   ): Promise<IpcResult<readonly PersistedEvent[]>>;
-  getAntigravityStatus(
-    payload: AntigravityProjectPayload,
-  ): Promise<IpcResult<AntigravityIntegrationStatus>>;
-  previewAntigravityConfiguration(
-    payload: AntigravityPreviewPayload,
+  getIntegrationStatus(
+    harness: IntegrationHarnessId,
+    payload: IntegrationProjectPayload,
+  ): Promise<IpcResult<HarnessIntegrationStatus>>;
+  previewIntegration(
+    harness: IntegrationHarnessId,
+    payload: IntegrationPreviewPayload,
   ): Promise<IpcResult<ConfigurationPreview>>;
-  configureAntigravity(
-    payload: AntigravityConfigurePayload,
+  configureIntegration(
+    harness: IntegrationHarnessId,
+    payload: IntegrationConfigurePayload,
   ): Promise<IpcResult<ProjectIntegrationRecord>>;
-  syncAntigravity(
-    payload: AntigravityProjectPayload,
+  syncIntegration(
+    harness: IntegrationHarnessId,
+    payload: IntegrationProjectPayload,
   ): Promise<IpcResult<AdapterSyncSummary>>;
-  uninstallAntigravity(
-    payload: AntigravityProjectPayload,
+  uninstallIntegration(
+    harness: IntegrationHarnessId,
+    payload: IntegrationProjectPayload,
   ): Promise<IpcResult<{ readonly removed: true }>>;
   getSessionGraph(
     payload: GetSessionGraphPayload,

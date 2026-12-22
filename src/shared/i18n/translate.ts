@@ -193,8 +193,15 @@ export function getDetailProfileSummary(
   locale: AppLocaleId,
   id: string,
   fallback: string,
+  localTranscript = false,
 ): string {
   if (locale === 'en-US') {
+    if (localTranscript && id === 'detailed') {
+      return 'Message and tool summaries. No extra token cost.';
+    }
+    if (localTranscript && id === 'diagnostic') {
+      return 'Full payloads available in the local records. No extra token cost.';
+    }
     if (id === 'essential') {
       return 'Lifecycle, phases, agents, and tool metadata without full text.';
     }

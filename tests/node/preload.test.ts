@@ -40,7 +40,7 @@ describe('preload bridge isolado', () => {
       'cancelAiRequest',
       'cancelSkillsTerminal',
       'compareHistorySessions',
-      'configureAntigravity',
+      'configureIntegration',
       'createSkill',
       'deleteCredential',
       'deleteHistorySession',
@@ -53,12 +53,12 @@ describe('preload bridge isolado', () => {
       'generateSkillMarkdown',
       'generateSkillQuestions',
       'getAiConfig',
-      'getAntigravityStatus',
       'getContextStatus',
       'getCredentialsStatus',
       'getGraphLayout',
       'getHistoryOverview',
       'getHistoryStorageInfo',
+      'getIntegrationStatus',
       'getLocale',
       'getProjectFileDiff',
       'getSessionGraph',
@@ -75,7 +75,7 @@ describe('preload bridge isolado', () => {
       'listSkills',
       'onSkillsTerminalEvent',
       'pickDirectory',
-      'previewAntigravityConfiguration',
+      'previewIntegration',
       'queryEvents',
       'readContextFile',
       'readSkill',
@@ -88,9 +88,9 @@ describe('preload bridge isolado', () => {
       'setGraphLayout',
       'setLocale',
       'setTheme',
-      'syncAntigravity',
+      'syncIntegration',
       'transferSkill',
-      'uninstallAntigravity',
+      'uninstallIntegration',
       'validateContextConsistency',
       'writeContextFile',
       'writeSkill',
@@ -103,9 +103,9 @@ describe('preload bridge isolado', () => {
     await api.listProjects?.('extra');
     expect(invokeMock).toHaveBeenCalledWith(IPC_CHANNELS.PROJECTS_LIST);
 
-    await api.syncAntigravity?.({ projectId: 'p1' }, 'extra-ignored');
+    await api.syncIntegration?.('codex', { projectId: 'p1' }, 'extra-ignored');
     expect(invokeMock).toHaveBeenCalledWith(
-      IPC_CHANNELS.INTEGRATIONS_ANTIGRAVITY_SYNC,
+      IPC_CHANNELS.INTEGRATIONS_CODEX_SYNC,
       { projectId: 'p1' },
     );
 

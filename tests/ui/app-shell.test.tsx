@@ -48,7 +48,7 @@ function createBridge(
       .mockResolvedValue({ ok: true, data: { canceled: true } }),
     listSessions: vi.fn().mockResolvedValue({ ok: true, data: [] }),
     queryEvents: vi.fn().mockResolvedValue({ ok: true, data: [] }),
-    getAntigravityStatus: vi.fn().mockResolvedValue({
+    getIntegrationStatus: vi.fn().mockResolvedValue({
       ok: true,
       data: {
         detection: {
@@ -91,7 +91,7 @@ function createBridge(
         ],
       },
     }),
-    previewAntigravityConfiguration: vi.fn().mockResolvedValue({
+    previewIntegration: vi.fn().mockResolvedValue({
       ok: true,
       data: {
         harness: 'antigravity',
@@ -111,7 +111,7 @@ function createBridge(
         structuredPrompt: 'Prompt de referência',
       },
     }),
-    configureAntigravity: vi.fn().mockResolvedValue({
+    configureIntegration: vi.fn().mockResolvedValue({
       ok: true,
       data: {
         projectId: 'proj-1',
@@ -123,7 +123,7 @@ function createBridge(
         updatedAt: '2026-12-18T02:00:00.000Z',
       },
     }),
-    syncAntigravity: vi.fn().mockResolvedValue({
+    syncIntegration: vi.fn().mockResolvedValue({
       ok: true,
       data: {
         sessionsDiscovered: 1,
@@ -133,7 +133,7 @@ function createBridge(
         sourcesRead: 1,
       },
     }),
-    uninstallAntigravity: vi.fn().mockResolvedValue({
+    uninstallIntegration: vi.fn().mockResolvedValue({
       ok: true,
       data: { removed: true },
     }),
@@ -759,8 +759,8 @@ describe('App shell da Fase 1', () => {
             },
           ],
         }),
-        configureAntigravity: configureMock,
-        syncAntigravity: syncMock,
+        configureIntegration: configureMock,
+        syncIntegration: syncMock,
       }),
     );
 
@@ -805,7 +805,7 @@ describe('App shell da Fase 1', () => {
 
     fireEvent.click(confirmBtn);
     expect(await screen.findByText('Ativa · Diagnóstico')).toBeTruthy();
-    expect(configureMock).toHaveBeenCalledWith({
+    expect(configureMock).toHaveBeenCalledWith('antigravity', {
       projectId: 'proj-1',
       detailProfile: 'diagnostic',
       enableDiagnosticRule: true,
@@ -818,7 +818,9 @@ describe('App shell da Fase 1', () => {
         /Sincronização concluída: 5 eventos aceitos, 1 duplicados, 2 sessões descobertas/,
       ),
     ).toBeTruthy();
-    expect(syncMock).toHaveBeenCalledWith({ projectId: 'proj-1' });
+    expect(syncMock).toHaveBeenCalledWith('antigravity', {
+      projectId: 'proj-1',
+    });
 
     // Confirmacao inline antes de remover integracao.
     fireEvent.click(screen.getByRole('button', { name: 'Remover integração' }));
@@ -829,7 +831,86 @@ describe('App shell da Fase 1', () => {
     expect(await screen.findByText('Não configurada')).toBeTruthy();
   });
 
-  it('nao trava AntigravityPanel em busy ao trocar de projeto com preview pendente', async () => {
+  it('autoriza a leitura do Codex sem oferecer regra, prompt nem lista de arquivos', async () => {
+    const configureMock = vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        projectId: 'proj-1',
+        harness: 'codex',
+        enabled: true,
+        detailProfile: 'diagnostic',
+        enableDiagnosticRule: false,
+        authorizedAt: '2026-12-22T02:00:00.000Z',
+        updatedAt: '2026-12-22T02:00:00.000Z',
+      },
+    });
+    setBridge(
+      createBridge({
+        listProjects: vi.fn().mockResolvedValue({
+          ok: true,
+          data: [
+            {
+              id: 'proj-1',
+              name: 'AgentControl',
+              rootPath: '/repos/agent-control',
+              memoryLocation: 'project',
+              createdAt: '2026-12-18T00:00:00.000Z',
+              updatedAt: '2026-12-18T00:00:00.000Z',
+            },
+          ],
+        }),
+        previewIntegration: vi.fn().mockResolvedValue({
+          ok: true,
+          data: {
+            harness: 'codex',
+            projectId: 'proj-1',
+            detailProfile: 'diagnostic',
+            enableDiagnosticRule: false,
+            mayIncreaseTokens: false,
+            files: [],
+            structuredPrompt: '',
+          },
+        }),
+        configureIntegration: configureMock,
+      }),
+    );
+
+    render(<App />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Integração e Eventos' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Codex' }));
+    expect(await screen.findByText('Integração · Codex')).toBeTruthy();
+    // A escolha acompanha o usuário até as Opções.
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: 'Configurar perfil nas Opções',
+      }),
+    );
+    fireEvent.click(await screen.findByRole('radio', { name: /Diagnóstico/ }));
+    expect(screen.queryByLabelText(/Incluir regra opcional/)).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Revisar acesso' }));
+    expect(
+      await screen.findByText('Nenhum arquivo será alterado'),
+    ).toBeTruthy();
+    expect(screen.queryByText('Prompt de referência')).toBeNull();
+    fireEvent.click(
+      screen.getByLabelText(
+        'Autorizo ler os registros locais do Codex deste projeto',
+      ),
+    );
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Autorizar e configurar' }),
+    );
+    expect(await screen.findByText('Ativa · Diagnóstico')).toBeTruthy();
+    expect(configureMock).toHaveBeenCalledWith('codex', {
+      projectId: 'proj-1',
+      detailProfile: 'diagnostic',
+      enableDiagnosticRule: false,
+      authorized: true,
+    });
+  });
+
+  it('nao trava IntegrationPanel em busy ao trocar de projeto com preview pendente', async () => {
     let resolvePreview: ((value: unknown) => void) | undefined;
     const previewMock = vi.fn().mockImplementation(
       () =>
@@ -861,7 +942,7 @@ describe('App shell da Fase 1', () => {
             },
           ],
         }),
-        previewAntigravityConfiguration: previewMock,
+        previewIntegration: previewMock,
       }),
     );
 
@@ -2974,7 +3055,7 @@ describe('App shell da Fase 1', () => {
 
     expect(
       screen.getByText(
-        'Selecione ou registre um projeto na barra lateral para configurar o perfil de detalhamento do Antigravity.',
+        'Selecione ou registre um projeto na barra lateral para configurar o perfil de detalhamento da captura.',
       ),
     ).toBeTruthy();
   });
