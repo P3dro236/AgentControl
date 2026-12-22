@@ -70,7 +70,7 @@ Prioridade: validar funcionamento real antes de investir no acabamento visual.
 **Saída:** histórico analítico.
 
 ## Fase 8 — Expansão
-- [ ] Adaptadores Claude Code e Codex.
+- [x] Adaptadores Claude Code e Codex.
 - [ ] Polimento visual, acessibilidade e movimento reduzido.
 - [ ] Releases/instaladores Windows e Linux.
 **Saída:** distribuição estável.

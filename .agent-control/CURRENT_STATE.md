@@ -1,9 +1,9 @@
 # Estado Atual do Projeto — Agent Control
 
-**Última atualização:** 2026-12-18  
-**Fase atual do roadmap:** **Fase 7 — Histórico e métricas concluída** (pronto para iniciar a **Fase 8 — Expansão**).
+**Última atualização:** 2026-12-22  
+**Fase atual do roadmap:** **Fase 8 — Expansão em andamento** (Fases 0–7 concluídas).
 
-> **Separação rigorosa:** fundação desktop (Fase 0), núcleo de eventos/file watcher (Fase 1), integração **Antigravity** (Fase 2), **fluxograma visual interativo + árvore de arquivos e diffs** (Fase 3), **memória operacional em Markdown** (Fase 4), **biblioteca de skills, terminal real e Credential Store** (Fase 5), **gateway de IA, questionário adaptativo, edição assistida por diff e transparência de escopo** (Fase 6) e **histórico analítico, comparação de execuções, relatórios/planos de melhoria e controles locais de retenção** (Fase 7) estão implementados e validados (todos os 12 módulos arquiteturais ativos). Adaptadores Claude Code/Codex, polimento visual final e releases/instaladores pertencem à Fase 8 e **ainda não estão implementados**.
+> **Separação rigorosa:** fundação desktop (Fase 0), núcleo de eventos/file watcher (Fase 1), integração **Antigravity** (Fase 2), **fluxograma visual interativo + árvore de arquivos e diffs** (Fase 3), **memória operacional em Markdown** (Fase 4), **biblioteca de skills, terminal real e Credential Store** (Fase 5), **gateway de IA, questionário adaptativo, edição assistida por diff e transparência de escopo** (Fase 6) e **histórico analítico, comparação de execuções, relatórios/planos de melhoria e controles locais de retenção** (Fase 7) estão implementados e validados (todos os 12 módulos arquiteturais ativos). Na Fase 8, os adaptadores **Claude Code** e **Codex** estão implementados por leitura passiva de transcripts ([ADR-0013](../docs/decisoes/ADR-0013-captura-passiva-claude-code-e-codex.md)); polimento visual final e publicação de releases seguem pendentes.
 
 ## Inspeção Real do Repositório
 
@@ -78,4 +78,4 @@
 ## Próxima Tarefa Recomendada
 
 1. Integrar `feat/phase-7-history` em `main` via fast-forward (quando aprovado pelo mantenedor).
-2. Iniciar a **Fase 8 — Expansão** (`feat/phase-8-expansion`): adaptadores Claude Code e Codex, polimento visual, acessibilidade, movimento reduzido e releases/instaladores Windows/Linux.
+2. Continuar a **Fase 8 — Expansão** (`feat/phase-8-expansion`): polimento visual, acessibilidade, movimento reduzido e releases/instaladores Windows/Linux.
