@@ -1,3 +1,4 @@
+import { isHarnessMarkupTitle } from '../../core/domain/message-text';
 import {
   SESSION_STATUSES,
   type SessionRecord,
@@ -51,7 +52,10 @@ function mapSessionRow(row: RawSessionRow): SessionRecord {
     id: row.id,
     projectId: row.project_id,
     harness: row.harness as HarnessSourceId,
-    ...(typeof row.title === 'string' ? { title: row.title } : {}),
+    // Sem título gravado, a leitura volta a derivá-lo do prompt já limpo.
+    ...(typeof row.title === 'string' && !isHarnessMarkupTitle(row.title)
+      ? { title: row.title }
+      : {}),
     status: row.status as SessionStatus,
     ...(typeof row.started_at === 'string'
       ? { startedAt: row.started_at }

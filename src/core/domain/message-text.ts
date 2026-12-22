@@ -39,6 +39,111 @@ const INTERNAL_MESSAGE_HEADER_REGEX =
 
 const EXCESS_BLANK_LINES_REGEX = /\n{3,}/g;
 
+// Envelope que o Claude Code recebe em projetos: `<wake …><project …><message …>texto</message>…`.
+const PROJECT_ENVELOPE_OPEN = '<wake ';
+const PROJECT_ENVELOPE_PROJECT_REGEX = /^<wake [^<]*>\s*<project [^<]*>/;
+const PROJECT_MESSAGE_REGEX =
+  /<message(\s[^<>]*)?>([\s\S]*?)(?:<\/message>|$)/g;
+const TRIGGER_ATTR_REGEX = /\strigger="true"/;
+const ATTACHMENT_REGEX = /<attachment(\s[^<>]*)?>(?:\s*<\/attachment>)?/g;
+const ATTACHMENT_NAME_REGEX = /\sname="([^"]*)"/;
+// Caminhos `@"C:\…"` que a ferramenta antepõe à mensagem quando há anexos.
+const FILE_REFERENCES_ONLY_REGEX = /^(?:@(?:"[^"]*"|[^\s"]+)\s*)+$/;
+
+// Resposta do usuário a uma pergunta do Codex, gravada como JSON.
+const QUESTION_REPLY_OPEN = '<send_user_message_question_reply>';
+const QUESTION_REPLY_CLOSE = '</send_user_message_question_reply>';
+
+const XML_ENTITIES: Readonly<Record<string, string>> = {
+  '&lt;': '<',
+  '&gt;': '>',
+  '&quot;': '"',
+  '&#39;': "'",
+  '&apos;': "'",
+  '&amp;': '&',
+};
+
+function decodeXmlEntities(text: string): string {
+  return text.replace(
+    /&(?:lt|gt|quot|#39|apos|amp);/g,
+    (entity) => XML_ENTITIES[entity] ?? entity,
+  );
+}
+
+/** Extrai só o que a pessoa escreveu dentro do envelope de projeto do Claude Code. */
+function unwrapProjectEnvelope(text: string): string {
+  const start = text.indexOf(PROJECT_ENVELOPE_OPEN);
+  if (start === -1 || text.slice(0, start).includes('\n')) {
+    return text;
+  }
+  const envelope = text.slice(start);
+  if (!PROJECT_ENVELOPE_PROJECT_REGEX.test(envelope)) {
+    return text;
+  }
+  const messages = [...envelope.matchAll(PROJECT_MESSAGE_REGEX)];
+  // As demais mensagens do envelope são contexto; a de `trigger="true"` é a nova.
+  const triggers = messages.filter((match) =>
+    TRIGGER_ATTR_REGEX.test(match[1] ?? ''),
+  );
+  const bodies = (triggers.length > 0 ? triggers : messages).map((match) =>
+    decodeXmlEntities(
+      (match[2] ?? '').replace(ATTACHMENT_REGEX, (_tag, attrs?: string) => {
+        const name = ATTACHMENT_NAME_REGEX.exec(attrs ?? '')?.[1];
+        return name ? `[${name}]` : '';
+      }),
+    ).trim(),
+  );
+  if (bodies.length === 0) {
+    return text;
+  }
+  const prefix = text.slice(0, start).trim();
+  return [FILE_REFERENCES_ONLY_REGEX.test(prefix) ? '' : prefix, ...bodies]
+    .filter((part) => part.length > 0)
+    .join('\n\n');
+}
+
+/** Converte a resposta em JSON do Codex em `pergunta → resposta`. */
+function formatQuestionReply(text: string): string {
+  const trimmed = text.trim();
+  if (
+    !trimmed.startsWith(QUESTION_REPLY_OPEN) ||
+    !trimmed.endsWith(QUESTION_REPLY_CLOSE)
+  ) {
+    return text;
+  }
+  let replies: unknown;
+  try {
+    replies = JSON.parse(
+      trimmed.slice(QUESTION_REPLY_OPEN.length, -QUESTION_REPLY_CLOSE.length),
+    );
+  } catch {
+    return text;
+  }
+  if (!Array.isArray(replies) || replies.length === 0) {
+    return text;
+  }
+  const lines: string[] = [];
+  for (const reply of replies) {
+    const { question, answer } = (reply ?? {}) as Record<string, unknown>;
+    const answerText = Array.isArray(answer)
+      ? answer.filter((part) => typeof part === 'string').join(', ')
+      : answer;
+    if (typeof question !== 'string' || typeof answerText !== 'string') {
+      return text;
+    }
+    lines.push(`${question.trim()}\n→ ${answerText.trim()}`);
+  }
+  return lines.join('\n\n');
+}
+
+/** Títulos antigos foram gravados a partir do texto ainda com o envelope da ferramenta. */
+export function isHarnessMarkupTitle(title: string): boolean {
+  return (
+    title.startsWith(PROJECT_ENVELOPE_OPEN) ||
+    title.startsWith(QUESTION_REPLY_OPEN)
+  );
+}
+
 interface ParsedStandaloneTag {
   readonly kind: 'open' | 'close';
   readonly name: string;
@@ -146,7 +251,10 @@ export function cleanAgentMessageText(raw: string): string {
     return '';
   }
 
-  const lines = raw.replace(/\r\n/g, '\n').split('\n');
+  const unwrapped = formatQuestionReply(
+    unwrapProjectEnvelope(raw.replace(/\r\n/g, '\n')),
+  );
+  const lines = unwrapped.split('\n');
   const output: string[] = [];
   let activeFence: '```' | '~~~' | null = null;
   let skippingBlockTag: string | null = null;

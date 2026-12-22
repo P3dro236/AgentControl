@@ -320,6 +320,8 @@ export const PT_BR_MESSAGES = {
   'inspector.bodyAria': 'Atividade do agente',
   'inspector.tab.received': 'Recebidas ({count})',
   'inspector.tab.sent': 'Enviadas ({count})',
+  'inspector.tab.fromUser': 'Do usuário ({count})',
+  'inspector.tab.fromAgent': 'Do agente ({count})',
   'inspector.tab.tools': 'Ferramentas ({count})',
   'inspector.tab.files': 'Arquivos ({count})',
   'inspector.emptyActivity': 'Sem atividade.',

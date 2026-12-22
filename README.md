@@ -7,6 +7,7 @@ Branch de integração com as **últimas alterações validadas** antes de publi
 ### Captura de Claude Code e Codex
 - **Adaptadores somente leitura:** sessões, mensagens, ferramentas, arquivos e subagentes lidos dos registros que as duas ferramentas já gravam no computador, após autorização por projeto, sem alterar arquivos e sem custo de tokens ([ADR-0013](docs/decisoes/ADR-0013-captura-passiva-claude-code-e-codex.md)).
 - **Trocar pasta:** um projeto movido pode apontar para a nova pasta sem perder o histórico e, com confirmação, juntar-se ao projeto que já a usa.
+- **Mensagens legíveis:** o texto digitado aparece sem a marcação acrescentada pelas ferramentas, e o nó do usuário separa `Do usuário` e `Do agente`.
 - **Seletor de ferramenta:** Antigravity, Claude Code e Codex em `Integração e Eventos` e nas Opções; a captura ao vivo acompanha todas as integrações habilitadas.
 
 ### Empacotamento Windows, inspetor e contraste do mapa
@@ -38,7 +39,7 @@ Branch de integração com as **últimas alterações validadas** antes de publi
 
 ## Estado da validação
 
-- **Testes:** 40 suítes / 294 testes passando (`npm run test`).
+- **Testes:** 40 suítes / 301 testes passando (`npm run test`).
 - **Checks:** `npm run lint`, `npm run typecheck` e `npm run build` verdes.
 - **IPC / SQLite:** 68 canais invoke + 1 push (`69` no total) e 5 migrações (`v1`–`v5`).
 

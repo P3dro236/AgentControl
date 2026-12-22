@@ -315,6 +315,8 @@ export const EN_US_MESSAGES: Record<TranslationKey, string> = {
   'inspector.bodyAria': 'Agent activity',
   'inspector.tab.received': 'Received ({count})',
   'inspector.tab.sent': 'Sent ({count})',
+  'inspector.tab.fromUser': 'From user ({count})',
+  'inspector.tab.fromAgent': 'From agent ({count})',
   'inspector.tab.tools': 'Tools ({count})',
   'inspector.tab.files': 'Files ({count})',
   'inspector.emptyActivity': 'No activity.',
