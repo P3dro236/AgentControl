@@ -91,8 +91,10 @@ export const EN_US_MESSAGES: Record<TranslationKey, string> = {
     'Manual capture. Open capture and detail settings',
   'monitoring.sync.ariaPaused': 'Capture paused. Click to resume',
   'monitoring.sync.ariaLive': 'Automatic capture active. Click to pause',
-  'monitoring.eventsHeading': 'Events ({count})',
-  'monitoring.eventsEmpty': 'No recorded events.',
+  'monitoring.eventsHeading': 'Events · {harness} ({count})',
+  'monitoring.eventsHeadingRecent': 'Events · {harness} ({count} most recent)',
+  'monitoring.eventsError': 'Could not load events.',
+  'monitoring.eventsEmpty': 'No {harness} events recorded for this project.',
 
   // Harness integration panel
   'integration.headingOptions': 'Capture & Detail · {harness}',

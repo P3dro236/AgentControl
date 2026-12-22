@@ -6,7 +6,6 @@ import {
   useState,
 } from 'react';
 import type { LiveCaptureState } from '../../app/useLiveCaptureSync';
-import { cleanOptionalMessageText } from '../../core/domain/message-text';
 import { collectProjectFileChanges } from '../../core/domain/session-graph';
 import {
   ActivityIcon,
@@ -35,6 +34,7 @@ import {
 } from '../graph/SessionGraphCanvas';
 import { HistoryWorkspacePanel } from '../history/HistoryWorkspacePanel';
 import { SkillsWorkspacePanel } from '../skills/SkillsWorkspacePanel';
+import { HarnessEventsSection } from './HarnessEventsSection';
 import { IntegrationPanel } from './IntegrationPanel';
 
 export type StatusLoadState =
@@ -114,38 +114,6 @@ const DEFAULT_INSPECTOR_WIDTH_PX = 320;
 const MIN_INSPECTOR_WIDTH_PX = 240;
 const MAX_INSPECTOR_WIDTH_PX = 640;
 
-function summarizeEventPayload(record: PersistedEvent): string {
-  const { data } = record.event;
-  if (typeof data.path === 'string') {
-    if (typeof data.previousPath === 'string') {
-      return `${data.previousPath} → ${data.path}`;
-    }
-    return data.path;
-  }
-  if (typeof data.toolName === 'string') {
-    const status = typeof data.status === 'string' ? ` (${data.status})` : '';
-    return `${data.toolName}${status}`;
-  }
-  const cleanedSummary =
-    cleanOptionalMessageText(data.summary) ??
-    cleanOptionalMessageText(data.content);
-  if (cleanedSummary) {
-    return cleanedSummary;
-  }
-  if (typeof data.code === 'string') {
-    return data.code;
-  }
-  return '—';
-}
-
-function formatTime(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) {
-    return iso;
-  }
-  return date.toISOString().slice(11, 23);
-}
-
 export function MonitoringStage({
   railOpen,
   leftSidebarWidth = 0,
@@ -160,7 +128,7 @@ export function MonitoringStage({
   focusedDiffPath,
   openCreateSkillSignal = 0,
   integrationVersion = 0,
-  captureHarness,
+  captureHarness = 'antigravity',
   onCaptureHarnessChange,
   localeVersion = 0,
   optionsOpen = false,
@@ -452,59 +420,13 @@ export function MonitoringStage({
                   onOpenSettings={onOpenCaptureOptions}
                 />
 
-                <section
-                  className="events-panel"
-                  aria-labelledby="events-heading"
-                >
-                  <div className="diagnostics-header">
-                    <h2 id="events-heading" className="panel-heading">
-                      {t('monitoring.eventsHeading', { count: events.length })}
-                    </h2>
-                    <button
-                      type="button"
-                      className="rail-action-btn"
-                      onClick={onRefreshEvents}
-                    >
-                      {t('common.refresh')}
-                    </button>
-                  </div>
-
-                  {events.length === 0 ? (
-                    <p className="diagnostics-message">
-                      {t('monitoring.eventsEmpty')}
-                    </p>
-                  ) : (
-                    <ul className="events-list">
-                      {events.map((record) => (
-                        <li key={record.event.id} className="event-row">
-                          <span className="event-time tabular">
-                            {formatTime(record.event.occurredAt)}
-                          </span>
-                          <span className="event-type tabular">
-                            {record.event.type}
-                          </span>
-                          <span className="event-source tabular">
-                            {record.event.source.harness}
-                          </span>
-                          <span
-                            className={
-                              record.event.fidelity === 'inferred'
-                                ? 'fidelity-badge fidelity-badge--inferred tabular'
-                                : 'fidelity-badge fidelity-badge--observed tabular'
-                            }
-                          >
-                            {record.event.fidelity === 'inferred'
-                              ? t('common.inferredCap')
-                              : t('common.observed')}
-                          </span>
-                          <span className="event-summary tabular">
-                            {summarizeEventPayload(record)}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </section>
+                <HarnessEventsSection
+                  key={`${selectedProject.id}:${captureHarness}`}
+                  projectId={selectedProject.id}
+                  harness={captureHarness}
+                  refreshToken={events}
+                  onRefresh={onRefreshEvents}
+                />
               </>
             ) : (
               <p className="diagnostics-message">{t('common.selectProject')}</p>

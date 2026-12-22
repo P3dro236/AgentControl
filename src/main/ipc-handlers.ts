@@ -708,6 +708,20 @@ export function registerIpcHandlers(
           return invalidArgsResult('Campo fidelity inválido.');
         }
         if (
+          payload.harness !== undefined &&
+          (typeof payload.harness !== 'string' ||
+            !HARNESS_SOURCE_SET.has(payload.harness))
+        ) {
+          return invalidArgsResult('Campo harness inválido.');
+        }
+        if (
+          payload.order !== undefined &&
+          payload.order !== 'asc' &&
+          payload.order !== 'desc'
+        ) {
+          return invalidArgsResult('Campo order inválido.');
+        }
+        if (
           payload.afterRowSeq !== undefined &&
           (typeof payload.afterRowSeq !== 'number' ||
             !Number.isInteger(payload.afterRowSeq) ||
@@ -733,6 +747,10 @@ export function registerIpcHandlers(
             ...(payload.fidelity !== undefined
               ? { fidelity: payload.fidelity as EventFidelity }
               : {}),
+            ...(payload.harness !== undefined
+              ? { harness: payload.harness as HarnessSourceId }
+              : {}),
+            ...(payload.order !== undefined ? { order: payload.order } : {}),
             ...(payload.afterRowSeq !== undefined
               ? { afterRowSeq: payload.afterRowSeq }
               : {}),

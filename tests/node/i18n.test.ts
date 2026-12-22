@@ -98,12 +98,18 @@ describe('i18n domain and dictionaries', () => {
   });
 
   it('interpolates parameters in translate()', () => {
-    expect(translate('pt-BR', 'monitoring.eventsHeading', { count: 7 })).toBe(
-      'Eventos (7)',
-    );
-    expect(translate('en-US', 'monitoring.eventsHeading', { count: 7 })).toBe(
-      'Events (7)',
-    );
+    expect(
+      translate('pt-BR', 'monitoring.eventsHeading', {
+        harness: 'Codex',
+        count: 7,
+      }),
+    ).toBe('Eventos · Codex (7)');
+    expect(
+      translate('en-US', 'monitoring.eventsHeading', {
+        harness: 'Codex',
+        count: 7,
+      }),
+    ).toBe('Events · Codex (7)');
     expect(translate('en-US', 'graph.svgAria', { layout: 'radial' })).toBe(
       'Session graph using radial layout',
     );

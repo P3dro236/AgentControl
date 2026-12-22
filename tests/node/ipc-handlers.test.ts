@@ -236,6 +236,18 @@ describe('IPC handlers (seguranca e validacao)', () => {
     expect(
       query?.(frame, { projectId: 'p1', fidelity: 'native', limit: 50 }),
     ).toMatchObject({ ok: true });
+    for (const invalid of [{ harness: 'bogus' }, { order: 'random' }]) {
+      expect(query?.(frame, { projectId: 'p1', ...invalid })).toMatchObject({
+        ok: false,
+        error: { code: 'INVALID_ARGUMENTS' },
+      });
+    }
+    query?.(frame, { projectId: 'p1', harness: 'codex', order: 'desc' });
+    expect(queryEventsExecute).toHaveBeenLastCalledWith({
+      projectId: 'p1',
+      harness: 'codex',
+      order: 'desc',
+    });
   });
 
   it('valida canais Antigravity da Fase 2 incluindo autorizacao explicita', () => {

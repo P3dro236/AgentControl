@@ -248,6 +248,8 @@ export interface QueryEventsPayload {
   readonly sessionId?: string;
   readonly type?: string;
   readonly fidelity?: EventFidelity;
+  readonly harness?: HarnessSourceId;
+  readonly order?: 'asc' | 'desc';
   readonly afterRowSeq?: number;
   readonly limit?: number;
 }
