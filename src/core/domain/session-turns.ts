@@ -302,9 +302,12 @@ export function computeTurnSlices(
 
     let hasFailed = false;
     for (let k = sliceStart; k < nextPromptPos; k += 1) {
-      if (timeline[k]?.type === CANONICAL_EVENT_TYPES.SESSION_FAILED) {
+      // Vale o último encerramento: o agente pode se recuperar de uma falha no mesmo turno.
+      const type = timeline[k]?.type;
+      if (type === CANONICAL_EVENT_TYPES.SESSION_FAILED) {
         hasFailed = true;
-        break;
+      } else if (type === CANONICAL_EVENT_TYPES.SESSION_COMPLETED) {
+        hasFailed = false;
       }
     }
 

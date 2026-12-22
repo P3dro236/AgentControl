@@ -35,6 +35,23 @@ export function shapeToolOutput(
   return truncateText(content, DIAGNOSTIC_MAX_CHARS);
 }
 
+/** Listas e objetos longos viram texto cortado: o perfil Detalhado só guarda resumos. */
+function shapeDetailedValue(value: unknown): unknown {
+  if (typeof value === 'string') {
+    return truncateText(value, DETAILED_MAX_CHARS);
+  }
+  const serialized = JSON.stringify(value) ?? '';
+  if (serialized.length <= DETAILED_MAX_CHARS) {
+    return value;
+  }
+  const isTextList =
+    Array.isArray(value) && value.every((part) => typeof part === 'string');
+  return truncateText(
+    isTextList ? value.join(' ') : serialized,
+    DETAILED_MAX_CHARS,
+  );
+}
+
 export function shapeToolArgs(
   args: unknown,
   profile: DetailProfile,
@@ -46,10 +63,8 @@ export function shapeToolArgs(
   if (profile === 'detailed') {
     const summary: Record<string, unknown> = {};
     for (const key of detailedKeys) {
-      if (Object.hasOwn(args, key)) {
-        const val = args[key];
-        summary[key] =
-          typeof val === 'string' ? truncateText(val, DETAILED_MAX_CHARS) : val;
+      if (args[key] !== undefined) {
+        summary[key] = shapeDetailedValue(args[key]);
       }
     }
     return Object.keys(summary).length > 0 ? summary : undefined;

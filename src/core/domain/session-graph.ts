@@ -533,6 +533,16 @@ interface MutableActor {
   touchedFiles: Set<string>;
 }
 
+/** Subagente já pedido, mas ainda sem registro próprio no harness. */
+interface PendingDelegation {
+  readonly eventId: string;
+  readonly ownerId: string;
+  readonly role: string;
+  readonly typeName?: string;
+  readonly requestedAt: string;
+  readonly sequence?: number;
+}
+
 interface MutableInvocation {
   id: string;
   eventId: string;
@@ -569,6 +579,28 @@ export function collectProjectFileChanges(
 
 function shortId(id: string): string {
   return id.length <= 10 ? id : `${id.slice(0, 8)}…`;
+}
+
+/** Encontra o pedido atendido por uma delegação; registros antigos só trazem o papel. */
+function findPendingDelegation(
+  pending: ReadonlyMap<string, PendingDelegation>,
+  delegation: {
+    readonly invocationId?: string;
+    readonly ownerId: string;
+    readonly role?: string;
+  },
+): string | undefined {
+  if (delegation.invocationId) {
+    return pending.has(delegation.invocationId)
+      ? delegation.invocationId
+      : undefined;
+  }
+  for (const [invocationId, item] of pending) {
+    if (item.ownerId === delegation.ownerId && item.role === delegation.role) {
+      return invocationId;
+    }
+  }
+  return undefined;
 }
 
 export function projectSessionGraph(
@@ -618,6 +650,8 @@ export function projectSessionGraph(
     fileChangesByEventId.set(item.eventId, item);
   }
 
+  const pendingDelegations = new Map<string, PendingDelegation>();
+  let wasInterrupted = false;
   let hasInferred = false;
   let hasHiddenMessages = false;
   let hasMissingToolStart = false;
@@ -747,6 +781,7 @@ export function projectSessionGraph(
       event.type === CANONICAL_EVENT_TYPES.SESSION_COMPLETED ||
       event.type === CANONICAL_EVENT_TYPES.SESSION_FAILED
     ) {
+      wasInterrupted = event.data.terminationReason === 'interrupted';
       const rootNode = actors.get(rootActorId);
       if (rootNode && rootNode.phase === 'waiting') {
         rootNode.phase = undefined;
@@ -822,6 +857,14 @@ export function projectSessionGraph(
       }
       const role = trimNonEmpty(event.data.role);
       const typeName = trimNonEmpty(event.data.typeName);
+      const pendingId = findPendingDelegation(pendingDelegations, {
+        invocationId: trimNonEmpty(event.data.invocationId),
+        ownerId: fromId,
+        role,
+      });
+      if (pendingId) {
+        pendingDelegations.delete(pendingId);
+      }
       const fromNode = ensureActor(
         fromId,
         fromId === rootActorId ? 'agent' : 'subagent',
@@ -1008,6 +1051,20 @@ export function projectSessionGraph(
         : undefined;
       const existing = invocations.get(invocationId);
 
+      if (event.type !== CANONICAL_EVENT_TYPES.TOOL_STARTED) {
+        pendingDelegations.delete(invocationId);
+      } else if (!existing && isPlainRecord(event.data.delegation)) {
+        const typeName = trimNonEmpty(event.data.delegation.typeName);
+        pendingDelegations.set(invocationId, {
+          eventId: event.id,
+          ownerId,
+          role: trimNonEmpty(event.data.delegation.role) ?? 'subagent',
+          ...(typeName ? { typeName } : {}),
+          requestedAt: event.occurredAt,
+          ...(event.sequence !== undefined ? { sequence: event.sequence } : {}),
+        });
+      }
+
       if (event.type === CANONICAL_EVENT_TYPES.TOOL_STARTED) {
         if (existing) {
           existing.startedAt =
@@ -1108,6 +1165,40 @@ export function projectSessionGraph(
           owner?.touchedFiles.add(mapped.relativePath);
         }
       }
+    }
+  }
+
+  if (sessionRunning) {
+    for (const [invocationId, pending] of pendingDelegations) {
+      const node = ensureActor(
+        `pending:${invocationId}`,
+        'subagent',
+        pending.requestedAt,
+        {
+          label: pending.role,
+          ...(pending.typeName ? { sublabel: pending.typeName } : {}),
+          parentAgentId: pending.ownerId,
+          fidelity: 'derived',
+        },
+      );
+      node.phase = 'waiting';
+      node.messageReceivedCount += 1;
+      messages.push({
+        id: `msg:pending:${pending.eventId}`,
+        eventId: pending.eventId,
+        fromNodeId: pending.ownerId,
+        toNodeId: node.id,
+        direction: 'outbound',
+        kind: 'delegation',
+        occurredAt: pending.requestedAt,
+        ...(pending.sequence !== undefined
+          ? { sequence: pending.sequence }
+          : {}),
+        visibility: 'summary',
+        summary: `Delegação: ${pending.role}`,
+        role: pending.role,
+        fidelity: 'derived',
+      });
     }
   }
 
@@ -1357,6 +1448,11 @@ export function projectSessionGraph(
       isEn
         ? 'Session observed late: initial events are missing.'
         : 'Sessão observada tardiamente: faltam eventos iniciais.',
+    );
+  }
+  if (wasInterrupted && !effectiveSessionRunning) {
+    incompleteDataReasons.push(
+      isEn ? 'Interrupted by the user.' : 'Interrompida pelo usuário.',
     );
   }
   if (isTruncated) {

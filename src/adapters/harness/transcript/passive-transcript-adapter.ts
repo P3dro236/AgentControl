@@ -7,7 +7,10 @@ import type {
   IntegrationHarnessId,
   ProjectIntegrationRecord,
 } from '../../../core/domain/integration';
-import type { ProjectRecord } from '../../../core/domain/project';
+import {
+  listProjectRoots,
+  type ProjectRecord,
+} from '../../../core/domain/project';
 import {
   buildDelegationGraph,
   hasActiveRunningDescendant,
@@ -27,13 +30,32 @@ import type {
 } from '../../../core/ports/persistence-port';
 import type { IngestEventsUseCase } from '../../../core/use-cases/ingest-events';
 import { loadSessionDelegations } from '../../../core/use-cases/query-events';
-import { readIncrementalLines } from './jsonl-reader';
-import { isRealDirectory, type TranscriptSource } from './source-files';
+import {
+  type ReadIncrementalLinesResult,
+  type ReadLimits,
+  readCompressedLines,
+  readIncrementalLines,
+} from './jsonl-reader';
+import {
+  isRealDirectory,
+  matchedRootLength,
+  projectRootCandidates,
+  type TranscriptSource,
+} from './source-files';
 
 const FINISHED_TURN_IDLE_MS = 2 * 60 * 1000;
 const ABANDONED_SESSION_IDLE_MS = 15 * 60 * 1000;
-/** Limita o trabalho síncrono de cada ciclo; o restante continua no próximo a partir do cursor. */
-const MAX_SYNC_BYTES = 32 * 1024 * 1024;
+/**
+ * A leitura é síncrona no processo principal: cada ciclo para ao passar deste tempo e o
+ * restante continua no próximo, a partir do cursor.
+ */
+const SYNC_TIME_BUDGET_MS = 250;
+const READ_LIMITS: ReadLimits = {
+  batchBytes: 512 * 1024,
+  maxLineBytes: 32 * 1024 * 1024,
+};
+/** Espera pelos metadados do subagente, gravados logo depois do transcript dele. */
+const SUBAGENT_METADATA_GRACE_MS = 10 * 1000;
 
 export interface TranscriptRecordContext {
   readonly projectId: string;
@@ -48,6 +70,8 @@ export interface TranscriptHarness<State> {
   readonly id: Exclude<IntegrationHarnessId, 'antigravity'>;
   readonly displayName: string;
   readonly adapterVersion: string;
+  /** Mudar este prefixo faz os transcripts já capturados serem relidos uma vez. */
+  readonly cursorNamespace: string;
   readonly capabilities: AdapterCapabilities;
   /** Diretórios locais cuja existência indica instalação do harness. */
   readonly installationPaths: readonly string[];
@@ -68,6 +92,7 @@ export interface PassiveTranscriptAdapterOptions {
   readonly ingestEvents: IngestEventsUseCase;
   readonly now?: () => Date;
   readonly platform?: string;
+  readonly syncTimeBudgetMs?: number;
 }
 
 interface SyncTotals {
@@ -90,6 +115,7 @@ export class PassiveTranscriptAdapter<State> implements HarnessAdapterPort {
   readonly #ingestEvents: IngestEventsUseCase;
   readonly #now: () => Date;
   readonly #platform: string;
+  readonly #syncTimeBudgetMs: number;
   readonly #states = new Map<string, { byteOffset: number; state: State }>();
   readonly #linkedSessions = new Set<string>();
 
@@ -104,6 +130,7 @@ export class PassiveTranscriptAdapter<State> implements HarnessAdapterPort {
     this.#ingestEvents = options.ingestEvents;
     this.#now = options.now ?? (() => new Date());
     this.#platform = options.platform ?? process.platform;
+    this.#syncTimeBudgetMs = options.syncTimeBudgetMs ?? SYNC_TIME_BUDGET_MS;
   }
 
   detect(): HarnessDetectionResult {
@@ -185,12 +212,15 @@ export class PassiveTranscriptAdapter<State> implements HarnessAdapterPort {
 
     const nowDate = this.#now();
     const nowIso = nowDate.toISOString();
+    const belongsToNestedProject = this.#createNestedProjectCheck(project);
     const sources = this.#harness.discover(project).filter((source) => {
       const existing = this.#persistence.sessions.findById(source.sessionId);
-      return !existing || existing.projectId === project.id;
+      return existing
+        ? existing.projectId === project.id
+        : !belongsToNestedProject(source.cwd);
     });
     const pendingSessions = new Set<string>();
-    let remainingBytes = MAX_SYNC_BYTES;
+    const deadline = performance.now() + this.#syncTimeBudgetMs;
 
     for (const source of sources) {
       const cursor = this.#persistence.cursors.findByKey(
@@ -203,20 +233,23 @@ export class PassiveTranscriptAdapter<State> implements HarnessAdapterPort {
       if (fullyRead) {
         continue;
       }
-      if (remainingBytes <= 0) {
-        pendingSessions.add(source.sessionId);
-        continue;
+      let nextCursor = cursor;
+      let hasMore = true;
+      while (hasMore && performance.now() < deadline) {
+        const step = this.#syncSource(
+          project.id,
+          source,
+          nextCursor,
+          integration.detailProfile,
+          nowIso,
+          totals,
+        );
+        nextCursor = step.cursor;
+        hasMore = step.hasMore;
       }
-      const consumed = this.#syncSource(
-        project.id,
-        source,
-        cursor,
-        integration.detailProfile,
-        nowIso,
-        totals,
-        pendingSessions,
-      );
-      remainingBytes -= consumed;
+      if (hasMore) {
+        pendingSessions.add(source.sessionId);
+      }
     }
 
     this.#linkSubagents(project.id, sources, nowIso, totals);
@@ -230,11 +263,38 @@ export class PassiveTranscriptAdapter<State> implements HarnessAdapterPort {
       totals,
     );
 
-    return { sessionsDiscovered: sources.length, ...totals };
+    return {
+      sessionsDiscovered: sources.length,
+      ...totals,
+      ...(pendingSessions.size > 0 ? { hasPendingData: true } : {}),
+    };
   }
 
   #sourceKey(projectId: string, sessionId: string): string {
-    return `${this.id}:transcript:${projectId}:${sessionId}`;
+    return `${this.#harness.cursorNamespace}:${projectId}:${sessionId}`;
+  }
+
+  /** Uma sessão pertence ao projeto capturado mais específico que contém a pasta dela. */
+  #createNestedProjectCheck(
+    project: ProjectRecord,
+  ): (cwd: string | undefined) => boolean {
+    const rootsOf = (item: ProjectRecord) =>
+      listProjectRoots(item).flatMap(projectRootCandidates);
+    const ownRoots = rootsOf(project);
+    const otherRoots = this.#persistence.projects
+      .listAll()
+      .filter(
+        ({ id }) =>
+          id !== project.id &&
+          this.#persistence.integrations.findByProjectAndHarness(id, this.id)
+            ?.enabled,
+      )
+      .flatMap(rootsOf);
+    return (cwd) =>
+      cwd !== undefined &&
+      otherRoots.length > 0 &&
+      matchedRootLength(cwd, otherRoots, this.#platform) >
+        matchedRootLength(cwd, ownRoots, this.#platform);
   }
 
   #syncSource(
@@ -244,25 +304,24 @@ export class PassiveTranscriptAdapter<State> implements HarnessAdapterPort {
     detailProfile: DetailProfile,
     nowIso: string,
     totals: SyncTotals,
-    pendingSessions: Set<string>,
-  ): number {
+  ): { readonly cursor: IngestionCursor | null; readonly hasMore: boolean } {
     const sourceKey = this.#sourceKey(projectId, source.sessionId);
-    const read = readIncrementalLines(
-      source.transcriptPath,
-      sourceKey,
-      projectId,
-      cursor,
-      nowIso,
-      this.#platform,
-    );
+    const read = source.compressed
+      ? this.#readCompressed(projectId, source, sourceKey, nowIso)
+      : readIncrementalLines(
+          source.transcriptPath,
+          sourceKey,
+          projectId,
+          cursor,
+          nowIso,
+          this.#platform,
+          READ_LIMITS,
+        );
     if (!read?.changed) {
-      return 0;
+      return { cursor, hasMore: false };
     }
     totals.sourcesRead += 1;
     const progressed = read.lines.length > 0 || read.oversizedLinesSkipped > 0;
-    if (read.hasMoreBytes && progressed) {
-      pendingSessions.add(source.sessionId);
-    }
 
     const state = read.resetDetected
       ? this.#harness.createState(source)
@@ -325,10 +384,40 @@ export class PassiveTranscriptAdapter<State> implements HarnessAdapterPort {
       byteOffset: read.nextCursor.byteOffset,
       state,
     });
-    return (
-      read.nextCursor.byteOffset -
-      (read.resetDetected ? 0 : (cursor?.byteOffset ?? 0))
-    );
+    return {
+      cursor: read.nextCursor,
+      hasMore: read.hasMoreBytes && progressed,
+    };
+  }
+
+  #readCompressed(
+    projectId: string,
+    source: TranscriptSource,
+    sourceKey: string,
+    nowIso: string,
+  ): ReadIncrementalLinesResult | null {
+    const texts = readCompressedLines(source.transcriptPath, this.#platform);
+    if (!texts) {
+      return null;
+    }
+    return {
+      lines: texts
+        .map((text, index) => ({ lineNumber: index + 1, text }))
+        .filter(({ text }) => text.trim().length > 0),
+      nextCursor: {
+        sourceKey,
+        projectId,
+        sourcePath: source.transcriptPath,
+        byteOffset: source.fileSize,
+        lineNumber: texts.length,
+        fileSize: source.fileSize,
+        updatedAt: nowIso,
+      },
+      resetDetected: true,
+      changed: true,
+      oversizedLinesSkipped: 0,
+      hasMoreBytes: false,
+    };
   }
 
   /** Recupera o estado de correlação; após reinício, relê o trecho já ingerido sem emitir eventos. */
@@ -357,6 +446,7 @@ export class PassiveTranscriptAdapter<State> implements HarnessAdapterPort {
         replayCursor,
         nowIso,
         this.#platform,
+        READ_LIMITS,
       );
       if (!read || read.nextCursor.byteOffset <= previousOffset) {
         break;
@@ -396,6 +486,10 @@ export class PassiveTranscriptAdapter<State> implements HarnessAdapterPort {
       if (
         !parent ||
         this.#linkedSessions.has(key) ||
+        (parent.provisional &&
+          parent.occurredAt !== undefined &&
+          Date.parse(nowIso) - Date.parse(parent.occurredAt) <
+            SUBAGENT_METADATA_GRACE_MS) ||
         // Não cria uma sessão-pai fictícia quando o transcript dela não está disponível.
         !this.#persistence.sessions.findById(parent.parentSessionId)
       ) {
@@ -426,6 +520,9 @@ export class PassiveTranscriptAdapter<State> implements HarnessAdapterPort {
             toAgentId: sessionId,
             role: parent.role,
             ...(parent.typeName ? { typeName: parent.typeName } : {}),
+            ...(parent.invocationId
+              ? { invocationId: parent.invocationId }
+              : {}),
           },
         },
         {
@@ -468,6 +565,13 @@ export class PassiveTranscriptAdapter<State> implements HarnessAdapterPort {
     const reasons = new Map<string, string>();
     for (const session of candidates) {
       const source = sourceById.get(session.id);
+      if (source?.ended) {
+        reasons.set(
+          session.id,
+          source.ended === 'stopped' ? 'interrupted' : 'transcript-finished',
+        );
+        continue;
+      }
       const idleMs =
         nowMs - Math.max(Date.parse(session.lastEventAt), source?.mtimeMs ?? 0);
       if (idleMs >= ABANDONED_SESSION_IDLE_MS) {
@@ -477,7 +581,7 @@ export class PassiveTranscriptAdapter<State> implements HarnessAdapterPort {
         );
         continue;
       }
-      if (!source || idleMs < FINISHED_TURN_IDLE_MS) {
+      if (!source || source.compressed || idleMs < FINISHED_TURN_IDLE_MS) {
         continue;
       }
       const cursor = this.#persistence.cursors.findByKey(

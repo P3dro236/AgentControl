@@ -16,7 +16,7 @@ import {
 import type { TranscriptSource } from '../transcript/source-files';
 import { readSubagentOrigin } from './session-discovery';
 
-export const CODEX_ADAPTER_VERSION = '0.1.0';
+export const CODEX_ADAPTER_VERSION = '0.2.0';
 
 const USER_ID = 'user';
 const ROOT_AGENT_PATH = '/root';
@@ -24,6 +24,7 @@ const UUID_V7_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EXIT_CODE_REGEX =
   /^(?:Exit code:|(?:Process|Command) exited with code)\s*(-?\d+)/m;
+const RUNNING_CELL_REGEX = /^Script running with cell ID (\S+)/;
 const EXIT_CODE_SEARCH_CHARS = 400;
 const SUBAGENT_NOTIFICATION_REGEX =
   /^<subagent_notification>\s*([\s\S]*?)\s*<\/subagent_notification>/;
@@ -31,6 +32,7 @@ const AGENT_MESSAGE_PAYLOAD_REGEX = /(?:^|\n)Payload:\n([\s\S]*)$/;
 const DETAILED_ARG_KEYS = [
   'cmd',
   'command',
+  'input',
   'workdir',
   'path',
   'query',
@@ -41,6 +43,8 @@ const DETAILED_ARG_KEYS = [
 interface OpenToolCall {
   readonly toolName: string;
   readonly startedAt: string;
+  /** Script em segundo plano cujo resultado esta chamada (`wait`) aguarda. */
+  readonly awaitedCellId?: string;
 }
 
 interface ToolOutcome {
@@ -53,6 +57,8 @@ export interface CodexState {
   /** IDs já abertos pelo modelo; separa ferramentas aninhadas (`exec`) das chamadas diretas. */
   readonly knownCallIds: Set<string>;
   readonly outcomes: Map<string, ToolOutcome>;
+  /** ID do script em segundo plano → chamada que o iniciou. */
+  readonly runningCells: Map<string, string>;
   /** `agent_path` → ID da thread. */
   readonly agentPaths: Map<string, string>;
   /** Dentro do histórico copiado do pai no início de um fork. */
@@ -62,6 +68,7 @@ export interface CodexState {
   phase: 'planning' | 'execution';
   titled: boolean;
   turnOpen: boolean;
+  turnFailed: boolean;
   lastPrompt?: { readonly recordKind: string; readonly text: string };
 }
 
@@ -74,11 +81,13 @@ export function createCodexState(source: TranscriptSource): CodexState {
     openTools: new Map(),
     knownCallIds: new Set(),
     outcomes: new Map(),
+    runningCells: new Map(),
     agentPaths,
     replayingFork: false,
     phase: 'execution',
     titled: false,
     turnOpen: false,
+    turnFailed: false,
   };
 }
 
@@ -137,6 +146,12 @@ function outcomeFromOutput(
   }
   if (text.startsWith('Script completed')) {
     return { failed: false };
+  }
+  if (
+    text.startsWith('Script failed') ||
+    text.startsWith('Script terminated')
+  ) {
+    return { failed: true };
   }
   let exitCode: number | undefined;
   if (text.startsWith('{')) {
@@ -199,6 +214,11 @@ export function parseCodexRecord(
   const parentId = source.parent?.parentSessionId;
   const occurredAt =
     parseOptionalIso(trimNonEmpty(raw.timestamp)) ?? receivedAt;
+  // Linhas mudam de número quando o Codex regrava o arquivo em outro formato; o horário não.
+  const timestamp = trimNonEmpty(raw.timestamp);
+  const fallbackId = timestamp
+    ? `at:${timestamp}:${JSON.stringify(payload).length}`
+    : `line:${lineNumber}`;
   const events: IngestEventInput[] = [];
 
   const emit = (
@@ -431,13 +451,18 @@ export function parseCodexRecord(
     terminationReason: string,
     turnId: string | undefined,
   ): void => {
+    const failed = state.turnFailed;
     state.turnOpen = false;
+    state.turnFailed = false;
     state.openTools.clear();
     state.outcomes.clear();
+    state.runningCells.clear();
     emit(
-      `turn:${turnId ?? `line:${lineNumber}`}:closed`,
-      CANONICAL_EVENT_TYPES.SESSION_COMPLETED,
-      { terminationReason },
+      `turn:${turnId ?? fallbackId}:closed`,
+      failed
+        ? CANONICAL_EVENT_TYPES.SESSION_FAILED
+        : CANONICAL_EVENT_TYPES.SESSION_COMPLETED,
+      { terminationReason: failed ? 'error' : terminationReason },
       { fidelity: 'derived' },
     );
   };
@@ -493,13 +518,16 @@ export function parseCodexRecord(
         (payloadType === 'local_shell_call' ? 'local_shell' : 'unknown_tool');
       state.turnOpen = true;
       state.knownCallIds.add(callId);
-      state.openTools.set(callId, { toolName, startedAt: occurredAt });
-      startTool(
-        callId,
-        toolName,
-        parseArguments(payload.arguments ?? payload.input ?? payload.action),
-        occurredAt,
+      const input = parseArguments(
+        payload.arguments ?? payload.input ?? payload.action,
       );
+      const awaitedCellId = trimNonEmpty(input.cell_id);
+      state.openTools.set(callId, {
+        toolName,
+        startedAt: occurredAt,
+        ...(awaitedCellId ? { awaitedCellId } : {}),
+      });
+      startTool(callId, toolName, input, occurredAt);
       return events;
     }
 
@@ -510,10 +538,39 @@ export function parseCodexRecord(
     ) {
       const open = state.openTools.get(callId);
       const text = textFromContent(payload.output);
+      const runningCellId = RUNNING_CELL_REGEX.exec(text ?? '')?.[1];
+      if (runningCellId && open && !open.awaitedCellId) {
+        // O script segue em segundo plano; quem traz o resultado é um `wait` posterior.
+        state.runningCells.set(runningCellId, callId);
+        return events;
+      }
+      const outcome =
+        state.outcomes.get(callId) ??
+        (runningCellId
+          ? { failed: false }
+          : outcomeFromOutput(payload.output, text));
+      const scriptCallId = open?.awaitedCellId
+        ? state.runningCells.get(open.awaitedCellId)
+        : undefined;
+      const script = scriptCallId
+        ? state.openTools.get(scriptCallId)
+        : undefined;
+      if (open?.awaitedCellId && scriptCallId && script && !runningCellId) {
+        finishTool(
+          scriptCallId,
+          script.toolName,
+          outcome,
+          text,
+          script.startedAt,
+          occurredAt,
+        );
+        state.openTools.delete(scriptCallId);
+        state.runningCells.delete(open.awaitedCellId);
+      }
       finishTool(
         callId,
         open?.toolName ?? 'unknown_tool',
-        state.outcomes.get(callId) ?? outcomeFromOutput(payload.output, text),
+        outcome,
         text,
         open?.startedAt,
         occurredAt,
@@ -523,7 +580,7 @@ export function parseCodexRecord(
       return events;
     }
 
-    const recordId = trimNonEmpty(payload.id) ?? `line:${lineNumber}`;
+    const recordId = trimNonEmpty(payload.id) ?? fallbackId;
     const text = textFromContent(payload.content);
     if (payloadType === 'message' && payload.role === 'assistant' && text) {
       emitMessage(`${recordId}:text`, sessionId, parentId ?? USER_ID, text);
@@ -586,13 +643,14 @@ export function parseCodexRecord(
   switch (payloadType) {
     case 'task_started': {
       state.turnOpen = true;
+      state.turnFailed = false;
       state.lastPrompt = undefined;
       const mode = trimNonEmpty(payload.collaboration_mode_kind);
       const phase = mode === 'plan' ? 'planning' : 'execution';
       if (mode && phase !== state.phase) {
         state.phase = phase;
         emit(
-          `turn:${turnId ?? `line:${lineNumber}`}:phase`,
+          `turn:${turnId ?? fallbackId}:phase`,
           CANONICAL_EVENT_TYPES.PHASE_CHANGED,
           { phase },
           { fidelity: 'derived' },
@@ -600,18 +658,38 @@ export function parseCodexRecord(
       }
       return events;
     }
+    case 'error':
+      // Sem `task_complete` depois do erro, este é o único registro da falha.
+      if (state.turnOpen && !state.turnFailed) {
+        state.turnFailed = true;
+        emit(
+          `${fallbackId}:error`,
+          CANONICAL_EVENT_TYPES.SESSION_FAILED,
+          { terminationReason: 'error' },
+          { fidelity: 'derived' },
+        );
+      }
+      return events;
+    case 'thread_rolled_back':
+      emit(`${fallbackId}:rolled-back`, CANONICAL_EVENT_TYPES.SESSION_UPDATED, {
+        ...(typeof payload.num_turns === 'number'
+          ? { rolledBackTurns: payload.num_turns }
+          : {}),
+      });
+      if (state.turnOpen) {
+        closeTurn('rolled-back', turnId);
+      }
+      return events;
     case 'task_complete':
+      state.turnFailed ||= isPlainObject(payload.error);
       closeTurn('turn-finished', turnId);
       return events;
     case 'turn_aborted':
+      state.turnFailed = false;
       closeTurn(trimNonEmpty(payload.reason) ?? 'interrupted', turnId);
       return events;
     case 'user_message':
-      recordPrompt(
-        payloadType,
-        `line:${lineNumber}`,
-        trimNonEmpty(payload.message),
-      );
+      recordPrompt(payloadType, fallbackId, trimNonEmpty(payload.message));
       return events;
     case 'exec_command_end': {
       const callId = trimNonEmpty(payload.call_id);
@@ -653,11 +731,44 @@ export function parseCodexRecord(
   }
 
   const item = isPlainObject(payload.item) ? payload.item : {};
-  const itemId = trimNonEmpty(item.id) ?? `line:${lineNumber}`;
+  const itemId = trimNonEmpty(item.id) ?? fallbackId;
   const completedAt = isoFromMillis(payload.completed_at_ms) ?? occurredAt;
   const startedAt = isoFromMillis(payload.started_at_ms) ?? completedAt;
 
-  if (item.type === 'UserMessage') {
+  if (item.type === 'AgentMessage') {
+    // As demais mensagens também chegam como `response_item`.
+    if (item.delivery === 'async') {
+      emitMessage(
+        `${itemId}:text`,
+        sessionId,
+        parentId ?? USER_ID,
+        textFromContent(item.content),
+      );
+    }
+  } else if (item.type === 'McpToolCall') {
+    const result = isPlainObject(item.result) ? item.result : {};
+    recordExecution(
+      itemId,
+      [trimNonEmpty(item.server), trimNonEmpty(item.tool) ?? 'mcp_tool']
+        .filter(Boolean)
+        .join('.'),
+      parseArguments(item.arguments),
+      { failed: item.status !== 'completed' || result.isError === true },
+      textFromContent(result.content),
+      startedAt,
+      completedAt,
+    );
+  } else if (item.type === 'Extension' || item.type === 'WebSearch') {
+    recordExecution(
+      itemId,
+      trimNonEmpty(item.kind) ?? 'web_search',
+      { query: item.query },
+      { failed: item.status === 'failed' },
+      undefined,
+      startedAt,
+      completedAt,
+    );
+  } else if (item.type === 'UserMessage') {
     recordPrompt('UserMessage', itemId, textFromContent(item.content));
   } else if (item.type === 'CommandExecution') {
     recordExecution(

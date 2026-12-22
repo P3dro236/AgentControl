@@ -32,6 +32,8 @@ import {
 const PAGE_SIZE = 500;
 const MAX_SESSION_GRAPH_EVENTS = 5_000;
 const FILE_EVENT_LIMIT_PER_TYPE = 200;
+const CHILD_ANSWER_SCAN_LIMIT = 20;
+const ANSWER_COMPARED_CHARS = 200;
 
 const FILE_EVENT_TYPES = [
   CANONICAL_EVENT_TYPES.FILE_CREATED,
@@ -44,6 +46,13 @@ export interface GetSessionGraphInput {
   readonly projectId: string;
   readonly sessionId: string;
   readonly locale?: AppLocaleId;
+}
+
+function comparableMessageText({ event }: PersistedEvent): string {
+  const text = event.data.content ?? event.data.summary;
+  return typeof text === 'string'
+    ? text.replace(/\s+/g, ' ').trim().slice(0, ANSWER_COMPARED_CHARS)
+    : '';
 }
 
 export class GetSessionGraphUseCase {
@@ -125,7 +134,15 @@ export class GetSessionGraphUseCase {
         rootActorId: baseSession.id,
         ...(knownSubagentLabels ? { knownSubagentLabels } : {}),
         childSessionStatuses,
-        sessionEvents: events,
+        sessionEvents: [
+          ...events,
+          ...this.#loadChildAnswers(
+            project.id,
+            baseSession.id,
+            events,
+            childSessionStatuses,
+          ),
+        ],
         projectFileEvents,
         isTruncated,
         locale: input.locale,
@@ -181,7 +198,15 @@ export class GetSessionGraphUseCase {
       rootActorId: baseSession.id,
       knownSubagentLabels,
       childSessionStatuses,
-      sessionEvents: scopedEvents,
+      sessionEvents: [
+        ...scopedEvents,
+        ...this.#loadChildAnswers(
+          project.id,
+          baseSession.id,
+          scopedEvents,
+          childSessionStatuses,
+        ),
+      ],
       projectFileEvents,
       isTruncated,
       locale: input.locale,
@@ -310,6 +335,50 @@ export class GetSessionGraphUseCase {
     }
 
     return { events: collected, isTruncated };
+  }
+
+  /**
+   * A resposta do subagente fica na sessão dele. Traz a última para o grafo do pai, a menos
+   * que o harness já a tenha repetido na sessão do pai.
+   */
+  #loadChildAnswers(
+    projectId: string,
+    parentSessionId: string,
+    parentEvents: readonly PersistedEvent[],
+    childStatuses: ReadonlyMap<string, SessionStatus>,
+  ): readonly PersistedEvent[] {
+    const answers: PersistedEvent[] = [];
+    for (const [childId, status] of childStatuses) {
+      if (status === 'running') {
+        continue;
+      }
+      const answer = this.#persistence.events
+        .query({
+          projectId,
+          sessionId: childId,
+          type: CANONICAL_EVENT_TYPES.AGENT_MESSAGE_SENT,
+          order: 'desc',
+          limit: CHILD_ANSWER_SCAN_LIMIT,
+        })
+        .find(({ event }) => event.data.toAgentId === parentSessionId);
+      if (!answer) {
+        continue;
+      }
+      const answerText = comparableMessageText(answer);
+      const alreadyInParent = parentEvents.some(
+        (record) =>
+          record.event.data.fromAgentId === childId &&
+          record.event.data.toAgentId === parentSessionId &&
+          comparableMessageText(record) === answerText,
+      );
+      if (!alreadyInParent) {
+        answers.push({
+          ...answer,
+          event: { ...answer.event, actor: { id: childId, kind: 'subagent' } },
+        });
+      }
+    }
+    return answers;
   }
 
   #promoteSessionIfRunningChild(

@@ -12,6 +12,10 @@ export interface TranscriptParentLink {
   readonly role: string;
   readonly typeName?: string;
   readonly occurredAt?: string;
+  /** Chamada de ferramenta que criou o subagente. */
+  readonly invocationId?: string;
+  /** Os metadados do subagente ainda não existiam; `role` pode mudar em instantes. */
+  readonly provisional?: boolean;
 }
 
 export interface TranscriptSource {
@@ -20,6 +24,12 @@ export interface TranscriptSource {
   readonly mtimeMs: number;
   readonly fileSize: number;
   readonly parent?: TranscriptParentLink;
+  /** Pasta de trabalho da sessão, usada para escolher entre projetos aninhados. */
+  readonly cwd?: string;
+  /** O harness declarou que o agente terminou ou foi interrompido. */
+  readonly ended?: 'finished' | 'stopped';
+  /** Arquivo zstd: imutável e lido de uma só vez. */
+  readonly compressed?: boolean;
 }
 
 export interface RegularFileInfo {
@@ -56,6 +66,14 @@ export function listDirectory(targetPath: string): readonly string[] {
   } catch {
     return [];
   }
+}
+
+/**
+ * Lista a pasta principal do harness. Ausente significa sem registros; sem permissão de
+ * leitura é uma falha que precisa aparecer na interface.
+ */
+export function listHarnessDirectory(targetPath: string): readonly string[] {
+  return isRealDirectory(targetPath) ? readdirSync(targetPath) : [];
 }
 
 /**
@@ -143,28 +161,75 @@ export function isPathWithinRoots(
   });
 }
 
+/** Tamanho da raiz mais específica que contém `candidate`; `-1` quando nenhuma contém. */
+export function matchedRootLength(
+  candidate: string,
+  roots: readonly string[],
+  platform: string = process.platform,
+): number {
+  return Math.max(
+    -1,
+    ...roots
+      .filter((root) => isPathWithinRoots(candidate, [root], platform))
+      .map((root) => normalizePath(root, platform).length),
+  );
+}
+
+const WORKTREE_GITDIR_REGEX = /^gitdir:\s*(.+?)[\\/]\.git[\\/]worktrees[\\/]/;
+const MAX_WORKTREE_PARENT_LEVELS = 8;
+
+/** Pasta principal do repositório quando `cwd` está em um worktree do Git. */
+export function resolveMainWorktree(
+  cwd: string,
+  platform: string = process.platform,
+): string | undefined {
+  const { dirname, join } = platform === 'win32' ? win32 : posix;
+  let current = cwd;
+  for (let level = 0; level < MAX_WORKTREE_PARENT_LEVELS; level += 1) {
+    const gitPath = join(current, '.git');
+    if (isRealDirectory(gitPath)) {
+      return undefined;
+    }
+    const content = readSmallText(gitPath, platform);
+    if (content !== undefined) {
+      return WORKTREE_GITDIR_REGEX.exec(content)?.[1];
+    }
+    const parent = dirname(current);
+    if (parent === current) {
+      return undefined;
+    }
+    current = parent;
+  }
+  return undefined;
+}
+
 const MAX_METADATA_BYTES = 64 * 1024;
 
-export function readSmallJsonObject(
-  filePath: string,
-  platform: string = process.platform,
-): Record<string, unknown> | undefined {
+function readSmallText(filePath: string, platform: string): string | undefined {
   const opened = openSafeTranscriptFd(filePath, platform);
   if (!opened) {
     return undefined;
   }
   try {
     const size = Number(opened.stats.size);
-    if (size > MAX_METADATA_BYTES) {
-      return undefined;
-    }
-    const parsed: unknown = JSON.parse(
-      readRangeFromFd(opened.fd, 0, size).toString('utf8'),
-    );
-    return isPlainObject(parsed) ? parsed : undefined;
+    return size > MAX_METADATA_BYTES
+      ? undefined
+      : readRangeFromFd(opened.fd, 0, size).toString('utf8');
   } catch {
     return undefined;
   } finally {
     closeSync(opened.fd);
+  }
+}
+
+export function readSmallJsonObject(
+  filePath: string,
+  platform: string = process.platform,
+): Record<string, unknown> | undefined {
+  try {
+    const parsed: unknown = JSON.parse(readSmallText(filePath, platform) ?? '');
+    return isPlainObject(parsed) ? parsed : undefined;
+  } catch {
+    return undefined;
   }
 }

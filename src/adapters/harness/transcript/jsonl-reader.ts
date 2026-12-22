@@ -6,11 +6,13 @@ import {
   openSync,
   readSync,
 } from 'node:fs';
+import { zstdDecompressSync } from 'node:zlib';
 import type { IngestionCursor } from '../../../core/ports/persistence-port';
 import { sha256Hex } from '../../../infrastructure/filesystem';
 
 export const CHUNK_SIZE_BYTES = 64 * 1024;
 export const MAX_BATCH_BYTES = 4 * 1024 * 1024;
+const MAX_DECOMPRESSED_BYTES = 256 * 1024 * 1024;
 const HEADER_BYTES = 512;
 const NEWLINE_BYTE = 0x0a;
 
@@ -111,6 +113,27 @@ export interface ReadIncrementalLinesResult {
   readonly hasMoreBytes: boolean;
 }
 
+/** Lê por inteiro um transcript compactado com zstd; `null` se não puder ser lido. */
+export function readCompressedLines(
+  filePath: string,
+  platform: string = process.platform,
+): readonly string[] | null {
+  const opened = openSafeTranscriptFd(filePath, platform);
+  if (!opened) {
+    return null;
+  }
+  try {
+    const raw = readRangeFromFd(opened.fd, 0, Number(opened.stats.size));
+    return zstdDecompressSync(raw, { maxOutputLength: MAX_DECOMPRESSED_BYTES })
+      .toString('utf8')
+      .split('\n');
+  } catch {
+    return null;
+  } finally {
+    closeSync(opened.fd);
+  }
+}
+
 function findNextNewlineOffset(
   fd: number,
   start: number,
@@ -133,6 +156,18 @@ function findNextNewlineOffset(
   return null;
 }
 
+export interface ReadLimits {
+  readonly batchBytes: number;
+  /** Registros maiores que isto são pulados. */
+  readonly maxLineBytes: number;
+}
+
+const DEFAULT_READ_LIMITS: ReadLimits = {
+  batchBytes: MAX_BATCH_BYTES,
+  maxLineBytes: MAX_BATCH_BYTES,
+};
+
+/** `null` quando o arquivo não pôde ser lido agora (ausente, bloqueado por outro programa…). */
 export function readIncrementalLines(
   filePath: string,
   sourceKey: string,
@@ -140,6 +175,7 @@ export function readIncrementalLines(
   existingCursor: IngestionCursor | null,
   nowIso: string,
   platform: string = process.platform,
+  limits: ReadLimits = DEFAULT_READ_LIMITS,
 ): ReadIncrementalLinesResult | null {
   let fileSize = 0;
   let fingerprint: string | undefined;
@@ -182,21 +218,28 @@ export function readIncrementalLines(
       fileSize > 0
         ? readPrefixFromFd(fd, Math.min(fileSize, HEADER_BYTES))
         : undefined;
-    const batchEnd = Math.min(fileSize, byteOffset + MAX_BATCH_BYTES);
+    const batchEnd = Math.min(fileSize, byteOffset + limits.batchBytes);
     rawChunk = readRangeFromFd(fd, byteOffset, batchEnd);
     lastNl = rawChunk.lastIndexOf(NEWLINE_BYTE);
     if (lastNl >= 0) {
       bytesConsumed = lastNl + 1;
-    } else if (rawChunk.length === MAX_BATCH_BYTES && batchEnd < fileSize) {
-      // Registro único excede 4 MB: avança em streaming até o próximo '\n' para não travar o cursor.
+    } else if (rawChunk.length === limits.batchBytes && batchEnd < fileSize) {
+      // Registro maior que o lote: avança em streaming até o próximo '\n' para não travar o cursor.
       const nextLineEnd = findNextNewlineOffset(fd, batchEnd, fileSize);
       if (nextLineEnd !== null) {
         bytesConsumed = nextLineEnd - byteOffset;
-        lineNumber += 1;
-        oversizedLinesSkipped = 1;
-        skippedOversizedChunk = true;
+        if (bytesConsumed <= limits.maxLineBytes) {
+          rawChunk = readRangeFromFd(fd, byteOffset, nextLineEnd);
+        } else {
+          lineNumber += 1;
+          oversizedLinesSkipped = 1;
+          skippedOversizedChunk = true;
+        }
       }
     }
+  } catch {
+    // Outro programa pode bloquear um trecho do arquivo; o cursor não anda e a leitura se repete.
+    return null;
   } finally {
     closeSync(fd);
   }

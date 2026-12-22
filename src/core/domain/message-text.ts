@@ -25,6 +25,7 @@ const UNWRAP_TAG_SET: ReadonlySet<string> = new Set([
   'user_request',
   'user_query',
   'system_message',
+  'pasted_content',
 ]);
 
 const MAX_TAG_ATTR_LEN = 200;
@@ -49,6 +50,12 @@ const ATTACHMENT_REGEX = /<attachment(\s[^<>]*)?>(?:\s*<\/attachment>)?/g;
 const ATTACHMENT_NAME_REGEX = /\sname="([^"]*)"/;
 // Caminhos `@"C:\…"` que a ferramenta antepõe à mensagem quando há anexos.
 const FILE_REFERENCES_ONLY_REGEX = /^(?:@(?:"[^"]*"|[^\s"]+)\s*)+$/;
+
+// Repasse entre agentes de um projeto, com as palavras da pessoa citadas.
+const RELAY_OPEN_REGEX = /^\s*(?:<coordinator-relay>\s*)?<relay\s[^<>]*>/;
+const RELAY_USER_CITATION_REGEX =
+  /<cited\s[^<>]*author="user"[^<>]*>([\s\S]*?)<\/cited>/g;
+const RELAY_NOTE_REGEX = /<note>([\s\S]*?)<\/note>/;
 
 // Resposta do usuário a uma pergunta do Codex, gravada como JSON.
 const QUESTION_REPLY_OPEN = '<send_user_message_question_reply>';
@@ -100,6 +107,26 @@ function unwrapProjectEnvelope(text: string): string {
   return [FILE_REFERENCES_ONLY_REGEX.test(prefix) ? '' : prefix, ...bodies]
     .filter((part) => part.length > 0)
     .join('\n\n');
+}
+
+/** Repasse de outro Claude: vale o que a pessoa escreveu ou, sem isso, a nota de quem repassou. */
+function unwrapRelay(text: string): string {
+  if (!RELAY_OPEN_REGEX.test(text)) {
+    return text;
+  }
+  const bodies = [...text.matchAll(RELAY_USER_CITATION_REGEX)].map((match) =>
+    decodeXmlEntities(match[1] ?? '').trim(),
+  );
+  const note = RELAY_NOTE_REGEX.exec(text)?.[1];
+  const parts = bodies.length > 0 ? bodies : note ? [note.trim()] : [];
+  return parts.length > 0 ? parts.join('\n\n') : text;
+}
+
+/** Verdadeiro quando o repasse traz uma mensagem escrita pela própria pessoa. */
+export function isRelayedUserMessage(text: string): boolean {
+  return (
+    RELAY_OPEN_REGEX.test(text) && text.search(RELAY_USER_CITATION_REGEX) !== -1
+  );
 }
 
 /** Converte a resposta em JSON do Codex em `pergunta → resposta`. */
@@ -185,10 +212,7 @@ function parseStandaloneTag(trimmed: string): ParsedStandaloneTag | null {
   if (i === trimmed.length - 1) {
     return { kind: isClose ? 'close' : 'open', name };
   }
-  if (isClose) {
-    return null;
-  }
-  // Para tag de abertura com atributos curtos, exige espaço logo após o nome e sem '<' ou '>' internos.
+  // Para tag com atributos curtos (o fechamento de `pasted_content` repete o id), exige espaço logo após o nome e sem '<' ou '>' internos.
   const nextChar = trimmed[i];
   if (nextChar !== ' ' && nextChar !== '\t') {
     return null;
@@ -201,7 +225,7 @@ function parseStandaloneTag(trimmed: string): ParsedStandaloneTag | null {
   ) {
     return null;
   }
-  return { kind: 'open', name };
+  return { kind: isClose ? 'close' : 'open', name };
 }
 
 /**
@@ -252,7 +276,7 @@ export function cleanAgentMessageText(raw: string): string {
   }
 
   const unwrapped = formatQuestionReply(
-    unwrapProjectEnvelope(raw.replace(/\r\n/g, '\n')),
+    unwrapRelay(unwrapProjectEnvelope(raw.replace(/\r\n/g, '\n'))),
   );
   const lines = unwrapped.split('\n');
   const output: string[] = [];

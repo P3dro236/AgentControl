@@ -44,6 +44,8 @@ export function createClaudeCodeAdapter(
       id: 'claude-code',
       displayName: 'Claude Code',
       adapterVersion: CLAUDE_CODE_ADAPTER_VERSION,
+      // `v2`: recupera as respostas entregues por `SubagentHandback` em sessões antigas.
+      cursorNamespace: 'claude-code:transcript:v2',
       capabilities: CLAUDE_CODE_CAPABILITIES,
       installationPaths: [join(configDir, 'projects')],
       discover: (project) => discovery.discover(project),

@@ -7,8 +7,22 @@ import {
 
 export type LiveCaptureState = 'live' | 'paused' | 'manual' | 'attention';
 
-const BASE_POLL_MS = 4000;
+const IDLE_POLL_MS = 3000;
+/** Ritmo enquanto os agentes trabalham, para subagentes e respostas aparecerem logo. */
+const ACTIVE_POLL_MS = 1000;
+const ACTIVE_WINDOW_MS = 30_000;
+/** Importação do histórico: a próxima parte vem logo, com respiro para a interface. */
+const PENDING_POLL_MS = 100;
+/** Durante a importação, a tela é recarregada no máximo neste intervalo. */
+const PENDING_REFRESH_MS = 2000;
+/** Espera ao menos este múltiplo da duração do ciclo, para não ocupar o processo principal. */
+const MIN_IDLE_RATIO = 3;
 const ERROR_BACKOFF_MS = [8000, 16000, 30000] as const;
+
+interface HarnessBackoff {
+  readonly failures: number;
+  readonly retryAt: number;
+}
 
 const NO_HARNESSES: readonly IntegrationHarnessId[] = [];
 
@@ -61,7 +75,7 @@ export function useLiveCaptureSync({
   const [hasError, setHasError] = useState(false);
 
   const inFlightRef = useRef(false);
-  const errorCountRef = useRef(0);
+  const backoffRef = useRef(new Map<IntegrationHarnessId, HarnessBackoff>());
   const statusRequestIdRef = useRef(0);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onSyncedRef = useRef(onSynced);
@@ -103,7 +117,7 @@ export function useLiveCaptureSync({
     setPaused((prev) => {
       const next = !prev;
       if (!next) {
-        errorCountRef.current = 0;
+        backoffRef.current.clear();
         setHasError(false);
       }
       return next;
@@ -114,7 +128,7 @@ export function useLiveCaptureSync({
   useEffect(() => {
     const reqId = statusRequestIdRef.current + 1;
     statusRequestIdRef.current = reqId;
-    errorCountRef.current = 0;
+    backoffRef.current.clear();
     setHasError(false);
     setHarnesses(NO_HARNESSES);
 
@@ -146,6 +160,9 @@ export function useLiveCaptureSync({
     }
 
     let active = true;
+    let activeUntil = 0;
+    let refreshPending = false;
+    let lastRefreshAt = 0;
 
     const scheduleNext = (delayMs: number) => {
       clearTimer();
@@ -163,45 +180,64 @@ export function useLiveCaptureSync({
       }
       if (inFlightRef.current) {
         // Evita deadlock permanente quando o efeito reinicia com uma requisição anterior ainda em voo.
-        scheduleNext(BASE_POLL_MS);
+        scheduleNext(ACTIVE_POLL_MS);
         return;
       }
       inFlightRef.current = true;
-      let nextDelay = BASE_POLL_MS;
+      let nextDelay = IDLE_POLL_MS;
 
       try {
+        const startedAt = Date.now();
+        const backoff = backoffRef.current;
+        // Só a captura que falhou espera; as demais seguem no ritmo normal.
+        const due = harnesses.filter(
+          (harness) => (backoff.get(harness)?.retryAt ?? 0) <= startedAt,
+        );
         const results = await Promise.allSettled(
-          harnesses.map((harness) =>
-            bridge.syncIntegration(harness, { projectId }),
-          ),
+          due.map((harness) => bridge.syncIntegration(harness, { projectId })),
         );
         if (!active) {
           return;
         }
-        // Uma captura com falha não impede as demais de atualizar a tela.
-        const failed = results.some(
-          (result) => result.status === 'rejected' || !result.value.ok,
-        );
-        const accepted = results.some(
-          (result) =>
-            result.status === 'fulfilled' &&
-            result.value.ok &&
-            result.value.data.eventsAccepted > 0,
-        );
-        setHasError(failed);
-        if (failed) {
-          errorCountRef.current += 1;
-          const idx = Math.min(
-            errorCountRef.current - 1,
-            ERROR_BACKOFF_MS.length - 1,
-          );
-          nextDelay = ERROR_BACKOFF_MS[idx] ?? 30000;
-        } else {
-          errorCountRef.current = 0;
-        }
+        const finishedAt = Date.now();
+        let accepted = false;
+        let hasPendingData = false;
+        due.forEach((harness, index) => {
+          const result = results[index];
+          if (result?.status === 'fulfilled' && result.value.ok) {
+            backoff.delete(harness);
+            accepted ||= result.value.data.eventsAccepted > 0;
+            hasPendingData ||= result.value.data.hasPendingData === true;
+            return;
+          }
+          const failures = (backoff.get(harness)?.failures ?? 0) + 1;
+          const waitMs =
+            ERROR_BACKOFF_MS[Math.min(failures, ERROR_BACKOFF_MS.length) - 1] ??
+            30_000;
+          backoff.set(harness, { failures, retryAt: finishedAt + waitMs });
+        });
+        setHasError(backoff.size > 0);
+
         if (accepted) {
+          activeUntil = finishedAt + ACTIVE_WINDOW_MS;
+          refreshPending = true;
+        }
+        if (
+          refreshPending &&
+          (!hasPendingData || finishedAt - lastRefreshAt >= PENDING_REFRESH_MS)
+        ) {
+          refreshPending = false;
+          lastRefreshAt = finishedAt;
           onSyncedRef.current(projectId);
         }
+        nextDelay = Math.max(
+          hasPendingData
+            ? PENDING_POLL_MS
+            : finishedAt < activeUntil
+              ? ACTIVE_POLL_MS
+              : IDLE_POLL_MS,
+          hasPendingData ? 0 : (finishedAt - startedAt) * MIN_IDLE_RATIO,
+        );
       } finally {
         inFlightRef.current = false;
         if (active) {
@@ -217,13 +253,13 @@ export function useLiveCaptureSync({
       if (document.hidden) {
         clearTimer();
       } else {
-        scheduleNext(BASE_POLL_MS);
+        scheduleNext(0);
       }
     };
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
     if (!document.hidden) {
-      scheduleNext(BASE_POLL_MS);
+      scheduleNext(0);
     }
 
     return () => {
