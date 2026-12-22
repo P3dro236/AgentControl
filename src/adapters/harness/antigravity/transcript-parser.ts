@@ -1,5 +1,4 @@
 import type { DetailProfile } from '../../../core/domain/integration';
-import { cleanAgentMessageText } from '../../../core/domain/message-text';
 import { deriveSessionTitleFromPrompt } from '../../../core/domain/session-turns';
 import {
   CANONICAL_EVENT_TYPES,
@@ -7,13 +6,12 @@ import {
 } from '../../../core/events';
 import {
   ADAPTER_VERSION,
-  DETAILED_MAX_CHARS,
-  DIAGNOSTIC_MAX_CHARS,
   isPlainObject,
+  parseOptionalIso,
+  shapeMessageData,
   shapeToolArgs,
   shapeToolOutput,
   trimNonEmpty,
-  truncateText,
 } from './parser-utils';
 
 const UUID_REGEX =
@@ -337,41 +335,6 @@ function unwrapToolArgs(rawArgs: unknown): Record<string, unknown> {
     unwrapped[key] = unwrapArgValue(value);
   }
   return unwrapped;
-}
-
-function shapeMessageData(
-  base: Record<string, unknown>,
-  rawText: string | undefined,
-  profile: DetailProfile,
-): Record<string, unknown> {
-  if (profile === 'essential' || rawText === undefined) {
-    return { ...base, visibility: 'metadata-only' };
-  }
-  const cleaned = cleanAgentMessageText(rawText);
-  if (cleaned.length === 0) {
-    return { ...base, visibility: 'metadata-only' };
-  }
-  if (profile === 'detailed') {
-    return {
-      ...base,
-      visibility: 'summary',
-      summary: truncateText(cleaned, DETAILED_MAX_CHARS),
-    };
-  }
-  return {
-    ...base,
-    visibility: 'full',
-    content: truncateText(cleaned, DIAGNOSTIC_MAX_CHARS),
-  };
-}
-
-function parseOptionalIso(value: string | undefined): string | undefined {
-  if (!value) {
-    return undefined;
-  }
-  const trimmed = value.trim();
-  const ms = Date.parse(trimmed);
-  return Number.isNaN(ms) ? undefined : new Date(ms).toISOString();
 }
 
 export interface TranscriptTailRecordSummary {
