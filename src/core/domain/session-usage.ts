@@ -60,7 +60,8 @@ export interface UsageStep extends UsageSlice {
   readonly agentLabel?: string;
   readonly occurredAt: string;
   readonly model?: string;
-  readonly toolNames: readonly string[];
+  /** Ferramentas chamadas na resposta, cada uma com o alvo quando ele foi gravado. */
+  readonly toolCalls: readonly string[];
   /** Primeira ação registrada da resposta, para localizar o passo na linha do tempo. */
   readonly eventId?: string;
 }
@@ -247,7 +248,7 @@ export function buildSessionUsage(input: {
               ...(agentLabel ? { agentLabel } : {}),
               occurredAt: record.occurredAt,
               ...(record.model ? { model: record.model } : {}),
-              toolNames: [],
+              toolCalls: [],
             },
           ]
         : [];

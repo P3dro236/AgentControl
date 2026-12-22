@@ -1,5 +1,6 @@
 import { tmpdir } from 'node:os';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_USAGE_SETTINGS } from '../../src/core/domain/usage-settings';
 import type { HealthReadablePort } from '../../src/core/ports/persistence-port';
 import { GetSystemHealthUseCase } from '../../src/core/use-cases/get-system-health';
 import { IPC_CHANNELS } from '../../src/shared/ipc/channels';
@@ -1162,6 +1163,62 @@ describe('IPC handlers (seguranca e validacao)', () => {
     expect(
       byChannel.get(IPC_CHANNELS.AI_CANCEL)?.(frame, { requestId: 'r-e2' }),
     ).toMatchObject({ ok: true, data: { canceled: true } });
+  });
+
+  it('valida origem, preços e limites nos canais de consumo', () => {
+    const stored = new Map<string, unknown>();
+    registerIpcHandlers(
+      {
+        getSystemHealth: createUseCase(),
+        preferences: {
+          get: (key: string) => stored.get(key) ?? null,
+          set: (key: string, value: unknown) => stored.set(key, value),
+        } as never,
+        listUsageModels: () => ['modelo-a'],
+      },
+      { allowedFileUrl: ALLOWED_FILE_URL, platform: 'win32' },
+    );
+    const call = (channel: string, url: string, ...args: unknown[]) =>
+      handleMock.mock.calls.find(([name]) => name === channel)?.[1](
+        { senderFrame: { url, parent: null } },
+        ...args,
+      );
+    const { USAGE_GET_SETTINGS, USAGE_SAVE_SETTINGS } = IPC_CHANNELS;
+    const settings = {
+      ...DEFAULT_USAGE_SETTINGS,
+      prices: [{ model: 'modelo-a', inputPerMillion: 1, outputPerMillion: 2 }],
+    };
+
+    for (const channel of [USAGE_GET_SETTINGS, USAGE_SAVE_SETTINGS]) {
+      expect(call(channel, 'https://evil.example', settings)).toMatchObject({
+        ok: false,
+        error: { code: 'UNAUTHORIZED_SENDER' },
+      });
+    }
+    expect(call(USAGE_GET_SETTINGS, ALLOWED_FILE_URL)).toEqual({
+      ok: true,
+      data: { settings: DEFAULT_USAGE_SETTINGS, observedModels: ['modelo-a'] },
+    });
+    for (const invalid of [
+      undefined,
+      { ...settings, currency: 'X' },
+      { ...settings, loops: { ...settings.loops, cycles: 0 } },
+      {
+        ...settings,
+        prices: [{ model: 'a', inputPerMillion: -1, outputPerMillion: 2 }],
+      },
+    ]) {
+      expect(
+        call(USAGE_SAVE_SETTINGS, ALLOWED_FILE_URL, invalid),
+      ).toMatchObject({ ok: false });
+    }
+    expect(stored.size).toBe(0);
+    expect(call(USAGE_SAVE_SETTINGS, ALLOWED_FILE_URL, settings)).toMatchObject(
+      { ok: true, data: { settings } },
+    );
+    expect(call(USAGE_GET_SETTINGS, ALLOWED_FILE_URL)).toMatchObject({
+      data: { settings },
+    });
   });
 
   it('valida origem e confirmed:true nos 7 canais IPC de histórico', async () => {

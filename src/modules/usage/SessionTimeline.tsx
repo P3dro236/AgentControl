@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { LoopSegment } from '../../core/domain/loop-detection';
-import { useI18n } from '../../shared/i18n';
+import { CANONICAL_EVENT_TYPES } from '../../core/events/canonical-event';
+import { type TranslationKey, useI18n } from '../../shared/i18n';
 import type {
   GraphTimelineItem,
   SessionGraphModel,
@@ -10,6 +11,41 @@ import type { GraphSelection } from '../graph/SessionGraphCanvas';
 const PAGE_SIZE = 60;
 /** Linhas mostradas antes do evento em foco, para dar contexto. */
 const ROWS_BEFORE_FOCUS = 5;
+
+/** Eventos sem entrada aqui, como mensagens, mostram o próprio resumo. */
+const EVENT_LABEL_KEYS: Readonly<Record<string, TranslationKey>> = {
+  [CANONICAL_EVENT_TYPES.SESSION_STARTED]: 'usage.event.sessionStarted',
+  [CANONICAL_EVENT_TYPES.SESSION_UPDATED]: 'usage.event.sessionUpdated',
+  [CANONICAL_EVENT_TYPES.SESSION_COMPLETED]: 'usage.event.sessionCompleted',
+  [CANONICAL_EVENT_TYPES.SESSION_FAILED]: 'usage.event.sessionFailed',
+  [CANONICAL_EVENT_TYPES.AGENT_STARTED]: 'usage.event.agentStarted',
+  [CANONICAL_EVENT_TYPES.AGENT_COMPLETED]: 'usage.event.agentCompleted',
+  [CANONICAL_EVENT_TYPES.AGENT_FAILED]: 'usage.event.agentFailed',
+  [CANONICAL_EVENT_TYPES.AGENT_DELEGATED]: 'usage.event.delegated',
+  [CANONICAL_EVENT_TYPES.TOOL_STARTED]: 'usage.event.toolStarted',
+  [CANONICAL_EVENT_TYPES.TOOL_COMPLETED]: 'usage.event.toolCompleted',
+  [CANONICAL_EVENT_TYPES.TOOL_FAILED]: 'usage.event.toolFailed',
+  [CANONICAL_EVENT_TYPES.FILE_CREATED]: 'usage.event.fileCreated',
+  [CANONICAL_EVENT_TYPES.FILE_MODIFIED]: 'usage.event.fileModified',
+  [CANONICAL_EVENT_TYPES.FILE_DELETED]: 'usage.event.fileDeleted',
+  [CANONICAL_EVENT_TYPES.FILE_RENAMED]: 'usage.event.fileRenamed',
+};
+
+function needsSubject(type: string): boolean {
+  return /^(?:tool|file)\.|^agent\.delegated$/.test(type);
+}
+
+/** Rola só o painel: `scrollIntoView` moveria também a janela do aplicativo. */
+function scrollToCenter(row: HTMLElement): void {
+  const panel = row.closest<HTMLElement>('.usage-body');
+  if (!panel) {
+    return;
+  }
+  const rowBox = row.getBoundingClientRect();
+  const panelBox = panel.getBoundingClientRect();
+  panel.scrollTop +=
+    rowBox.top - panelBox.top - (panelBox.height - rowBox.height) / 2;
+}
 
 interface TimelineRange {
   readonly key: string;
@@ -79,9 +115,19 @@ export function SessionTimeline({
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` muda quando o foco passa para outro evento
   useEffect(() => {
-    focusRef.current?.scrollIntoView?.({ block: 'center' });
-    focusRef.current?.focus({ preventScroll: true });
+    const row = focusRef.current;
+    if (row) {
+      scrollToCenter(row);
+      row.focus({ preventScroll: true });
+    }
   }, [key]);
+
+  const describe = ({ type, summary, subject }: GraphTimelineItem) => {
+    const labelKey = EVENT_LABEL_KEYS[type];
+    return labelKey && (subject || !needsSubject(type))
+      ? t(labelKey, { subject: subject ?? '' })
+      : summary;
+  };
 
   if (timeline.length === 0) {
     return <p className="usage-note">{t('usage.timelineEmpty')}</p>;
@@ -108,6 +154,7 @@ export function SessionTimeline({
               item.occurredAt >= startedAt && item.occurredAt <= endedAt,
           );
           const selection = findSelection(graph, item);
+          const label = describe(item);
           return (
             <li key={item.eventId}>
               <button
@@ -131,7 +178,9 @@ export function SessionTimeline({
                 <span className="tabular usage-event-time">
                   {item.occurredAt.slice(11, 19)}
                 </span>
-                <span className="usage-row-label">{item.summary}</span>
+                <span className="usage-row-label" title={label}>
+                  {label}
+                </span>
                 {repeats && (
                   <span className="usage-event-mark">
                     <span aria-hidden="true">↻</span>

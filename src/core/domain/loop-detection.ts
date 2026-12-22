@@ -6,6 +6,7 @@ import {
 } from './session-graph';
 import { compareChronologicalRefs, toChronologicalRef } from './session-turns';
 import type { UsageTotals } from './session-usage';
+import { readText, readToolTarget } from './tool-target';
 import type { LoopThresholds } from './usage-settings';
 
 export const LOOP_KINDS = [
@@ -40,14 +41,6 @@ const PARALLEL_DELEGATION_MS = 1_000;
 const MAX_SIGNATURE_LINES = 6;
 const MAX_SIGNATURE_CHARS = 600;
 const MAX_EXCERPT_CHARS = 200;
-const COMMAND_INPUT_KEYS = ['command', 'cmd', 'CommandLine'] as const;
-const TARGET_INPUT_KEYS = [
-  'file_path',
-  'notebook_path',
-  'path',
-  'Path',
-  'url',
-] as const;
 
 const ANSI_REGEX = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g');
 const SALIENT_LINE_REGEX =
@@ -92,44 +85,6 @@ interface DelegationAction extends AgentAction {
 }
 
 type Action = EditAction | ToolResultAction | DelegationAction;
-
-function readText(value: unknown): string | undefined {
-  if (typeof value !== 'string') {
-    return undefined;
-  }
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : undefined;
-}
-
-function readFirst(
-  input: unknown,
-  keys: readonly string[],
-): string | undefined {
-  if (typeof input !== 'object' || input === null) {
-    return undefined;
-  }
-  const record = input as Record<string, unknown>;
-  for (const key of keys) {
-    const value = record[key];
-    const text = Array.isArray(value)
-      ? readText(value.join(' '))
-      : readText(value);
-    if (text) {
-      return text;
-    }
-  }
-  return undefined;
-}
-
-/** `cd app && npm test 2>&1 | tail -20` e `npm test` são a mesma tentativa. */
-export function normalizeCommand(command: string): string {
-  return command
-    .replace(/^\s*cd\s+[^&;]+(?:&&|;)\s*/, '')
-    .replace(/\s\|\s*(?:tail|head|grep|cat|less|tee)\b.*$/s, '')
-    .replace(/\s\d?>(?:&\d|\s?\S+)/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
 
 function pickErrorLines(text: string): readonly string[] {
   const lines = text
@@ -190,10 +145,11 @@ function readActions(
       const toolName = readText(data.toolName) ?? 'unknown_tool';
       const input =
         data.input ?? (invocationId ? inputs.get(invocationId) : undefined);
-      const command = readFirst(input, COMMAND_INPUT_KEYS);
-      const target = command
-        ? normalizeCommand(command)
-        : readFirst(input, TARGET_INPUT_KEYS);
+      const toolTarget = readToolTarget(input);
+      const target = toolTarget?.isPath
+        ? normalizeProjectRelativePath(toolTarget.text, projectRootPath)
+            .relativePath
+        : toolTarget?.text;
       const errorText =
         readText(data.error) ??
         (typeof data.output === 'object' && data.output !== null

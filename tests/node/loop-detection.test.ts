@@ -3,8 +3,8 @@ import type { PersistedEvent } from '../../src/core/domain/event-query';
 import {
   buildErrorSignature,
   detectLoops,
-  normalizeCommand,
 } from '../../src/core/domain/loop-detection';
+import { normalizeCommand } from '../../src/core/domain/tool-target';
 import { DEFAULT_USAGE_SETTINGS } from '../../src/core/domain/usage-settings';
 
 const START_MS = Date.parse('2026-12-22T01:00:00.000Z');

@@ -6,6 +6,7 @@ import {
   buildDelegationGraph,
   type DelegationGraph,
 } from '../domain/session-delegations';
+import { describeToolCall } from '../domain/session-graph';
 import {
   buildTurnWindows,
   type ChronologicalEventRef,
@@ -178,9 +179,7 @@ export class SessionInsightsReader {
     );
 
     return {
-      ...(usage
-        ? { usage: this.#describeSteps(project.id, usage, records) }
-        : {}),
+      ...(usage ? { usage: this.#describeSteps(project, usage, records) } : {}),
       loops: loops.map((loop) => {
         const segmentUsage = sumUsage(
           records.filter((record) => inLoop(record, loop)),
@@ -281,7 +280,7 @@ export class SessionInsightsReader {
 
   /** Diz o que a resposta fez: as ferramentas que ela chamou. */
   #describeSteps(
-    projectId: string,
+    project: ProjectRecord,
     usage: SessionUsage,
     records: readonly UsageRecord[],
   ): SessionUsage {
@@ -303,7 +302,7 @@ export class SessionInsightsReader {
           ? {
               ...step,
               ...this.#findStepActions(
-                projectId,
+                project,
                 record,
                 siblings[index - 1],
                 siblings[index + 1],
@@ -315,11 +314,11 @@ export class SessionInsightsReader {
   }
 
   #findStepActions(
-    projectId: string,
+    project: ProjectRecord,
     record: UsageRecord,
     previous: UsageRecord | undefined,
     next: UsageRecord | undefined,
-  ): Partial<Pick<UsageStep, 'toolNames' | 'eventId'>> {
+  ): Partial<Pick<UsageStep, 'toolCalls' | 'eventId'>> {
     const { sequence, harness } = record;
     if (sequence === undefined) {
       return {};
@@ -336,7 +335,7 @@ export class SessionInsightsReader {
           : (candidate) => candidate === sequence;
     const actions = this.#persistence.events
       .query({
-        projectId,
+        projectId: project.id,
         sessionId: record.sessionId,
         fromOccurredAt:
           harness === 'codex' && previous
@@ -357,12 +356,20 @@ export class SessionInsightsReader {
           (event.type === CANONICAL_EVENT_TYPES.TOOL_STARTED ||
             event.type === CANONICAL_EVENT_TYPES.AGENT_MESSAGE_SENT),
       );
-    const toolNames = actions.flatMap(({ data }) =>
-      typeof data.toolName === 'string' ? [data.toolName] : [],
+    const toolCalls = actions.flatMap(({ data }) =>
+      typeof data.toolName === 'string'
+        ? [
+            describeToolCall(
+              data.toolName,
+              data.input,
+              listProjectRoots(project),
+            ),
+          ]
+        : [],
     );
     const eventId = actions[0]?.id;
     return {
-      toolNames: [...new Set(toolNames)],
+      toolCalls: [...new Set(toolCalls)],
       ...(eventId ? { eventId } : {}),
     };
   }

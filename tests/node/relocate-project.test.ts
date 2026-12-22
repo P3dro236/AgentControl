@@ -127,6 +127,10 @@ describe('troca da pasta do projeto', () => {
     const other = context.register(OLD_ROOT, 'novo');
     context.sync(other, true);
     const events = context.countEvents(other.id);
+    const readUsage = (projectId: string) =>
+      context.persistence.usage.listBySessions(projectId, [SESSION]);
+    const usage = readUsage(other.id);
+    expect(usage.length).toBeGreaterThan(0);
 
     const input = { projectId: target.id, rootPath: OLD_ROOT };
     expect(context.relocate.execute(input)).toMatchObject({
@@ -140,6 +144,7 @@ describe('troca da pasta do projeto', () => {
     const merged = relocated(result);
     expect(context.persistence.projects.listAll()).toEqual([merged]);
     expect(context.countEvents(target.id)).toBe(events);
+    expect(readUsage(target.id)).toEqual(usage);
     expect(context.persistence.sessions.findById(SESSION)?.projectId).toBe(
       target.id,
     );

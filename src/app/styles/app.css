@@ -2059,7 +2059,7 @@ textarea {
 .graph-usage-btn {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-1);
+  gap: var(--space-2);
   white-space: nowrap;
 }
 
@@ -2068,6 +2068,8 @@ textarea {
 }
 
 .usage-body {
+  /* Contém os textos só para leitor de tela, que são absolutos e esticariam a janela. */
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
@@ -2261,6 +2263,7 @@ textarea {
 
 .usage-settings-currency {
   max-width: 160px;
+  margin-top: var(--space-2);
 }
 
 .usage-price-row,

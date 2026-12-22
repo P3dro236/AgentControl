@@ -4,15 +4,11 @@ import { parseTurnSessionId } from '../../core/domain/session-turns';
 import type { UsageSlice, UsageTotals } from '../../core/domain/session-usage';
 import {
   formatEstimatedCost,
+  formatShare,
   formatTokenCount,
 } from '../../core/domain/usage-format';
 import { CloseIcon } from '../../shared/components/Icons';
-import {
-  formatInteger,
-  formatPercentLocale,
-  type TranslationKey,
-  useI18n,
-} from '../../shared/i18n';
+import { formatInteger, type TranslationKey, useI18n } from '../../shared/i18n';
 import type { SessionGraphModel } from '../../shared/ipc/contracts';
 import type { GraphSelection } from '../graph/SessionGraphCanvas';
 import { SessionTimeline } from './SessionTimeline';
@@ -63,7 +59,7 @@ function UsageRow({ label, detail, usage, maxShare, onOpen }: UsageRowProps) {
         </span>
         <span className="usage-row-value tabular">
           {formatTokenCount(usage.totalTokens, locale)} ·{' '}
-          {formatPercentLocale(locale, usage.share)}
+          {formatShare(usage.share, locale)}
         </span>
       </span>
       <span className="usage-bar" aria-hidden="true">
@@ -321,8 +317,8 @@ export function UsagePanel({
                   <UsageRow
                     key={step.id}
                     label={
-                      step.toolNames.length > 0
-                        ? step.toolNames.join(', ')
+                      step.toolCalls.length > 0
+                        ? step.toolCalls.join(', ')
                         : t('usage.stepAnswer')
                     }
                     detail={`${formatClock(step.occurredAt)} · ${agentName(step.agentId, step.agentLabel)}`}

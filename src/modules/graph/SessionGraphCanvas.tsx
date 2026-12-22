@@ -10,11 +10,11 @@ import {
 } from 'react';
 import {
   formatEstimatedCost,
+  formatShare,
   formatTokenCount,
 } from '../../core/domain/usage-format';
 import { ActivityIcon } from '../../shared/components/Icons';
 import {
-  formatPercentLocale,
   getActorDisplayLabel,
   getActorKindLabel,
   getActorPhaseLabel,
@@ -2256,11 +2256,12 @@ export function SessionGraphCanvas({
                   onSelect({ kind: 'actor', id: actor.id });
                 };
                 const usage = usageByAgent.get(actor.id);
-                const usageText = usage
-                  ? t('graph.actorUsage', {
-                      tokens: formatTokenCount(usage.totalTokens, locale),
-                      pct: formatPercentLocale(locale, usage.share),
-                    })
+                const usageParams = usage && {
+                  tokens: formatTokenCount(usage.totalTokens, locale),
+                  pct: formatShare(usage.share, locale),
+                };
+                const usageText = usageParams
+                  ? t('graph.actorUsage', usageParams)
                   : null;
                 const costText = usage?.cost
                   ? formatEstimatedCost(usage.cost, locale)
@@ -2415,7 +2416,9 @@ export function SessionGraphCanvas({
                           y={y + 70}
                           className="graph-actor-usage"
                         >
-                          {usageText}
+                          {costText
+                            ? t('graph.actorUsageShort', usageParams)
+                            : usageText}
                         </text>
                         {costText && (
                           <text

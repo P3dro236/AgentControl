@@ -3,12 +3,25 @@ import type { SessionInsights } from './session-usage';
 import type { CostEstimate, UsageCurrency } from './usage-settings';
 
 const SMALL_AMOUNT = 0.1;
+const MIN_SHOWN_SHARE = 0.001;
 
 export function formatTokenCount(value: number, locale: AppLocaleId): string {
   return new Intl.NumberFormat(locale, {
     notation: 'compact',
     maximumFractionDigits: 1,
   }).format(value);
+}
+
+/** Uma parcela que existe nunca aparece como zero. */
+export function formatShare(share: number, locale: AppLocaleId): string {
+  const format = (value: number) =>
+    new Intl.NumberFormat(locale, {
+      style: 'percent',
+      maximumFractionDigits: 1,
+    }).format(value);
+  return share > 0 && share < MIN_SHOWN_SHARE
+    ? `<${format(MIN_SHOWN_SHARE)}`
+    : format(share);
 }
 
 function formatAmount(

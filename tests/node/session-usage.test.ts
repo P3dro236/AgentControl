@@ -11,6 +11,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { AntigravityAdapter } from '../../src/adapters/harness/antigravity';
@@ -116,6 +117,11 @@ function setup(harness: Harness) {
     ingest: (events: readonly IngestEventInput[]) =>
       options.ingestEvents.execute(events),
     sync: () => adapter.syncProject(project),
+    execSql: (sql: string) => {
+      const db = new DatabaseSync(join(sandbox, 'test.sqlite'));
+      db.exec(sql);
+      db.close();
+    },
     copyFixture: (name: string) => {
       cpSync(join(FIXTURES, harness, name), transcriptDir, {
         recursive: true,
@@ -289,7 +295,7 @@ describe('captura do consumo', () => {
       ]);
     expect(expected.length).toBeGreaterThan(3);
     expect(context.records().map(tokens)).toEqual(expected);
-    expect(context.insights(id)?.usage?.topSteps[0]?.toolNames.length).toBe(1);
+    expect(context.insights(id)?.usage?.topSteps[0]?.toolCalls.length).toBe(1);
   });
 
   it('codex: separa o cache da entrada e ignora registros repetidos e o histórico do pai', () => {
@@ -354,7 +360,12 @@ describe('captura do consumo', () => {
       { type: 'user', uuid: 'u1', message: { content: 'Oi' } },
       claudeResponse('m1', { ...usage, output_tokens: 1 }),
       claudeResponse('m1', { ...usage, output_tokens: 25 }, [
-        { type: 'tool_use', id: 't1', name: 'Read', input: {} },
+        {
+          type: 'tool_use',
+          id: 't1',
+          name: 'Read',
+          input: { file_path: join(context.projectRoot, 'src', 'app.ts') },
+        },
       ]),
     ]);
     context.sync();
@@ -371,7 +382,9 @@ describe('captura do consumo', () => {
     context.sync();
     expect(context.records().map(tokens)).toEqual([[4, 25, 100, 30]]);
     const usageTotals = context.insights(CLAUDE)?.usage;
-    expect(usageTotals?.topSteps[0]).toMatchObject({ toolNames: ['Read'] });
+    expect(usageTotals?.topSteps[0]).toMatchObject({
+      toolCalls: ['Read · src/app.ts'],
+    });
     // O consumo não vira evento nem muda a contagem da sessão.
     const events = context.persistence.events.query({
       projectId: context.project.id,
@@ -393,6 +406,34 @@ describe('captura do consumo', () => {
     ]);
     context.sync();
     expect(context.insights(CLAUDE)).toEqual({ loops: [] });
+  });
+
+  it('recupera o consumo de sessões capturadas antes da atualização', () => {
+    const context = setup('claude-code');
+    context.copyFixture('foreground-subagent');
+    context.sync();
+    const expected = context.records().map(tokens);
+    const { persistence, project } = context;
+    const countEvents = () =>
+      persistence.events.query({ projectId: project.id, limit: 500 }).length;
+    const eventCount = countEvents();
+    // Estado da versão anterior: eventos e cursor antigo, sem consumo.
+    const key = `claude-code:transcript:v3:${project.id}:${CLAUDE}`;
+    const cursor = persistence.cursors.findByKey(key);
+    if (!cursor) {
+      throw new Error('O cursor deveria existir.');
+    }
+    context.execSql(
+      'DELETE FROM usage_records; DELETE FROM ingestion_cursors;',
+    );
+    persistence.cursors.save({
+      ...cursor,
+      sourceKey: key.replace('v3', 'v2'),
+    });
+    expect(context.insights(CLAUDE)?.usage).toBeUndefined();
+    context.sync();
+    expect(context.records().map(tokens)).toEqual(expected);
+    expect(countEvents()).toBe(eventCount);
   });
 
   it('excluir a sessão apaga o consumo dela', () => {
