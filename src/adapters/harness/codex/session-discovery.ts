@@ -3,7 +3,7 @@ import {
   listProjectRoots,
   type ProjectRecord,
 } from '../../../core/domain/project';
-import { readCompressedLines } from '../transcript/jsonl-reader';
+import { readCompressedFirstLine } from '../transcript/jsonl-reader';
 import { isPlainObject, trimNonEmpty } from '../transcript/shaping';
 import {
   findInTranscriptHead,
@@ -198,18 +198,19 @@ export class CodexSessionDiscovery {
     const header = transcriptPath.endsWith(COMPRESSED_SUFFIX)
       ? this.#readCompressedHeader(transcriptPath)
       : findInTranscriptHead(transcriptPath, parseHeader, this.#platform);
-    // `undefined` = primeira linha ainda incompleta; tenta de novo no próximo ciclo.
+    // `undefined` = primeira linha incompleta ou arquivo ocupado; tenta de novo no próximo ciclo.
     if (header !== undefined) {
       this.#headers.set(transcriptPath, header);
     }
     return header;
   }
+
   #readCompressedHeader(
     transcriptPath: string,
   ): RolloutHeader | null | undefined {
-    const firstLine = readCompressedLines(transcriptPath, this.#platform)?.[0];
+    const firstLine = readCompressedFirstLine(transcriptPath, this.#platform);
     if (!firstLine) {
-      return null;
+      return undefined;
     }
     try {
       const record: unknown = JSON.parse(firstLine);

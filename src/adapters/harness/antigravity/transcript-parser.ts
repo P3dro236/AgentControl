@@ -47,7 +47,8 @@ export interface TranscriptCorrelationState {
   lastStepIndex?: number;
   /**
    * O arquivo foi reescrito e reutiliza números de passo: registros posteriores a este
-   * instante recebem identificadores próprios.
+   * instante recebem identificadores próprios. Vale sempre a primeira reescrita, para que
+   * os identificadores não mudem depois.
    */
   rewrittenAfter?: string;
 }

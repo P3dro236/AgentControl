@@ -19,4 +19,5 @@ A auditoria de dezembro de 2026, feita com registros reais no Windows, mostrou s
 ## Consequências
 - Eventos já gravados não são reescritos: falhas antigas salvas como sucesso e segredos antigos permanecem até o usuário excluir a sessão.
 - O mascaramento reconhece formatos, não garante que todo segredo seja encontrado.
+- Uma sessão com comando em segundo plano aberto só é dada como encerrada após 15 minutos parada.
 - A primeira abertura relê o histórico em ciclos curtos.

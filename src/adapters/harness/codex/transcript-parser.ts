@@ -232,6 +232,14 @@ export function parseCodexRecord(
       readonly occurredAt?: string;
     } = {},
   ): void => {
+    const alreadyCaptured =
+      nativeSuffix.includes(fallbackId) &&
+      context.capturedByPreviousVersionUntil !== undefined &&
+      occurredAt <= context.capturedByPreviousVersionUntil;
+    if (alreadyCaptured) {
+      // A versão anterior identificava este registro pelo número da linha.
+      return;
+    }
     events.push({
       nativeId: `cx:${sessionId}:${nativeSuffix}`,
       source: {
@@ -454,9 +462,14 @@ export function parseCodexRecord(
     const failed = state.turnFailed;
     state.turnOpen = false;
     state.turnFailed = false;
-    state.openTools.clear();
+    // Um script em segundo plano continua depois do turno e termina em outro `wait`.
+    const backgroundCalls = new Set(state.runningCells.values());
+    for (const callId of state.openTools.keys()) {
+      if (!backgroundCalls.has(callId)) {
+        state.openTools.delete(callId);
+      }
+    }
     state.outcomes.clear();
-    state.runningCells.clear();
     emit(
       `turn:${turnId ?? fallbackId}:closed`,
       failed

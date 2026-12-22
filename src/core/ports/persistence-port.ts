@@ -73,6 +73,12 @@ export interface SessionRepositoryPort {
 export interface EventRepositoryPort {
   insertIfAbsent(event: CanonicalEvent, dedupKey: string): boolean;
   query(filter: EventQueryFilter): readonly PersistedEvent[];
+  /** Horário do último evento da sessão gravado por uma versão específica do adaptador. */
+  findLastOccurredAt?(
+    projectId: string,
+    sessionId: string,
+    adapterVersion: string,
+  ): string | null;
   listSessionEventMetas?(
     projectId: string,
     sessionId: string,

@@ -38,6 +38,12 @@ describe('mascaramento de segredos', () => {
     ['DB_PASSWORD=correcthorse', `DB_PASSWORD=${SECRET_MASK}`],
     ['{"apiKey": "abc12345xyz"}', `{"apiKey": "${SECRET_MASK}"}`],
     ['{\\"apiKey\\":\\"abc12345xyz\\"}', `{\\"apiKey\\":\\"${SECRET_MASK}\\"}`],
+    [
+      `Authorization: Basic ${'dXNlcjpz'.repeat(2)}`,
+      `Authorization: Basic ${SECRET_MASK}`,
+    ],
+    ['cli --auth-token abcdefgh run', `cli --auth-token ${SECRET_MASK} run`],
+    ['login password=p@ssw0rd!x ok', `login password=${SECRET_MASK} ok`],
     ['senha: abc12345xyz', `senha: ${SECRET_MASK}`],
     [
       `-----BEGIN RSA ${'PRIVATE'} KEY-----\nMIIE\n-----END RSA ${'PRIVATE'} KEY-----`,
@@ -51,6 +57,8 @@ describe('mascaramento de segredos', () => {
     'const token: string = readToken();',
     'password: process.env.DB_PASSWORD2',
     'API_KEY=$OTHER_KEY',
+    'const password=getPassword2();',
+    'cli --token $TOKEN_2 --password --verbose',
     'input_tokens: 123456789',
     'https://example.com:8080/a@b',
     'src/token-store/access-token.test.ts',

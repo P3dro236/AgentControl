@@ -17,6 +17,8 @@ const PENDING_POLL_MS = 100;
 const PENDING_REFRESH_MS = 2000;
 /** Espera ao menos este múltiplo da duração do ciclo, para não ocupar o processo principal. */
 const MIN_IDLE_RATIO = 3;
+/** Na importação basta ficar livre metade do tempo para a interface responder. */
+const PENDING_IDLE_RATIO = 1;
 const ERROR_BACKOFF_MS = [8000, 16000, 30000] as const;
 
 interface HarnessBackoff {
@@ -236,7 +238,8 @@ export function useLiveCaptureSync({
             : finishedAt < activeUntil
               ? ACTIVE_POLL_MS
               : IDLE_POLL_MS,
-          hasPendingData ? 0 : (finishedAt - startedAt) * MIN_IDLE_RATIO,
+          (finishedAt - startedAt) *
+            (hasPendingData ? PENDING_IDLE_RATIO : MIN_IDLE_RATIO),
         );
       } finally {
         inFlightRef.current = false;

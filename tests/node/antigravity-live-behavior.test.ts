@@ -338,6 +338,75 @@ describe('Antigravity: conteúdo capturado', () => {
   });
 });
 
+describe('Antigravity: releitura', () => {
+  const answersOf = (project: ProjectRecord) =>
+    eventsOf(project)
+      .filter(({ type }) => type === CANONICAL_EVENT_TYPES.AGENT_MESSAGE_SENT)
+      .map(({ data }) => data.content);
+
+  it('mantém o marco da reescrita após encerrar a sessão e reabrir o aplicativo', () => {
+    const project = registerProject('app');
+    const first = userInput(0, `Trabalhe em ${project.rootPath}`);
+    writeTranscript('conv', [
+      first,
+      ...Array.from({ length: 6 }, (_, index) =>
+        planner(index + 1, { content: `Resposta antiga e longa ${index}` }),
+      ),
+    ]);
+    createAdapter().syncProject(project);
+    // Um hook posterior aos registros reescritos não pode virar o marco.
+    writeHookStream(project, [
+      ...Array.from({ length: 40 }, () => ({ hookEventName: 'Ignorado' })),
+      { hookEventName: 'Stop', conversationId: 'conv', fullyIdle: true },
+    ]);
+    createAdapter().syncProject(project);
+    const path = writeTranscript('conv', [
+      first,
+      { ...planner(1, { content: 'Nova 1' }), created_at: at(30) },
+    ]);
+    createAdapter().syncProject(project);
+    clockMs += 60 * 60_000;
+    createAdapter().syncProject(project);
+    appendFileSync(
+      path,
+      `${JSON.stringify({ ...planner(2, { content: 'Nova 2' }), created_at: at(45) })}\n`,
+    );
+    createAdapter().syncProject(project);
+    expect(answersOf(project).slice(-2)).toEqual(['Nova 1', 'Nova 2']);
+  });
+
+  it('não duplica nada ao reler um transcript já capturado', () => {
+    const project = registerProject('app');
+    writeTranscript('conv', [
+      userInput(0, `Trabalhe em ${project.rootPath}`),
+      planner(1, {
+        content: 'Vou ler.',
+        tool_calls: [{ name: 'read_file', args: {} }],
+      }),
+      result(2, { content: 'Showing lines 1-2 of 2' }),
+      planner(3, { content: 'Terminei.' }),
+    ]);
+    createAdapter().syncProject(project);
+    const before = eventsOf(project).length;
+    const cursor = persistence.cursors.findByKey(
+      `antigravity:transcript:v2:${project.id}:conv`,
+    );
+    if (!cursor) {
+      throw new Error('O cursor deveria existir.');
+    }
+    // Mesmo efeito de trocar a versão do cursor: a leitura recomeça do zero.
+    persistence.cursors.save({
+      ...cursor,
+      byteOffset: 0,
+      lineNumber: 0,
+      fileSize: 0,
+    });
+    const summary = createAdapter().syncProject(project);
+    expect(summary.duplicatesSkipped).toBeGreaterThan(0);
+    expect(eventsOf(project)).toHaveLength(before);
+  });
+});
+
 describe('Antigravity: projeto de cada conversa', () => {
   function writeWorkspaces(entries: Readonly<Record<string, string>>): void {
     const productDir = join(geminiHome, 'antigravity');
@@ -558,6 +627,30 @@ describe('Antigravity: hooks', () => {
     configure(custom);
     expect(readFileSync(join(agentsDir, 'hooks.json'), 'utf8')).toBe(original);
     expect(existsSync(join(agentsDir, 'hooks.json.bak'))).toBe(false);
+  });
+
+  it('remove a integração mesmo com arquivo ilegível na pasta anterior', () => {
+    const project = registerProject('app');
+    const oldRoot = join(root, 'old');
+    mkdirSync(join(oldRoot, '.agents'), { recursive: true });
+    const oldHooks = join(oldRoot, '.agents', 'hooks.json');
+    writeFileSync(oldHooks, '{ inválido');
+    const relocated = { ...project, previousRootPaths: [oldRoot] };
+    const adapter = createAdapter();
+    adapter.applyConfiguration({
+      project: relocated,
+      detailProfile: 'detailed',
+      enableDiagnosticRule: false,
+      authorized: true,
+    });
+    adapter.uninstall(relocated);
+    expect(readFileSync(oldHooks, 'utf8')).toBe('{ inválido');
+    expect(
+      persistence.integrations.findByProjectAndHarness(
+        project.id,
+        'antigravity',
+      ),
+    ).toBeNull();
   });
 
   it('leva os hooks para a nova pasta e não recria uma pasta ausente', () => {
