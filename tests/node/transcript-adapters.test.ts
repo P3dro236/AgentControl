@@ -71,7 +71,7 @@ function rewriteTree(
   from = FIXTURE_ROOT,
 ): void {
   // No JSON, as barras dos caminhos do Windows vêm escapadas.
-  const escape = (value: string) => JSON.stringify(value).slice(1, -1);
+  const escapeJson = (value: string) => JSON.stringify(value).slice(1, -1);
   for (const name of readdirSync(directory)) {
     const path = join(directory, name);
     if (statSync(path).isDirectory()) {
@@ -80,8 +80,8 @@ function rewriteTree(
       writeFileSync(
         path,
         readFileSync(path, 'utf8').replaceAll(
-          escape(from),
-          escape(projectRoot),
+          escapeJson(from),
+          escapeJson(projectRoot),
         ),
       );
       utimesSync(path, FIXTURE_TIME / 1000, FIXTURE_TIME / 1000);
