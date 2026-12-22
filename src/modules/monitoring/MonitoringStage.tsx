@@ -1,6 +1,7 @@
 import {
   type CSSProperties,
   type KeyboardEvent,
+  type ReactNode,
   useEffect,
   useRef,
   useState,
@@ -93,6 +94,7 @@ interface MonitoringStageProps {
   readonly openCreateSkillSignal?: number;
   readonly integrationVersion?: number;
   readonly captureHarness?: IntegrationHarnessId;
+  readonly captureHarnessReady?: boolean;
   readonly onCaptureHarnessChange?: (harness: IntegrationHarnessId) => void;
   readonly onProjectRelocated?: (
     project: ProjectRecord,
@@ -112,6 +114,34 @@ interface MonitoringStageProps {
   readonly onInspectSessionInGraph?: (sessionId: string) => void;
   readonly onSessionDeleted?: (sessionId: string) => void;
   readonly onOpenCaptureOptions?: () => void;
+  /** Informado apenas quando ainda não há projetos cadastrados. */
+  readonly onAddFirstProject?: () => void;
+}
+
+interface StagePanelProps {
+  readonly id: WorkspaceTab;
+  readonly activeTab: WorkspaceTab;
+  readonly animated?: boolean;
+  readonly children: ReactNode;
+}
+
+function StagePanel({
+  id,
+  activeTab,
+  animated = false,
+  children,
+}: StagePanelProps) {
+  return (
+    <div
+      className={animated ? 'stage-panel stage-panel--animated' : 'stage-panel'}
+      role="tabpanel"
+      id={`stage-panel-${id}`}
+      aria-labelledby={`stage-tab-${id}`}
+      hidden={activeTab !== id}
+    >
+      {children}
+    </div>
+  );
 }
 
 const INSPECTOR_WIDTH_STORAGE_KEY = 'agent-control:inspector-width';
@@ -134,6 +164,7 @@ export function MonitoringStage({
   openCreateSkillSignal = 0,
   integrationVersion = 0,
   captureHarness = 'antigravity',
+  captureHarnessReady = true,
   onCaptureHarnessChange,
   onProjectRelocated,
   localeVersion = 0,
@@ -150,6 +181,7 @@ export function MonitoringStage({
   onInspectSessionInGraph,
   onSessionDeleted,
   onOpenCaptureOptions,
+  onAddFirstProject,
 }: MonitoringStageProps) {
   const { t } = useI18n();
   const scopeKey = `${selectedProject?.id ?? ''}:${graph?.session?.id ?? ''}`;
@@ -163,9 +195,13 @@ export function MonitoringStage({
     setSelectionState(next ? { key: scopeKey, selection: next } : null);
   };
 
+  const [filesVisited, setFilesVisited] = useState(activeTab === 'files');
   const [memoryVisited, setMemoryVisited] = useState(activeTab === 'memory');
   const [skillsVisited, setSkillsVisited] = useState(activeTab === 'skills');
   const [historyVisited, setHistoryVisited] = useState(activeTab === 'history');
+  // Só o clique anima a troca; teclado e atalhos continuam imediatos.
+  const [clickedTab, setClickedTab] = useState<WorkspaceTab | null>(null);
+  const animateTab = clickedTab === activeTab;
   const inspectorResize = useResizableWidth({
     storageKey: INSPECTOR_WIDTH_STORAGE_KEY,
     defaultWidth: DEFAULT_INSPECTOR_WIDTH_PX,
@@ -218,11 +254,16 @@ export function MonitoringStage({
     event.preventDefault();
     const nextTab = STAGE_TAB_KEYS[nextIndex]?.[0];
     if (nextTab) {
+      setClickedTab(null);
       onChangeTab(nextTab);
       tabRefs.current[nextTab]?.focus();
     }
   };
   useEffect(() => {
+    setClickedTab((current) => (current === activeTab ? current : null));
+    if (activeTab === 'files') {
+      setFilesVisited(true);
+    }
     if (activeTab === 'memory') {
       setMemoryVisited(true);
     }
@@ -234,6 +275,14 @@ export function MonitoringStage({
     }
   }, [activeTab]);
 
+  const liveSyncLabel = t(LIVE_SYNC_LABEL_KEYS[liveSyncState]);
+  const liveSyncHint = t(
+    liveSyncState === 'manual'
+      ? 'monitoring.sync.ariaManual'
+      : liveSyncPaused
+        ? 'monitoring.sync.ariaPaused'
+        : 'monitoring.sync.ariaLive',
+  );
   const fileChanges =
     graph && graph.fileChanges.length > 0
       ? graph.fileChanges
@@ -264,7 +313,9 @@ export function MonitoringStage({
         <span className="stage-bar-divider" aria-hidden="true" />
 
         <div
-          className="stage-tabs"
+          className={
+            animateTab ? 'stage-tabs stage-tabs--animated' : 'stage-tabs'
+          }
           role="tablist"
           aria-label={t('monitoring.tabsAriaLabel')}
         >
@@ -283,7 +334,12 @@ export function MonitoringStage({
               className={
                 activeTab === id ? 'stage-tab stage-tab--active' : 'stage-tab'
               }
-              onClick={() => onChangeTab(id)}
+              onClick={(event) => {
+                if (id !== activeTab) {
+                  setClickedTab(event.detail > 0 ? id : null);
+                }
+                onChangeTab(id);
+              }}
               onKeyDown={(event) => handleTabKeyDown(event, index)}
             >
               {t(labelKey)}
@@ -298,13 +354,7 @@ export function MonitoringStage({
           <button
             type="button"
             className={`live-sync-btn live-sync-btn--${liveSyncState}`}
-            aria-label={
-              liveSyncState === 'manual'
-                ? t('monitoring.sync.ariaManual')
-                : liveSyncPaused
-                  ? t('monitoring.sync.ariaPaused')
-                  : t('monitoring.sync.ariaLive')
-            }
+            aria-label={`${liveSyncLabel}: ${liveSyncHint}`}
             onClick={onLiveSyncClick}
           >
             {liveSyncPaused ? (
@@ -312,98 +362,101 @@ export function MonitoringStage({
             ) : (
               <ActivityIcon size={13} />
             )}
-            <span>{t(LIVE_SYNC_LABEL_KEYS[liveSyncState])}</span>
+            <span>{liveSyncLabel}</span>
           </button>
         </div>
       </div>
 
-      <div
-        className="stage-content"
-        role="tabpanel"
-        id={`stage-panel-${activeTab}`}
-        aria-labelledby={`stage-tab-${activeTab}`}
-      >
-        {activeTab === 'graph' && (
-          <div
-            className="graph-workspace"
-            style={
-              {
-                '--inspector-width': `${inspectorResize.width}px`,
-              } as CSSProperties
-            }
-          >
-            <SessionGraphCanvas
-              graph={graph}
-              loading={graphLoading}
-              layout={graphLayout}
-              selection={selection}
-              onSelect={setSelection}
-              onChangeLayout={onChangeGraphLayout}
-              onRefresh={onRefreshEvents}
-              onClearSession={graph?.session ? onClearSession : undefined}
-              onOpenIntegration={() => onChangeTab('integration')}
+      <div className="stage-content">
+        <StagePanel id="graph" activeTab={activeTab}>
+          {activeTab === 'graph' && (
+            <div
+              className="graph-workspace"
+              style={
+                {
+                  '--inspector-width': `${inspectorResize.width}px`,
+                } as CSSProperties
+              }
+            >
+              <SessionGraphCanvas
+                graph={graph}
+                loading={graphLoading}
+                layout={graphLayout}
+                selection={selection}
+                onSelect={setSelection}
+                onChangeLayout={onChangeGraphLayout}
+                onRefresh={onRefreshEvents}
+                onClearSession={graph?.session ? onClearSession : undefined}
+                onOpenIntegration={() => onChangeTab('integration')}
+                onAddFirstProject={onAddFirstProject}
+              />
+              {inspectorVisible && graph && selection && (
+                <>
+                  <PanelResizeHandle
+                    side="right"
+                    label={t('shell.resizeRightRail')}
+                    width={inspectorResize.width}
+                    minWidth={inspectorResize.minWidth}
+                    maxWidth={inspectorResize.maxWidth}
+                    isResizing={inspectorResize.isResizing}
+                    onStartResize={() => inspectorResize.setIsResizing(true)}
+                    onResize={inspectorResize.setWidth}
+                    onEndResize={(finalWidth) => {
+                      inspectorResize.setIsResizing(false);
+                      inspectorResize.commitWidth(finalWidth);
+                    }}
+                    onReset={inspectorResize.resetWidth}
+                  />
+                  <GraphInspectorPanel
+                    key={selection.id}
+                    graph={graph}
+                    selection={selection}
+                    escapeDisabled={optionsOpen}
+                    onClose={() => setSelection(null)}
+                    onOpenFileDiff={onOpenFileDiff}
+                  />
+                </>
+              )}
+            </div>
+          )}
+        </StagePanel>
+
+        <StagePanel id="files" activeTab={activeTab} animated={animateTab}>
+          {(filesVisited || activeTab === 'files') && (
+            <ProjectFilesPanel
+              project={selectedProject}
+              fileChanges={fileChanges}
+              active={activeTab === 'files'}
+              initialSelectedPath={
+                activeTab === 'files' ? focusedDiffPath : null
+              }
+              localeVersion={localeVersion}
             />
-            {inspectorVisible && graph && selection && (
-              <>
-                <PanelResizeHandle
-                  side="right"
-                  label={t('shell.resizeRightRail')}
-                  width={inspectorResize.width}
-                  minWidth={inspectorResize.minWidth}
-                  maxWidth={inspectorResize.maxWidth}
-                  isResizing={inspectorResize.isResizing}
-                  onStartResize={() => inspectorResize.setIsResizing(true)}
-                  onResize={inspectorResize.setWidth}
-                  onEndResize={(finalWidth) => {
-                    inspectorResize.setIsResizing(false);
-                    inspectorResize.commitWidth(finalWidth);
-                  }}
-                  onReset={inspectorResize.resetWidth}
-                />
-                <GraphInspectorPanel
-                  key={selection.id}
-                  graph={graph}
-                  selection={selection}
-                  escapeDisabled={optionsOpen}
-                  onClose={() => setSelection(null)}
-                  onOpenFileDiff={onOpenFileDiff}
-                />
-              </>
-            )}
-          </div>
-        )}
+          )}
+        </StagePanel>
 
-        {activeTab === 'files' && (
-          <ProjectFilesPanel
-            project={selectedProject}
-            fileChanges={fileChanges}
-            initialSelectedPath={focusedDiffPath}
-            localeVersion={localeVersion}
-          />
-        )}
-
-        {(memoryVisited || activeTab === 'memory') && (
-          <div className="memory-tab-host" hidden={activeTab !== 'memory'}>
+        <StagePanel id="memory" activeTab={activeTab} animated={animateTab}>
+          {(memoryVisited || activeTab === 'memory') && (
             <MemoryWorkspacePanel
               project={selectedProject}
               localeVersion={localeVersion}
               onProjectUpdated={onProjectUpdated}
             />
-          </div>
-        )}
+          )}
+        </StagePanel>
 
-        {(skillsVisited || activeTab === 'skills') && (
-          <div className="memory-tab-host" hidden={activeTab !== 'skills'}>
+        <StagePanel id="skills" activeTab={activeTab} animated={animateTab}>
+          {(skillsVisited || activeTab === 'skills') && (
             <SkillsWorkspacePanel
               project={selectedProject}
               openCreateSkillSignal={openCreateSkillSignal}
               localeVersion={localeVersion}
             />
-          </div>
-        )}
+          )}
+        </StagePanel>
 
-        {(historyVisited || activeTab === 'history') && (
-          <div className="memory-tab-host" hidden={activeTab !== 'history'}>
+        <StagePanel id="history" activeTab={activeTab} animated={animateTab}>
+          {(historyVisited || activeTab === 'history') && (
             <HistoryWorkspacePanel
               project={selectedProject}
               localeVersion={localeVersion}
@@ -412,37 +465,52 @@ export function MonitoringStage({
               }
               onSessionDeleted={(sessionId) => onSessionDeleted?.(sessionId)}
             />
-          </div>
-        )}
+          )}
+        </StagePanel>
 
-        {activeTab === 'integration' && (
-          <div className="stage-surface stage-surface--scroll">
-            {selectedProject ? (
-              <>
-                <IntegrationPanel
-                  project={selectedProject}
-                  harness={captureHarness}
-                  onHarnessChange={onCaptureHarnessChange}
-                  onProjectRelocated={onProjectRelocated}
-                  mode="status"
-                  refreshVersion={integrationVersion + localeVersion}
-                  onSynced={onRefreshEvents}
-                  onOpenSettings={onOpenCaptureOptions}
-                />
+        <StagePanel
+          id="integration"
+          activeTab={activeTab}
+          animated={animateTab}
+        >
+          {activeTab === 'integration' && (
+            <div className="stage-surface stage-surface--scroll">
+              {selectedProject && !captureHarnessReady ? (
+                <p
+                  className="diagnostics-message loading-message-delayed"
+                  role="status"
+                >
+                  {t('common.loading')}
+                </p>
+              ) : selectedProject ? (
+                <>
+                  <IntegrationPanel
+                    project={selectedProject}
+                    harness={captureHarness}
+                    onHarnessChange={onCaptureHarnessChange}
+                    onProjectRelocated={onProjectRelocated}
+                    mode="status"
+                    refreshVersion={integrationVersion + localeVersion}
+                    onSynced={onRefreshEvents}
+                    onOpenSettings={onOpenCaptureOptions}
+                  />
 
-                <HarnessEventsSection
-                  key={`${selectedProject.id}:${captureHarness}`}
-                  projectId={selectedProject.id}
-                  harness={captureHarness}
-                  refreshToken={events}
-                  onRefresh={onRefreshEvents}
-                />
-              </>
-            ) : (
-              <p className="diagnostics-message">{t('common.selectProject')}</p>
-            )}
-          </div>
-        )}
+                  <HarnessEventsSection
+                    key={`${selectedProject.id}:${captureHarness}`}
+                    projectId={selectedProject.id}
+                    harness={captureHarness}
+                    refreshToken={events}
+                    onRefresh={onRefreshEvents}
+                  />
+                </>
+              ) : (
+                <p className="diagnostics-message">
+                  {t('common.selectProject')}
+                </p>
+              )}
+            </div>
+          )}
+        </StagePanel>
       </div>
     </main>
   );

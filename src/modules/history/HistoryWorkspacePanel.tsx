@@ -74,6 +74,7 @@ export function HistoryWorkspacePanel({
   tRef.current = t;
   const prevLocaleVersionRef = useRef(localeVersion);
   const [subView, setSubView] = useState<HistorySubView>('overview');
+  const [animateSubView, setAnimateSubView] = useState(false);
 
   // Filtros da visão geral
   const [queryInput, setQueryInput] = useState('');
@@ -179,6 +180,7 @@ export function HistoryWorkspacePanel({
       return;
     }
     const [nextId] = target;
+    setAnimateSubView(false);
     setSubView(nextId);
     tabRefs.current[nextId]?.focus();
   };
@@ -927,14 +929,19 @@ export function HistoryWorkspacePanel({
                   type="button"
                   role="tab"
                   aria-selected={selected}
-                  aria-controls={`history-panel-${id}`}
+                  aria-controls={selected ? `history-panel-${id}` : undefined}
                   tabIndex={selected ? 0 : -1}
                   className={
                     selected
                       ? 'memory-seg-btn memory-seg-btn--active'
                       : 'memory-seg-btn'
                   }
-                  onClick={() => setSubView(id)}
+                  onClick={(event) => {
+                    if (id !== subView) {
+                      setAnimateSubView(event.detail > 0);
+                    }
+                    setSubView(id);
+                  }}
                   onKeyDown={(event) => handleTabKeyDown(event, index)}
                 >
                   {t(labelKey)}
@@ -959,7 +966,7 @@ export function HistoryWorkspacePanel({
           )}
 
           <span
-            className="memory-feedback history-status-region"
+            className="memory-feedback memory-feedback--success history-status-region"
             role="status"
             aria-live="polite"
           >
@@ -978,7 +985,12 @@ export function HistoryWorkspacePanel({
         id={`history-panel-${subView}`}
         role="tabpanel"
         aria-labelledby={`history-tab-${subView}`}
-        className="history-tabpanel"
+        key={subView}
+        className={
+          animateSubView
+            ? 'history-tabpanel history-tabpanel--animated'
+            : 'history-tabpanel'
+        }
       >
         {subView === 'overview' && (
           <HistoryOverviewSection
@@ -988,10 +1000,12 @@ export function HistoryWorkspacePanel({
             onInspectSessionInGraph={onInspectSessionInGraph}
             onSelectBase={(sessionId) => {
               setBaseSessionId(sessionId);
+              setAnimateSubView(false);
               setSubView('compare');
             }}
             onSelectCandidate={(sessionId) => {
               setCandidateSessionId(sessionId);
+              setAnimateSubView(false);
               setSubView('compare');
             }}
             onRequestDelete={(sessionId) => setConfirmDeleteId(sessionId)}
@@ -1056,11 +1070,15 @@ export function HistoryWorkspacePanel({
                   mountedRef.current &&
                   projectVersionRef.current === version
                 ) {
-                  setFeedback(
-                    ok
-                      ? tRef.current('history.reportCopied')
-                      : tRef.current('common.clipboardUnavailable'),
-                  );
+                  if (ok) {
+                    setErrorMessage(null);
+                    setFeedback(tRef.current('history.reportCopied'));
+                  } else {
+                    setFeedback(null);
+                    setErrorMessage(
+                      tRef.current('common.clipboardUnavailable'),
+                    );
+                  }
                 }
               });
             }}

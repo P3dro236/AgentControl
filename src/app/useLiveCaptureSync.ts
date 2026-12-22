@@ -38,6 +38,9 @@ interface UseLiveCaptureSyncOptions {
 }
 
 interface UseLiveCaptureSyncResult {
+  readonly harnesses: readonly IntegrationHarnessId[];
+  /** Falso enquanto as integrações do projeto atual ainda são descobertas. */
+  readonly harnessesReady: boolean;
   readonly state: LiveCaptureState;
   readonly paused: boolean;
   readonly togglePause: () => void;
@@ -50,6 +53,9 @@ export function useLiveCaptureSync({
 }: UseLiveCaptureSyncOptions): UseLiveCaptureSyncResult {
   const [harnesses, setHarnesses] =
     useState<readonly IntegrationHarnessId[]>(NO_HARNESSES);
+  const [discoveredProjectId, setDiscoveredProjectId] = useState<string | null>(
+    null,
+  );
   const hasIntegration = harnesses.length > 0;
   const [paused, setPaused] = useState(false);
   const [hasError, setHasError] = useState(false);
@@ -84,6 +90,7 @@ export function useLiveCaptureSync({
         statusRequestIdRef.current === reqId &&
         projectIdRef.current === currentProjectId
       ) {
+        setDiscoveredProjectId(currentProjectId);
         // Mantém a referência quando nada mudou para não reiniciar o ciclo.
         setHarnesses((current) =>
           current.join() === enabled.join() ? current : enabled,
@@ -119,6 +126,7 @@ export function useLiveCaptureSync({
     void listEnabledHarnesses(bridge, projectId).then((enabled) => {
       if (statusRequestIdRef.current === reqId) {
         setHarnesses(enabled);
+        setDiscoveredProjectId(projectId);
       }
     });
 
@@ -236,5 +244,14 @@ export function useLiveCaptureSync({
     }
   }
 
-  return { state, paused, togglePause, refreshIntegration };
+  const harnessesReady = discoveredProjectId === projectId;
+
+  return {
+    harnesses,
+    harnessesReady,
+    state,
+    paused,
+    togglePause,
+    refreshIntegration,
+  };
 }

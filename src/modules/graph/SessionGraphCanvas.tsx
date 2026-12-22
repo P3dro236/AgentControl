@@ -64,6 +64,8 @@ interface SessionGraphCanvasProps {
   readonly onRefresh: () => void;
   readonly onClearSession?: () => void;
   readonly onOpenIntegration?: () => void;
+  /** Sem projetos cadastrados, substitui a ação do estado vazio. */
+  readonly onAddFirstProject?: () => void;
 }
 
 interface CanvasViewState {
@@ -255,6 +257,7 @@ export function SessionGraphCanvas({
   onRefresh,
   onClearSession,
   onOpenIntegration,
+  onAddFirstProject,
 }: SessionGraphCanvasProps) {
   const { locale, t } = useI18n();
   const [view, setView] = useState<CanvasViewState>(DEFAULT_VIEW);
@@ -382,6 +385,7 @@ export function SessionGraphCanvas({
   const resetKey = `${sessionId ?? ''}:${layout}`;
   const resetKeyRef = useRef(resetKey);
   const isEmpty = !graph || graph.state === 'empty';
+  const emptyAction = onAddFirstProject ?? onOpenIntegration;
 
   const commitCollidedKeys = useCallback((nextKeys: readonly string[]) => {
     setCollidedKeys((curr) => {
@@ -1720,7 +1724,9 @@ export function SessionGraphCanvas({
 
       {loading && (
         <div className="graph-canvas graph-canvas--dimmed" role="status">
-          <p className="diagnostics-message">{t('common.loading')}</p>
+          <p className="diagnostics-message loading-message-delayed">
+            {t('common.loading')}
+          </p>
         </div>
       )}
 
@@ -1732,17 +1738,33 @@ export function SessionGraphCanvas({
           <div className="stage-empty-state graph-empty-card">
             <div className="stage-empty-header">
               <ActivityIcon size={16} />
-              <h1 className="stage-title">{t('graph.emptyTitle')}</h1>
+              <h1 className="stage-title">
+                {t(
+                  onAddFirstProject
+                    ? 'graph.noProjectsTitle'
+                    : 'graph.emptyTitle',
+                )}
+              </h1>
             </div>
-            <p className="stage-description">{t('graph.emptyDescription')}</p>
-            {onOpenIntegration && (
+            <p className="stage-description">
+              {t(
+                onAddFirstProject
+                  ? 'graph.noProjectsDescription'
+                  : 'graph.emptyDescription',
+              )}
+            </p>
+            {emptyAction && (
               <div className="graph-empty-actions">
                 <button
                   type="button"
                   className="rail-action-btn rail-action-btn--primary"
-                  onClick={onOpenIntegration}
+                  onClick={emptyAction}
                 >
-                  {t('graph.openIntegration')}
+                  {t(
+                    onAddFirstProject
+                      ? 'graph.addProject'
+                      : 'graph.openIntegration',
+                  )}
                 </button>
               </div>
             )}

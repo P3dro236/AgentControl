@@ -212,7 +212,11 @@ export function CredentialsSection({
         </p>
       )}
       <p
-        className={feedback ? 'memory-feedback' : 'memory-feedback sr-only'}
+        className={
+          feedback
+            ? 'memory-feedback memory-feedback--success'
+            : 'memory-feedback sr-only'
+        }
         role="status"
         aria-live="polite"
       >

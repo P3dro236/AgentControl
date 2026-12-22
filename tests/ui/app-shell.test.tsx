@@ -14,6 +14,7 @@ import {
   BUILTIN_AI_PROVIDERS,
   createDefaultAiConfig,
 } from '../../src/core/domain/ai';
+import { ProjectFilesPanel } from '../../src/modules/files/ProjectFilesPanel';
 import type {
   AgentControlBridge,
   IpcResult,
@@ -544,7 +545,7 @@ describe('App shell da Fase 1', () => {
     setBridge(createBridge());
     render(<App />);
 
-    expect(screen.getByText('Sem agentes ativos')).toBeTruthy();
+    expect(await screen.findByText('Nenhum projeto ainda')).toBeTruthy();
     expect(await screen.findByText('node:sqlite (WAL)')).toBeTruthy();
     expect(screen.getByText(/v3 · 3 migrações/)).toBeTruthy();
     expect(screen.getByText('Isolado + Sandbox')).toBeTruthy();
@@ -2666,7 +2667,7 @@ describe('App shell da Fase 1', () => {
     // Comparar execuções
     fireEvent.click(screen.getByRole('tab', { name: 'Comparar execuções' }));
     expect(await screen.findByText('Deltas (B − A)')).toBeTruthy();
-    expect(screen.getByText('+15.0 s')).toBeTruthy();
+    expect(screen.getByText('+15,0 s')).toBeTruthy();
 
     // Pesquisa de eventos
     fireEvent.click(screen.getByRole('tab', { name: 'Pesquisa de eventos' }));
@@ -3843,5 +3844,311 @@ describe('App shell da Fase 1', () => {
     });
     expect(document.documentElement.dataset.theme).toBe('light');
     expect(window.localStorage.getItem('agent-control.ui.theme')).toBe('light');
+  });
+});
+
+describe('Polimento de navegação', () => {
+  const projectRecord = (id: string, name: string) => ({
+    id,
+    name,
+    rootPath: `/repos/${id}`,
+    memoryLocation: 'project' as const,
+    createdAt: '2026-12-18T00:00:00.000Z',
+    updatedAt: '2026-12-18T00:00:00.000Z',
+  });
+
+  it('cada aba aponta para um painel existente e só o clique anima a troca', async () => {
+    setBridge(createBridge());
+    render(<App />);
+    await screen.findByText('Nenhum projeto ainda');
+
+    const stageTabs = screen.getByRole('tablist', {
+      name: 'Visões do projeto',
+    });
+    for (const tab of within(stageTabs).getAllByRole('tab')) {
+      const panelId = tab.getAttribute('aria-controls') ?? '';
+      expect(document.getElementById(panelId)).not.toBeNull();
+    }
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Memória' }), {
+      detail: 1,
+    });
+    expect(stageTabs.classList.contains('stage-tabs--animated')).toBe(true);
+
+    fireEvent.keyDown(screen.getByRole('tab', { name: 'Memória' }), {
+      key: 'ArrowRight',
+    });
+    expect(stageTabs.classList.contains('stage-tabs--animated')).toBe(false);
+  });
+
+  it('sem projetos, o estado vazio oferece adicionar o primeiro', async () => {
+    const pickDirectory = vi
+      .fn()
+      .mockResolvedValue({ ok: true, data: { canceled: true } });
+    setBridge(createBridge({ pickDirectory }));
+    render(<App />);
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Adicionar projeto' }),
+    );
+    expect(pickDirectory).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: 'Abrir integração' })).toBe(
+      null,
+    );
+  });
+
+  it('mantém arquivo e pastas da aba Arquivos ao sair e voltar, relendo os dados', async () => {
+    const file = (relativePath: string) => ({
+      kind: 'file' as const,
+      name: relativePath.split('/').pop() ?? relativePath,
+      relativePath,
+    });
+    const listProjectFiles = vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        projectId: 'proj-1',
+        rootPath: '/repos/proj-1',
+        entries: [
+          {
+            kind: 'directory',
+            name: 'src',
+            relativePath: 'src',
+            children: [file('src/main.ts')],
+          },
+          file('LEIAME.md'),
+        ],
+        totalFiles: 2,
+        totalDirectories: 1,
+        truncated: false,
+      },
+    });
+    setBridge(
+      createBridge({
+        listProjects: vi.fn().mockResolvedValue({
+          ok: true,
+          data: [projectRecord('proj-1', 'Loja')],
+        }),
+        listProjectFiles,
+      }),
+    );
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Loja' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Arquivos e Diffs' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'LEIAME.md' }));
+    fireEvent.click(screen.getByRole('button', { name: /src/ }));
+    const readsBefore = listProjectFiles.mock.calls.length;
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Histórico' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Arquivos e Diffs' }));
+
+    expect(screen.getByRole('heading', { name: 'LEIAME.md' })).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: /src/ }).getAttribute('aria-expanded'),
+    ).toBe('false');
+    await waitFor(() =>
+      expect(listProjectFiles.mock.calls.length).toBe(readsBefore + 1),
+    );
+  });
+
+  it('troca de projeto mostra carregamento, e não o estado vazio, até as sessões chegarem', async () => {
+    let resolveSecond: (value: unknown) => void = () => undefined;
+    const second = new Promise((resolve) => {
+      resolveSecond = resolve;
+    });
+    setBridge(
+      createBridge({
+        listProjects: vi.fn().mockResolvedValue({
+          ok: true,
+          data: [
+            projectRecord('proj-1', 'Loja'),
+            projectRecord('proj-2', 'API'),
+          ],
+        }),
+        listSessions: vi
+          .fn()
+          .mockImplementation(({ projectId }) =>
+            projectId === 'proj-2'
+              ? second
+              : Promise.resolve({ ok: true, data: [] }),
+          ),
+      }),
+    );
+    render(<App />);
+    expect(await screen.findByText('Sem agentes ativos')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'API' }));
+    expect(screen.queryByText('Sem agentes ativos')).toBeNull();
+    expect(screen.getByText('Carregando…')).toBeTruthy();
+
+    await act(async () => resolveSecond({ ok: true, data: [] }));
+    expect(screen.getByText('Sem agentes ativos')).toBeTruthy();
+  });
+
+  it('abre a integração já configurada no projeto e respeita a escolha manual', async () => {
+    const base = createBridge();
+    setBridge(
+      createBridge({
+        listProjects: vi.fn().mockResolvedValue({
+          ok: true,
+          data: [projectRecord('proj-1', 'Loja')],
+        }),
+        getIntegrationStatus: vi
+          .fn()
+          .mockImplementation(async (harness, input) => {
+            const result = await base.getIntegrationStatus(harness, input);
+            return result.ok && harness === 'codex'
+              ? {
+                  ...result,
+                  data: {
+                    ...result.data,
+                    integration: {
+                      projectId: 'proj-1',
+                      harness: 'codex',
+                      enabled: true,
+                      detailProfile: 'essential',
+                      enableDiagnosticRule: false,
+                      authorizedAt: '2026-12-18T02:00:00.000Z',
+                      updatedAt: '2026-12-18T02:00:00.000Z',
+                    },
+                  },
+                }
+              : result;
+          }),
+      }),
+    );
+    render(<App />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Integração e Eventos' }));
+    expect(await screen.findByText('Integração · Codex')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Claude Code' }));
+    expect(await screen.findByText('Integração · Claude Code')).toBeTruthy();
+  });
+
+  it('falha ao listar projetos não vira "Nenhum projeto ainda"', async () => {
+    setBridge(
+      createBridge({
+        listProjects: vi.fn().mockResolvedValue({
+          ok: false,
+          error: { code: 'INTERNAL', message: 'Banco indisponível' },
+        }),
+      }),
+    );
+    render(<App />);
+    expect(await screen.findByText('Banco indisponível')).toBeTruthy();
+    expect(screen.queryByText('Nenhum projeto ainda')).toBeNull();
+    expect(screen.queryByText('Carregando…')).toBeNull();
+  });
+
+  it('voltar ao projeto anterior antes de o outro carregar não pisca o estado vazio', async () => {
+    const pending = new Promise(() => undefined);
+    const listSessions = vi.fn().mockResolvedValue({ ok: true, data: [] });
+    setBridge(
+      createBridge({
+        listProjects: vi.fn().mockResolvedValue({
+          ok: true,
+          data: [
+            projectRecord('proj-1', 'Loja'),
+            projectRecord('proj-2', 'API'),
+          ],
+        }),
+        listSessions,
+      }),
+    );
+    render(<App />);
+    await screen.findByText('Sem agentes ativos');
+    listSessions.mockReturnValue(pending);
+    fireEvent.click(screen.getByRole('button', { name: 'API' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Loja' }));
+    expect(screen.queryByText('Sem agentes ativos')).toBeNull();
+  });
+
+  it('diff interrompido ao sair da aba não aparece sob o nome de outro arquivo', async () => {
+    const diffOf = (relativePath: string, content: string) => ({
+      ok: true as const,
+      data: {
+        relativePath,
+        status: 'available' as const,
+        baseLabel: 'HEAD',
+        targetLabel: 'Working Tree',
+        addedLines: 1,
+        removedLines: 0,
+        hunks: [
+          {
+            header: '@@ -0,0 +1 @@',
+            lines: [{ kind: 'add' as const, newLineNumber: 1, content }],
+          },
+        ],
+      },
+    });
+    const getProjectFileDiff = vi
+      .fn()
+      .mockResolvedValueOnce(diffOf('a.md', 'conteúdo de A'))
+      .mockReturnValue(new Promise(() => undefined));
+    const props = {
+      project: projectRecord('proj-1', 'Loja'),
+      fileChanges: [],
+    };
+    setBridge(createBridge({ getProjectFileDiff }));
+    const view = render(
+      <ProjectFilesPanel {...props} initialSelectedPath="a.md" />,
+    );
+    expect(await screen.findByText('conteúdo de A')).toBeTruthy();
+
+    view.rerender(<ProjectFilesPanel {...props} initialSelectedPath="b.md" />);
+    view.rerender(<ProjectFilesPanel {...props} active={false} />);
+    view.rerender(<ProjectFilesPanel {...props} active />);
+
+    expect(screen.getByRole('heading', { name: 'b.md' })).toBeTruthy();
+    expect(screen.queryByText('conteúdo de A')).toBeNull();
+    expect(screen.getByText('Calculando diff…')).toBeTruthy();
+  });
+
+  it('realocação concluída após trocar de projeto não prende o carregamento', async () => {
+    let finishRelocation: (value: unknown) => void = () => undefined;
+    const listSessions = vi.fn().mockResolvedValue({ ok: true, data: [] });
+    const first = projectRecord('proj-1', 'Loja');
+    setBridge(
+      createBridge({
+        listProjects: vi.fn().mockResolvedValue({
+          ok: true,
+          data: [first, projectRecord('proj-2', 'API')],
+        }),
+        listSessions,
+        pickDirectory: vi.fn().mockResolvedValue({
+          ok: true,
+          data: { canceled: false, directoryPath: '/repos/nova' },
+        }),
+        relocateProject: vi.fn().mockReturnValue(
+          new Promise((resolve) => {
+            finishRelocation = resolve;
+          }),
+        ),
+      }),
+    );
+    render(<App />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Integração e Eventos' }));
+    const [changeFolder] = await screen.findAllByRole('button', {
+      name: 'Trocar pasta',
+    });
+    if (!changeFolder) {
+      throw new Error('Botão de trocar pasta ausente');
+    }
+    fireEvent.click(changeFolder);
+    await waitFor(() =>
+      expect(window.agentControl?.relocateProject).toHaveBeenCalled(),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'API' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Fluxograma' }));
+    expect(await screen.findByText('Sem agentes ativos')).toBeTruthy();
+    const callsBefore = listSessions.mock.calls.length;
+
+    await act(async () =>
+      finishRelocation({
+        ok: true,
+        data: { relocated: true, project: first },
+      }),
+    );
+    expect(listSessions.mock.calls.length).toBe(callsBefore);
+    expect(screen.getByText('Sem agentes ativos')).toBeTruthy();
   });
 });

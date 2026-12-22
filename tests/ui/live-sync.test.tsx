@@ -270,7 +270,7 @@ describe('useLiveCaptureSync (Fase A)', () => {
 
     // Integração ativa: indicador exibe "Ao vivo"
     const indicator = screen.getByRole('button', {
-      name: 'Captura automática ativa. Clique para pausar',
+      name: 'Ao vivo: Captura automática ativa. Clique para pausar',
     });
     expect(indicator.textContent).toContain('Ao vivo');
     const initialQueryCount = queryEventsMock.mock.calls.length;
@@ -312,7 +312,7 @@ describe('useLiveCaptureSync (Fase A)', () => {
     // 3. Pausa e retomada manual clicando no indicador da topbar
     fireEvent.click(indicator);
     const pausedBtn = screen.getByRole('button', {
-      name: 'Captura pausada. Clique para retomar',
+      name: 'Pausado: Captura pausada. Clique para retomar',
     });
     expect(pausedBtn.textContent).toContain('Pausado');
 
@@ -325,7 +325,7 @@ describe('useLiveCaptureSync (Fase A)', () => {
     fireEvent.click(pausedBtn);
     expect(
       screen.getByRole('button', {
-        name: 'Captura automática ativa. Clique para pausar',
+        name: 'Ao vivo: Captura automática ativa. Clique para pausar',
       }).textContent,
     ).toContain('Ao vivo');
 
@@ -390,7 +390,7 @@ describe('useLiveCaptureSync (Fase A)', () => {
     await flushMicrotasks();
 
     const indicator = screen.getByRole('button', {
-      name: 'Captura automática ativa. Clique para pausar',
+      name: 'Ao vivo: Captura automática ativa. Clique para pausar',
     });
     expect(indicator.textContent).toContain('Ao vivo');
     expect(indicator.classList.contains('live-sync-btn--live')).toBe(true);
@@ -457,11 +457,11 @@ describe('useLiveCaptureSync (Fase A)', () => {
 
     // Pausa e retoma rapidamente enquanto o 1º sync ainda está em voo.
     const pauseBtn = screen.getByRole('button', {
-      name: 'Captura automática ativa. Clique para pausar',
+      name: 'Ao vivo: Captura automática ativa. Clique para pausar',
     });
     fireEvent.click(pauseBtn);
     const resumeBtn = screen.getByRole('button', {
-      name: 'Captura pausada. Clique para retomar',
+      name: 'Pausado: Captura pausada. Clique para retomar',
     });
     fireEvent.click(resumeBtn);
 
