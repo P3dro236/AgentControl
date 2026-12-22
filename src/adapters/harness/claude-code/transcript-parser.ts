@@ -1,0 +1,467 @@
+import { deriveSessionTitleFromPrompt } from '../../../core/domain/session-turns';
+import {
+  CANONICAL_EVENT_TYPES,
+  type IngestEventInput,
+} from '../../../core/events';
+import type { TranscriptRecordContext } from '../transcript/passive-transcript-adapter';
+import {
+  isPlainObject,
+  parseOptionalIso,
+  shapeMessageData,
+  shapeToolArgs,
+  shapeToolOutput,
+  trimNonEmpty,
+} from '../transcript/shaping';
+
+export const CLAUDE_CODE_ADAPTER_VERSION = '0.1.0';
+
+const USER_ID = 'user';
+const SYNTHETIC_MODEL = '<synthetic>';
+const INTERRUPTED_PREFIX = '[Request interrupted by user';
+/** Textos que o próprio Claude Code injeta como `user`; não são prompts digitados. */
+const HARNESS_TEXT_REGEX =
+  /^<(?:task-notification|local-command-stdout|local-command-stderr|local-command-caveat|bash-input|bash-stdout|bash-stderr|system-reminder)\b/;
+const COMMAND_NAME_REGEX = /<command-name>([^<]+)<\/command-name>/;
+const COMMAND_ARGS_REGEX = /<command-args>([\s\S]*?)<\/command-args>/;
+const DELEGATION_TOOLS = new Set(['Agent', 'Task']);
+const FILE_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
+const DETAILED_ARG_KEYS = [
+  'command',
+  'description',
+  'file_path',
+  'notebook_path',
+  'path',
+  'pattern',
+  'query',
+  'url',
+  'skill',
+  'subagent_type',
+  'to',
+] as const;
+
+interface OpenToolCall {
+  readonly toolName: string;
+  readonly startedAt: string;
+  readonly filePath?: string;
+}
+
+export interface ClaudeCodeState {
+  readonly openTools: Map<string, OpenToolCall>;
+  started: boolean;
+  /** O primeiro prompt já passou; os seguintes não renomeiam a sessão. */
+  titled: boolean;
+  /** O modelo já respondeu com texto depois da última ferramenta ou prompt. */
+  answered: boolean;
+  turnClosed: boolean;
+  phase: 'planning' | 'execution';
+}
+
+export function createClaudeCodeState(): ClaudeCodeState {
+  return {
+    openTools: new Map(),
+    started: false,
+    titled: false,
+    answered: false,
+    turnClosed: false,
+    phase: 'execution',
+  };
+}
+
+export function isClaudeCodeTurnFinished(state: ClaudeCodeState): boolean {
+  return state.answered && state.openTools.size === 0;
+}
+
+function contentBlocks(content: unknown): readonly Record<string, unknown>[] {
+  if (typeof content === 'string') {
+    return [{ type: 'text', text: content }];
+  }
+  return Array.isArray(content) ? content.filter(isPlainObject) : [];
+}
+
+function joinText(content: unknown): string | undefined {
+  const text = contentBlocks(content)
+    .filter((block) => block.type === 'text' && typeof block.text === 'string')
+    .map((block) => block.text as string)
+    .join('\n');
+  return trimNonEmpty(text);
+}
+
+/** Devolve o prompt digitado (ou o comando `/nome args`); `undefined` para texto do harness. */
+function extractUserPrompt(text: string): string | undefined {
+  const command = trimNonEmpty(COMMAND_NAME_REGEX.exec(text)?.[1]);
+  if (command && text.startsWith('<command-')) {
+    const args = trimNonEmpty(COMMAND_ARGS_REGEX.exec(text)?.[1]);
+    return args ? `${command} ${args}` : command;
+  }
+  return HARNESS_TEXT_REGEX.test(text) ? undefined : text;
+}
+
+export function parseClaudeCodeRecord(
+  raw: unknown,
+  state: ClaudeCodeState,
+  context: TranscriptRecordContext,
+): IngestEventInput[] {
+  if (
+    !isPlainObject(raw) ||
+    (raw.type !== 'user' && raw.type !== 'assistant' && raw.type !== 'system')
+  ) {
+    return [];
+  }
+  const { source, projectId, detailProfile, receivedAt, lineNumber } = context;
+  const sessionId = source.sessionId;
+  const parentId = source.parent?.parentSessionId;
+  // Versões antigas embutem linhas de subagentes no transcript principal sem identificar
+  // qual agente as produziu; atribuí-las ao agente principal seria incorreto.
+  if (raw.isSidechain === true && !source.parent) {
+    return [];
+  }
+
+  // `message.usage` (tokens) é intencionalmente ignorado.
+  const message = isPlainObject(raw.message) ? raw.message : {};
+  const occurredAt =
+    parseOptionalIso(trimNonEmpty(raw.timestamp)) ?? receivedAt;
+  const recordId = trimNonEmpty(raw.uuid) ?? `line:${lineNumber}`;
+  const rawModel = trimNonEmpty(message.model);
+  const model = rawModel === SYNTHETIC_MODEL ? undefined : rawModel;
+  const agentActor = {
+    id: sessionId,
+    ...(model ? { label: model } : {}),
+    kind: 'agent' as const,
+  };
+  const events: IngestEventInput[] = [];
+
+  const emit = (
+    nativeSuffix: string,
+    type: string,
+    data: Record<string, unknown>,
+    options: {
+      readonly actor?: IngestEventInput['actor'];
+      readonly fidelity?: IngestEventInput['fidelity'];
+      readonly correlationId?: string;
+      readonly occurredAt?: string;
+    } = {},
+  ): void => {
+    events.push({
+      nativeId: `cc:${sessionId}:${nativeSuffix}`,
+      source: {
+        harness: 'claude-code',
+        adapterVersion: CLAUDE_CODE_ADAPTER_VERSION,
+        originalEventType: `transcript:${String(raw.type)}`,
+        sourcePath: source.transcriptPath,
+      },
+      projectId,
+      sessionId,
+      occurredAt: options.occurredAt ?? occurredAt,
+      receivedAt,
+      sequence: lineNumber,
+      ...(options.correlationId
+        ? { correlationId: options.correlationId }
+        : {}),
+      actor: options.actor ?? agentActor,
+      type,
+      data,
+      fidelity: options.fidelity ?? 'native',
+    });
+  };
+
+  const changePhase = (phase: ClaudeCodeState['phase'], suffix: string) => {
+    if (state.phase !== phase) {
+      state.phase = phase;
+      emit(
+        `${suffix}:phase`,
+        CANONICAL_EVENT_TYPES.PHASE_CHANGED,
+        { phase },
+        { fidelity: 'derived' },
+      );
+    }
+  };
+
+  const closeTurn = (terminationReason: string, failed = false) => {
+    if (state.turnClosed) {
+      return;
+    }
+    state.turnClosed = true;
+    emit(
+      `${recordId}:turn-closed`,
+      failed
+        ? CANONICAL_EVENT_TYPES.SESSION_FAILED
+        : CANONICAL_EVENT_TYPES.SESSION_COMPLETED,
+      { terminationReason },
+      { fidelity: 'derived' },
+    );
+  };
+
+  const startSession = (title?: string) => {
+    if (!state.started) {
+      state.started = true;
+      emit(
+        'session.started',
+        CANONICAL_EVENT_TYPES.SESSION_STARTED,
+        title ? { title } : {},
+        { fidelity: 'derived' },
+      );
+    } else if (title) {
+      emit(
+        'session.titled',
+        CANONICAL_EVENT_TYPES.SESSION_UPDATED,
+        { title },
+        { fidelity: 'derived' },
+      );
+    }
+  };
+
+  if (raw.type === 'system') {
+    if (raw.subtype === 'turn_duration') {
+      closeTurn('turn-finished');
+    }
+    return events;
+  }
+
+  if (raw.type === 'assistant') {
+    startSession();
+    if (raw.isApiErrorMessage === true) {
+      state.openTools.clear();
+      closeTurn('api-error', true);
+      return events;
+    }
+    if (rawModel === SYNTHETIC_MODEL) {
+      return events;
+    }
+
+    const blocks = contentBlocks(message.content);
+    let hasText = false;
+    blocks.forEach((block, index) => {
+      const text = trimNonEmpty(block.text);
+      if (block.type === 'text' && text) {
+        hasText = true;
+        state.answered = true;
+        emit(
+          `${recordId}:text:${index}`,
+          CANONICAL_EVENT_TYPES.AGENT_MESSAGE_SENT,
+          shapeMessageData(
+            {
+              direction: 'outbound',
+              fromAgentId: sessionId,
+              toAgentId: parentId ?? USER_ID,
+              contentFormat: 'markdown',
+            },
+            text,
+            detailProfile,
+          ),
+        );
+        return;
+      }
+
+      const toolUseId = trimNonEmpty(block.id);
+      const toolName = trimNonEmpty(block.name);
+      if (block.type !== 'tool_use' || !toolUseId || !toolName) {
+        return;
+      }
+      const input = isPlainObject(block.input) ? block.input : {};
+      const filePath =
+        trimNonEmpty(input.file_path) ?? trimNonEmpty(input.notebook_path);
+      state.answered = false;
+      state.turnClosed = false;
+      state.openTools.set(toolUseId, {
+        toolName,
+        startedAt: occurredAt,
+        ...(filePath ? { filePath } : {}),
+      });
+      const shapedInput = shapeToolArgs(
+        input,
+        detailProfile,
+        DETAILED_ARG_KEYS,
+      );
+      emit(
+        `tool:${toolUseId}:started`,
+        CANONICAL_EVENT_TYPES.TOOL_STARTED,
+        {
+          invocationId: toolUseId,
+          toolName,
+          status: 'running',
+          startedAt: occurredAt,
+          ...(shapedInput !== undefined ? { input: shapedInput } : {}),
+        },
+        { correlationId: toolUseId },
+      );
+
+      const recipient = trimNonEmpty(input.to);
+      if (toolName === 'SendMessage' && recipient) {
+        emit(
+          `tool:${toolUseId}:message`,
+          CANONICAL_EVENT_TYPES.AGENT_MESSAGE_SENT,
+          shapeMessageData(
+            {
+              direction: 'outbound',
+              fromAgentId: sessionId,
+              toAgentId: recipient,
+              contentFormat: 'markdown',
+            },
+            trimNonEmpty(input.message),
+            detailProfile,
+          ),
+          { correlationId: toolUseId },
+        );
+      }
+    });
+
+    if (hasText && message.stop_reason === 'end_turn') {
+      closeTurn('end-turn');
+    }
+    return events;
+  }
+
+  for (const block of contentBlocks(message.content)) {
+    const toolUseId = trimNonEmpty(block.tool_use_id);
+    if (block.type !== 'tool_result' || !toolUseId) {
+      continue;
+    }
+    startSession();
+    const open = state.openTools.get(toolUseId);
+    state.openTools.delete(toolUseId);
+    const failed = block.is_error === true;
+    const toolName = open?.toolName ?? 'unknown_tool';
+    const outputText = joinText(block.content);
+    const output = shapeToolOutput(outputText, detailProfile);
+    emit(
+      `tool:${toolUseId}:done`,
+      failed
+        ? CANONICAL_EVENT_TYPES.TOOL_FAILED
+        : CANONICAL_EVENT_TYPES.TOOL_COMPLETED,
+      {
+        invocationId: toolUseId,
+        toolName,
+        status: failed ? 'failed' : 'succeeded',
+        ...(open ? { startedAt: open.startedAt } : {}),
+        completedAt: occurredAt,
+        ...(output !== undefined ? { output } : {}),
+      },
+      { correlationId: toolUseId },
+    );
+    if (failed || !open) {
+      continue;
+    }
+
+    const result = isPlainObject(raw.toolUseResult) ? raw.toolUseResult : {};
+    if (FILE_TOOLS.has(toolName) && open.filePath) {
+      // Linhas de subagentes não trazem `toolUseResult`; nelas o texto do resultado informa a criação.
+      const created =
+        toolName === 'Write' &&
+        (result.type === 'create' ||
+          (outputText?.startsWith('File created successfully') ?? false));
+      emit(
+        `tool:${toolUseId}:file`,
+        created
+          ? CANONICAL_EVENT_TYPES.FILE_CREATED
+          : CANONICAL_EVENT_TYPES.FILE_MODIFIED,
+        {
+          path: open.filePath,
+          change: created ? 'created' : 'modified',
+          source: 'harness',
+        },
+        { correlationId: toolUseId, fidelity: 'derived' },
+      );
+    }
+    if (toolName === 'EnterPlanMode') {
+      changePhase('planning', `tool:${toolUseId}`);
+    } else if (toolName === 'ExitPlanMode') {
+      changePhase('execution', `tool:${toolUseId}`);
+    }
+
+    const childId = trimNonEmpty(result.agentId);
+    if (DELEGATION_TOOLS.has(toolName) && childId) {
+      emit(
+        `tool:${toolUseId}:delegation-prompt`,
+        CANONICAL_EVENT_TYPES.AGENT_MESSAGE_SENT,
+        shapeMessageData(
+          {
+            direction: 'outbound',
+            fromAgentId: sessionId,
+            toAgentId: childId,
+            contentFormat: 'markdown',
+          },
+          trimNonEmpty(result.prompt),
+          detailProfile,
+        ),
+        { correlationId: toolUseId, occurredAt: open.startedAt },
+      );
+      if (result.status === 'completed') {
+        const childActor = { id: childId, kind: 'subagent' as const };
+        emit(
+          `tool:${toolUseId}:delegation-report`,
+          CANONICAL_EVENT_TYPES.AGENT_MESSAGE_RECEIVED,
+          shapeMessageData(
+            {
+              direction: 'inbound',
+              fromAgentId: childId,
+              toAgentId: sessionId,
+              contentFormat: 'markdown',
+            },
+            joinText(result.content),
+            detailProfile,
+          ),
+          { actor: childActor, correlationId: toolUseId },
+        );
+        emit(
+          `tool:${toolUseId}:subagent-completed`,
+          CANONICAL_EVENT_TYPES.AGENT_COMPLETED,
+          {},
+          { actor: childActor, correlationId: toolUseId },
+        );
+      }
+    }
+  }
+
+  if (raw.isMeta === true || raw.isCompactSummary === true) {
+    return events;
+  }
+  const text = joinText(message.content);
+  if (text?.startsWith(INTERRUPTED_PREFIX)) {
+    state.openTools.clear();
+    closeTurn('interrupted');
+    return events;
+  }
+  const prompt = text ? extractUserPrompt(text) : undefined;
+  const hasAttachment = contentBlocks(message.content).some(
+    ({ type }) => type === 'image' || type === 'document',
+  );
+  if (!prompt && (text || !hasAttachment)) {
+    return events;
+  }
+
+  // Um novo prompt encerra chamadas deixadas em aberto por um turno interrompido.
+  state.openTools.clear();
+  state.answered = false;
+  state.turnClosed = false;
+  const title =
+    detailProfile === 'essential' || state.titled || parentId
+      ? undefined
+      : deriveSessionTitleFromPrompt(prompt);
+  startSession(title);
+  state.titled = true;
+  if (typeof raw.permissionMode === 'string') {
+    changePhase(
+      raw.permissionMode === 'plan' ? 'planning' : 'execution',
+      recordId,
+    );
+  }
+  emit(
+    `${recordId}:prompt`,
+    CANONICAL_EVENT_TYPES.AGENT_MESSAGE_RECEIVED,
+    shapeMessageData(
+      {
+        direction: 'inbound',
+        fromAgentId: parentId ?? USER_ID,
+        toAgentId: sessionId,
+        contentFormat: 'text',
+      },
+      prompt,
+      detailProfile,
+    ),
+    {
+      // Em subagentes, quem escreve o prompt é o agente que delegou.
+      actor: parentId ? { id: parentId, kind: 'agent' } : { kind: 'user' },
+    },
+  );
+  return events;
+}
