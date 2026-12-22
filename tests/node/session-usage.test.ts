@@ -58,6 +58,14 @@ afterEach(() => {
   }
 });
 
+/** No JSON, as barras dos caminhos do Windows vêm escapadas. */
+function moveToProject(transcript: string, projectRoot: string): string {
+  return transcript.replaceAll(
+    FIXTURE_ROOT,
+    JSON.stringify(projectRoot).slice(1, -1),
+  );
+}
+
 function listFiles(directory: string): string[] {
   return readdirSync(directory).flatMap((name) => {
     const path = join(directory, name);
@@ -92,6 +100,8 @@ function setup(harness: Harness) {
     persistence,
     ingestEvents: new IngestEventsUseCase(persistence, sha256Hex),
     now: () => new Date(NOW),
+    // Uma máquina lenta não pode deixar parte da leitura para depois.
+    syncTimeBudgetMs: 60_000,
   };
   const adapter = {
     'claude-code': () =>
@@ -131,7 +141,7 @@ function setup(harness: Harness) {
       for (const path of listFiles(transcriptDir)) {
         writeFileSync(
           path,
-          readFileSync(path, 'utf8').replaceAll(FIXTURE_ROOT, projectRoot),
+          moveToProject(readFileSync(path, 'utf8'), projectRoot),
         );
       }
     },
@@ -278,10 +288,13 @@ describe('captura do consumo', () => {
     const id = '11111111-1111-4111-8111-111111111111';
     const logs = join(context.transcriptDir, id, '.system_generated', 'logs');
     mkdirSync(logs, { recursive: true });
-    const raw = readFileSync(
-      join(FIXTURES, 'antigravity/real-session-anonymized.transcript.jsonl'),
-      'utf8',
-    ).replaceAll(FIXTURE_ROOT, context.projectRoot);
+    const raw = moveToProject(
+      readFileSync(
+        join(FIXTURES, 'antigravity/real-session-anonymized.transcript.jsonl'),
+        'utf8',
+      ),
+      context.projectRoot,
+    );
     writeFileSync(join(logs, 'transcript.jsonl'), raw);
     context.sync();
     const expected = raw
