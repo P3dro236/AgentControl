@@ -20,7 +20,7 @@ Implementada na Fase 8 por leitura passiva ([ADR-0013](../decisoes/ADR-0013-capt
 - **Diagnóstico:** payloads disponíveis nos registros. Não há regra opcional nem custo extra de tokens.
 
 ## Limitações
-- Cada ciclo acompanha as 50 sessões mais recentes do projeto; as mais antigas não são importadas.
+- Cada ciclo examina os 500 registros mais recentes do Codex, de todos os projetos, e acompanha até 200 deste projeto (subagentes incluídos). Os mais antigos não são importados.
 - Os testes usam sessões reais da ferramenta contra um servidor de modelo simulado. Falta validar com uso cotidiano e no Windows.
 - O formato antigo (`user_message`, `exec_command_end`, `patch_apply_end`) é suportado a partir de implementações públicas de terceiros, sem execução real.
 - Mensagens entre agentes podem vir cifradas. Nesse caso registra-se apenas que existiram.
