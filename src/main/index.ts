@@ -150,6 +150,7 @@ function startApplication(): void {
       getProjectFileDiff: (project, relativePath) =>
         inspectProjectFileDiff(project, relativePath),
       watchers: activeRuntime.watchers,
+      captureLog: activeRuntime.captureLog,
       harnessAdapters: activeRuntime.harnessAdapters,
       findProjectById: (projectId) =>
         activeRuntime.persistence.projects.findById(projectId),

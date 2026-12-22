@@ -447,9 +447,11 @@ describe('Claude Code', () => {
     const context = setup('claude-code', ['foreground-subagent']);
     const path = join(context.transcriptDir, `${CLAUDE_SESSION}.jsonl`);
     const lines = readFileSync(path, 'utf8').trimEnd().split('\n');
-    // Corta antes da resposta final: a última linha é o resultado do subagente.
-    const lastAnswer = lines.findIndex((line) => line.includes('Tudo pronto.'));
-    writeFileSync(path, `${lines.slice(0, lastAnswer).join('\n')}\n`);
+    // Corta antes do resultado do subagente: a chamada fica em aberto.
+    const lastResult = lines.findLastIndex((line) =>
+      line.includes('"tool_result"'),
+    );
+    writeFileSync(path, `${lines.slice(0, lastResult).join('\n')}\n`);
     utimesSync(path, FIXTURE_TIME / 1000, FIXTURE_TIME / 1000);
     context.enable();
     context.adapter.syncProject(context.project);

@@ -29,6 +29,7 @@ import {
 } from '../core/use-cases/query-events';
 import { SessionInsightsReader } from '../core/use-cases/session-insights';
 import { SafeStorageCredentialStore } from '../infrastructure/credentials';
+import { createCaptureLog } from '../infrastructure/diagnostics/capture-log';
 import {
   inspectSqliteStorageBytes,
   MarkdownMemoryStore,
@@ -47,6 +48,7 @@ import { WatcherCoordinator } from './watcher-coordinator';
 import { MAIN_WINDOW_SECURITY_PREFERENCES } from './window';
 
 export interface MainRuntimeContext {
+  readonly captureLog: ReturnType<typeof createCaptureLog>;
   readonly persistence: SqlitePersistence;
   readonly getSystemHealth: GetSystemHealthUseCase;
   readonly listProjects: ListProjectsUseCase;
@@ -133,6 +135,7 @@ export function bootstrapMainRuntime(
   );
   const memoryStore = new MarkdownMemoryStore(dataDir);
   const skillsStore = new MarkdownSkillsStore(dataDir);
+  const captureLog = createCaptureLog(join(dataDir, 'capture.log'));
   const skillsTerminal = new SkillsTerminalRunner({
     onEvent: options.onSkillsTerminalEvent,
   });
@@ -223,6 +226,7 @@ export function bootstrapMainRuntime(
     updateProjectMemoryLocation,
     memoryStore,
     skillsStore,
+    captureLog,
     skillsTerminal,
     credentialStore,
     aiGateway,
