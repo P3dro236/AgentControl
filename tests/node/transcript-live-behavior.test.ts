@@ -633,4 +633,81 @@ describe('Codex ao vivo', () => {
     expect(prompts(context, compressedId)).toEqual(['Compactado']);
     expect(context.sync()).toMatchObject({ eventsAccepted: 0, sourcesRead: 0 });
   });
+
+  it('não duplica prompts da versão anterior quando o Codex compacta e descompacta o arquivo', () => {
+    const context = setup('codex');
+    const path = join(context.transcriptDir, `rollout-x-${THREAD}.jsonl`);
+    const rows = [
+      {
+        type: 'session_meta',
+        payload: { id: THREAD, cwd: context.projectRoot },
+      },
+      {
+        type: 'event_msg',
+        payload: { type: 'user_message', message: 'Antigo' },
+      },
+      { type: 'event_msg', payload: { type: 'user_message', message: 'Novo' } },
+    ].map((row, index) => ({
+      timestamp: `2026-12-22T01:00:0${index}.000Z`,
+      ...row,
+    }));
+    const content = rows.map((row) => `${JSON.stringify(row)}\n`).join('');
+    // Como a versão 0.1.0 gravava: identificador pelo número da linha.
+    new IngestEventsUseCase(context.persistence, sha256Hex).execute([
+      {
+        nativeId: `cx:${THREAD}:line:2:prompt`,
+        source: { harness: 'codex', adapterVersion: '0.1.0' },
+        projectId: context.project.id,
+        sessionId: THREAD,
+        occurredAt: rows[1]?.timestamp,
+        actor: { kind: 'user' },
+        type: 'agent.message.received',
+        data: { summary: 'Antigo', visibility: 'summary' },
+        fidelity: 'native',
+      },
+    ]);
+    const compressed = zstdCompressSync(Buffer.from(content));
+    writeFileSync(`${path}.zst`, compressed);
+    context.sync();
+    expect(prompts(context, THREAD)).toEqual(['Antigo', 'Novo']);
+
+    rmSync(`${path}.zst`);
+    writeFileSync(path, content);
+    context.append(path, [
+      {
+        timestamp: '2026-12-22T01:00:09.000Z',
+        type: 'event_msg',
+        payload: { type: 'user_message', message: 'Depois' },
+      },
+    ]);
+    const summary = context.sync();
+    expect(summary.diagnosticsEmitted).toBe(0);
+    expect(prompts(context, THREAD).sort()).toEqual([
+      'Antigo',
+      'Depois',
+      'Novo',
+    ]);
+  });
+
+  it('relê um transcript do Claude Code sem duplicar eventos', () => {
+    const context = setup('claude-code');
+    const writer = claudeWriter(context);
+    writer.user('Oi');
+    writer.say('Olá');
+    context.sync();
+    const before = context.events(PARENT).length;
+    const key = `claude-code:transcript:v2:${context.project.id}:${PARENT}`;
+    const cursor = context.persistence.cursors.findByKey(key);
+    if (!cursor) {
+      throw new Error('O cursor deveria existir.');
+    }
+    context.persistence.cursors.save({
+      ...cursor,
+      byteOffset: 0,
+      lineNumber: 0,
+      fileSize: 0,
+    });
+    expect(context.sync().duplicatesSkipped).toBeGreaterThan(0);
+    expect(context.events(PARENT)).toHaveLength(before);
+  });
 });

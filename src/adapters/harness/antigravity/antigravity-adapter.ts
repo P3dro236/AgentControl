@@ -95,6 +95,7 @@ const READ_LIMITS: ReadLimits = {
 };
 /** Mudar a versão faz os transcripts já capturados serem relidos uma vez. */
 const TRANSCRIPT_CURSOR_NAMESPACE = 'antigravity:transcript:v2';
+const TRANSCRIPT_REWRITTEN_CODE = 'TRANSCRIPT_REWRITTEN';
 const MAX_HOOK_STREAM_BYTES = 8 * 1024 * 1024;
 const TOOL_EVENT_TYPES = new Set<string>([
   CANONICAL_EVENT_TYPES.TOOL_STARTED,
@@ -915,6 +916,11 @@ export class AntigravityAdapter implements HarnessAdapterPort {
             lineNumber,
           }),
       );
+      if (read.resetDetected && state.rewrittenAfter) {
+        events.unshift(
+          this.#rewrittenMarker(transcript, context, state.rewrittenAfter),
+        );
+      }
       this.#ingestBatch(context, transcriptPath, events, read);
       cursor = read.nextCursor;
       this.#transcriptStates.set(sourceKey, {
@@ -947,12 +953,12 @@ export class AntigravityAdapter implements HarnessAdapterPort {
       return cloneCorrelationState(cached.state);
     }
     const state = createTranscriptCorrelationState();
-    this.#hydrateSwarmWorkers(projectId, conversationId, state);
+    this.#hydrateState(projectId, conversationId, state);
     if (resetDetected) {
-      const session = this.#persistence.sessions.findById(conversationId);
-      if (session) {
-        state.rewrittenAfter = session.lastEventAt;
-      }
+      state.rewrittenAfter ??= this.#lastTranscriptEventAt(
+        projectId,
+        conversationId,
+      );
       return state;
     }
     return reconstructPendingTools(
@@ -1074,7 +1080,7 @@ export class AntigravityAdapter implements HarnessAdapterPort {
           : undefined;
       if (!state && candidatePath && cursorOffset > 0) {
         const hydrated = createTranscriptCorrelationState();
-        this.#hydrateSwarmWorkers(projectId, session.id, hydrated);
+        this.#hydrateState(projectId, session.id, hydrated);
         state = reconstructPendingTools(
           candidatePath,
           cursorOffset,
@@ -1089,7 +1095,9 @@ export class AntigravityAdapter implements HarnessAdapterPort {
           state,
         });
       }
-      const hasOpenPendingTools = (state?.pendingTools.length ?? 0) > 0;
+      const hasOpenPendingTools =
+        state !== undefined &&
+        state.pendingTools.length + state.backgroundTools.size > 0;
       if (!hasOpenPendingTools) {
         candidate.reason = 'transcript-finished-idle';
       } else if (idleMs >= ABANDONED_SESSION_IDLE_MS) {
@@ -1365,6 +1373,69 @@ export class AntigravityAdapter implements HarnessAdapterPort {
       acceptedCount: res.acceptedCount,
       duplicateCount: res.duplicateCount,
       diagnosticsEmitted,
+    };
+  }
+
+  /** Recupera do banco o que não dá para refazer relendo o transcript. */
+  #hydrateState(
+    projectId: string,
+    sessionId: string,
+    state: TranscriptCorrelationState,
+  ): void {
+    this.#hydrateSwarmWorkers(projectId, sessionId, state);
+    const marker = this.#persistence.events
+      .query({
+        projectId,
+        sessionId,
+        type: CANONICAL_EVENT_TYPES.ADAPTER_DIAGNOSTIC,
+        order: 'asc',
+        limit: 500,
+      })
+      .find(({ event }) => event.data.code === TRANSCRIPT_REWRITTEN_CODE);
+    if (typeof marker?.event.data.rewrittenAfter === 'string') {
+      state.rewrittenAfter = marker.event.data.rewrittenAfter;
+    }
+  }
+
+  /** Um hook pode ser posterior aos registros reescritos; só o transcript serve de marco. */
+  #lastTranscriptEventAt(
+    projectId: string,
+    sessionId: string,
+  ): string | undefined {
+    return this.#persistence.events
+      .query({ projectId, sessionId, order: 'desc', limit: 200 })
+      .filter(({ event }) => {
+        const origin = event.source.originalEventType ?? '';
+        return (
+          origin.startsWith('transcript:') &&
+          !origin.startsWith('transcript:inferred')
+        );
+      })
+      .map(({ event }) => event.occurredAt)
+      .sort()
+      .at(-1);
+  }
+
+  #rewrittenMarker(
+    { conversationId, transcriptPath }: DiscoveredTranscript,
+    { projectId, nowIso }: SyncContext,
+    rewrittenAfter: string,
+  ): IngestEventInput {
+    return {
+      nativeId: `ag:${conversationId}:rewritten`,
+      source: {
+        harness: 'antigravity',
+        adapterVersion: ADAPTER_VERSION,
+        originalEventType: 'transcript:rewritten',
+        sourcePath: transcriptPath,
+      },
+      projectId,
+      sessionId: conversationId,
+      occurredAt: rewrittenAfter,
+      receivedAt: nowIso,
+      type: CANONICAL_EVENT_TYPES.ADAPTER_DIAGNOSTIC,
+      data: { code: TRANSCRIPT_REWRITTEN_CODE, rewrittenAfter },
+      fidelity: 'derived',
     };
   }
 

@@ -60,6 +60,8 @@ export interface TranscriptRecordContext {
   readonly detailProfile: DetailProfile;
   readonly receivedAt: string;
   readonly lineNumber: number;
+  /** Até quando a sessão foi capturada por `previousAdapterVersion`. */
+  readonly capturedByPreviousVersionUntil?: string;
 }
 
 /** Parte específica de cada harness: onde estão os transcripts e como traduzi-los. */
@@ -69,6 +71,8 @@ export interface TranscriptHarness<State> {
   readonly adapterVersion: string;
   /** Mudar este prefixo faz os transcripts já capturados serem relidos uma vez. */
   readonly cursorNamespace: string;
+  /** Versão que identificava registros de outra forma; relê-los não pode duplicá-los. */
+  readonly previousAdapterVersion?: string;
   readonly capabilities: AdapterCapabilities;
   /** Diretórios locais cuja existência indica instalação do harness. */
   readonly installationPaths: readonly string[];
@@ -115,6 +119,7 @@ export class PassiveTranscriptAdapter<State> implements HarnessAdapterPort {
   readonly #syncTimeBudgetMs: number;
   readonly #states = new Map<string, { byteOffset: number; state: State }>();
   readonly #linkedSessions = new Set<string>();
+  readonly #previousCaptures = new Map<string, string | null>();
 
   constructor(
     harness: TranscriptHarness<State>,
@@ -229,9 +234,7 @@ export class PassiveTranscriptAdapter<State> implements HarnessAdapterPort {
     const deadline = performance.now() + this.#syncTimeBudgetMs;
 
     for (const source of sources) {
-      const cursor = this.#persistence.cursors.findByKey(
-        this.#sourceKey(project.id, source.sessionId),
-      );
+      const cursor = this.#findCursor(project.id, source);
       const fullyRead =
         cursor !== null &&
         cursor.byteOffset === source.fileSize &&
@@ -312,6 +315,10 @@ export class PassiveTranscriptAdapter<State> implements HarnessAdapterPort {
     // O parser altera o estado; só volta ao cache depois que o lote for persistido.
     this.#states.delete(sourceKey);
 
+    const previousCapture = this.#findPreviousCapture(
+      projectId,
+      source.sessionId,
+    );
     const events: IngestEventInput[] = [];
     for (const { lineNumber, text } of read.lines) {
       let record: unknown;
@@ -339,6 +346,9 @@ export class PassiveTranscriptAdapter<State> implements HarnessAdapterPort {
           detailProfile,
           receivedAt: nowIso,
           lineNumber,
+          ...(previousCapture
+            ? { capturedByPreviousVersionUntil: previousCapture }
+            : {}),
         }),
       );
     }
@@ -371,6 +381,36 @@ export class PassiveTranscriptAdapter<State> implements HarnessAdapterPort {
       cursor: read.nextCursor,
       hasMore: read.hasMoreBytes && progressed,
     };
+  }
+
+  #findPreviousCapture(projectId: string, sessionId: string): string | null {
+    const { previousAdapterVersion } = this.#harness;
+    if (!previousAdapterVersion) {
+      return null;
+    }
+    let until = this.#previousCaptures.get(sessionId);
+    if (until === undefined) {
+      until =
+        this.#persistence.events.findLastOccurredAt?.(
+          projectId,
+          sessionId,
+          previousAdapterVersion,
+        ) ?? null;
+      this.#previousCaptures.set(sessionId, until);
+    }
+    return until;
+  }
+
+  /** O cursor de um arquivo compactado não vale para a versão descompactada dele. */
+  #findCursor(
+    projectId: string,
+    source: TranscriptSource,
+  ): IngestionCursor | null {
+    const cursor = this.#persistence.cursors.findByKey(
+      this.#sourceKey(projectId, source.sessionId),
+    );
+    const wasCompressed = cursor?.sourcePath.endsWith('.zst') === true;
+    return wasCompressed && !source.compressed ? null : cursor;
   }
 
   #readCompressed(

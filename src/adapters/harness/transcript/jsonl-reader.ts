@@ -6,13 +6,14 @@ import {
   openSync,
   readSync,
 } from 'node:fs';
-import { zstdDecompressSync } from 'node:zlib';
+import { constants as zlibConstants, zstdDecompressSync } from 'node:zlib';
 import type { IngestionCursor } from '../../../core/ports/persistence-port';
 import { sha256Hex } from '../../../infrastructure/filesystem';
 
 export const CHUNK_SIZE_BYTES = 64 * 1024;
 export const MAX_BATCH_BYTES = 4 * 1024 * 1024;
 const MAX_DECOMPRESSED_BYTES = 256 * 1024 * 1024;
+const COMPRESSED_HEAD_BYTES = 256 * 1024;
 const HEADER_BYTES = 512;
 const NEWLINE_BYTE = 0x0a;
 
@@ -111,6 +112,30 @@ export interface ReadIncrementalLinesResult {
   readonly changed: boolean;
   readonly oversizedLinesSkipped: number;
   readonly hasMoreBytes: boolean;
+}
+
+/** Primeira linha de um transcript compactado, sem descompactar o resto; `null` se não puder ser lida. */
+export function readCompressedFirstLine(
+  filePath: string,
+  platform: string = process.platform,
+): string | null {
+  const opened = openSafeTranscriptFd(filePath, platform);
+  if (!opened) {
+    return null;
+  }
+  try {
+    const size = Math.min(Number(opened.stats.size), COMPRESSED_HEAD_BYTES);
+    const head = zstdDecompressSync(readRangeFromFd(opened.fd, 0, size), {
+      finishFlush: zlibConstants.ZSTD_e_flush,
+      maxOutputLength: MAX_DECOMPRESSED_BYTES,
+    });
+    const lineEnd = head.indexOf(NEWLINE_BYTE);
+    return lineEnd < 0 ? null : head.toString('utf8', 0, lineEnd);
+  } catch {
+    return null;
+  } finally {
+    closeSync(opened.fd);
+  }
 }
 
 /** Lê por inteiro um transcript compactado com zstd; `null` se não puder ser lido. */

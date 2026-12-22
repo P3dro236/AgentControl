@@ -48,6 +48,25 @@ export const SECRET_RULES: readonly SecretRule[] = [
     replacement: `$1${SECRET_MASK}`,
   },
   {
+    pattern:
+      '(\\bAuthorization["\']?\\s{0,3}[:=]\\s{0,3}["\']?Basic\\s+)[A-Za-z0-9+/=]{8,}',
+    flags: 'gi',
+    replacement: `$1${SECRET_MASK}`,
+  },
+  {
+    // Argumento de linha de comando: --token valor
+    pattern: `(--(?:[a-z0-9]{1,20}-){0,3}(?:${SECRET_NAME})(?:=|\\s{1,3})["']?)(?![-$<\\[{])[^\\s"']{6,}`,
+    flags: 'gi',
+    replacement: `$1${SECRET_MASK}`,
+  },
+  {
+    // Senha com símbolos e sem aspas; parêntese indica chamada de função.
+    pattern:
+      '(\\b(?:password|passwd|senha)=)(?=[^\\s"\'()]{0,200}\\d)(?=[^\\s"\'()]{0,200}[A-Za-z])[^\\s"\'();&,]{6,200}(?![(\\w])',
+    flags: 'gi',
+    replacement: `$1${SECRET_MASK}`,
+  },
+  {
     // Senha dentro de um endereço: postgres://usuario:senha@servidor
     pattern:
       '(\\b[a-z][a-z0-9+.-]{1,20}://[^\\s:/@"\']{1,100}:)[^\\s/@"\']{1,200}(?=@)',

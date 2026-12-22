@@ -114,6 +114,20 @@ export class SqliteEventRepository implements EventRepositoryPort {
     return rows.map((row) => mapPersistedEventRow(row));
   }
 
+  findLastOccurredAt(
+    projectId: string,
+    sessionId: string,
+    adapterVersion: string,
+  ): string | null {
+    const row = this.#db.connection
+      .prepare(
+        `SELECT MAX(occurred_at) AS last_at FROM events
+         WHERE project_id = ? AND session_id = ? AND adapter_version = ?;`,
+      )
+      .get(projectId, sessionId, adapterVersion);
+    return typeof row?.last_at === 'string' ? row.last_at : null;
+  }
+
   listSessionEventMetas(
     projectId: string,
     sessionId: string,

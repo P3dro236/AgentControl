@@ -205,6 +205,7 @@ export class GetSessionGraphUseCase {
           baseSession.id,
           scopedEvents,
           childSessionStatuses,
+          targetWindow.toOccurredAt,
         ),
       ],
       projectFileEvents,
@@ -346,13 +347,14 @@ export class GetSessionGraphUseCase {
     parentSessionId: string,
     parentEvents: readonly PersistedEvent[],
     childStatuses: ReadonlyMap<string, SessionStatus>,
+    nextTurnAt?: string,
   ): readonly PersistedEvent[] {
     const answers: PersistedEvent[] = [];
     for (const [childId, status] of childStatuses) {
       if (status === 'running') {
         continue;
       }
-      const answer = this.#persistence.events
+      const childAnswers = this.#persistence.events
         .query({
           projectId,
           sessionId: childId,
@@ -360,7 +362,13 @@ export class GetSessionGraphUseCase {
           order: 'desc',
           limit: CHILD_ANSWER_SCAN_LIMIT,
         })
-        .find(({ event }) => event.data.toAgentId === parentSessionId);
+        .filter(({ event }) => event.data.toAgentId === parentSessionId);
+      // Um filho em segundo plano pode responder só depois do turno que o criou.
+      const answer =
+        childAnswers.find(
+          ({ event }) =>
+            nextTurnAt === undefined || event.occurredAt < nextTurnAt,
+        ) ?? childAnswers.at(-1);
       if (!answer) {
         continue;
       }
