@@ -859,6 +859,17 @@ describe('App shell da Fase 1', () => {
             },
           ],
         }),
+        getIntegrationStatus: vi.fn().mockImplementation(async () => {
+          const result = await createBridge().getIntegrationStatus('codex', {
+            projectId: 'proj-1',
+          });
+          return result.ok
+            ? {
+                ...result,
+                data: { ...result.data, projectFolderExists: false },
+              }
+            : result;
+        }),
         queryEvents: vi.fn().mockImplementation(({ harness }) => {
           const all = [
             ['antigravity', 'read_file'],
@@ -905,6 +916,9 @@ describe('App shell da Fase 1', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Integração e Eventos' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Codex' }));
     expect(await screen.findByText('Integração · Codex')).toBeTruthy();
+    expect(
+      screen.getByText(/não existe mais em \/repos\/agent-control/),
+    ).toBeTruthy();
     // A lista de eventos acompanha a ferramenta selecionada.
     expect(await screen.findByText('Eventos · Codex (1)')).toBeTruthy();
     expect(screen.getByText('exec_command (succeeded)')).toBeTruthy();

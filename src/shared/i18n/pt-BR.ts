@@ -109,6 +109,8 @@ export const PT_BR_MESSAGES = {
   'integration.dirPlural': 'diretórios',
   'integration.notDetected':
     'Antigravity não detectado. Hooks locais disponíveis.',
+  'integration.folderMissing':
+    'A pasta deste projeto não existe mais em {path}. Sessões abertas em outra pasta não aparecem aqui. Se você moveu o projeto, adicione a pasta atual como um novo projeto.',
   'integration.notDetectedLocal':
     '{harness} não detectado neste computador para o usuário atual.',
   'integration.harnessAria': 'Ferramenta monitorada',

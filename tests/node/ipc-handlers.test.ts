@@ -401,7 +401,13 @@ describe('IPC handlers (seguranca e validacao)', () => {
     const codexStatus = byChannel.get(IPC_CHANNELS.INTEGRATIONS_CODEX_STATUS)?.(
       frame,
       { projectId: 'p1' },
-    ) as { data: { profiles: { mayIncreaseTokens: boolean }[] } };
+    ) as {
+      data: {
+        profiles: { mayIncreaseTokens: boolean }[];
+        projectFolderExists: boolean;
+      };
+    };
+    expect(codexStatus.data.projectFolderExists).toBe(true);
     expect(
       codexStatus.data.profiles.some((profile) => profile.mayIncreaseTokens),
     ).toBe(false);
