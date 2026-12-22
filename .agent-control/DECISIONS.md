@@ -111,3 +111,19 @@ Este documento registra **apenas** decisões de arquitetura, produto e processo 
 - **Decisão:** Observar Claude Code e Codex apenas pela leitura dos transcripts locais, após autorização por projeto, sem hooks, regras ou escrita em arquivos.
 - **Justificativa:** Os transcripts já contêm ferramentas, arquivos e vínculos de subagentes. Hooks acrescentariam alteração de configuração sem dados novos relevantes.
 - **Referências:** [ADR-0013](../docs/decisoes/ADR-0013-captura-passiva-claude-code-e-codex.md).
+
+## DEC-019 — Transcripts como Fonte Principal, Captura em Tempo Real e Máscara de Segredos
+- **Status:** Confirmada
+- **Decisão:** As ferramentas do Antigravity vêm do transcript. A leitura dos três harnesses usa ciclos curtos com limite de tempo, e segredos reconhecíveis são ocultados antes de gravar.
+- **Referências:** [ADR-0014](../docs/decisoes/ADR-0014-transcripts-como-fonte-principal-e-captura-em-tempo-real.md).
+
+## DEC-020 — Handoff entre Harnesses como Direção do Roadmap
+- **Status:** Direção confirmada pelo mantenedor em 2026-12-22. Desenho técnico pendente de ADR, sem implementação.
+- **Decisão:** A Fase 9 busca fazer ferramentas diferentes colaborarem: uma planeja, outra implementa e outra revisa, com devolução quando necessário.
+- **Consequências:** Contraria o limite da DEC-005 de não iniciar sessões. Até o novo ADR ser aceito, a DEC-005 continua valendo.
+- **Referências:** [handoff-entre-harnesses.md](../docs/produto/handoff-entre-harnesses.md).
+
+## DEC-021 — README por Branch e Fluxo de Integração
+- **Status:** Confirmada pelo mantenedor em 2026-12-22
+- **Decisão:** O README da `main` apresenta e ensina a usar o produto. O da `staging` orienta quem desenvolve. O trabalho entra na `staging` e segue para a `main` por pull request, preservando o README da `main`.
+- **Referências:** [CONTRIBUTING.md](../CONTRIBUTING.md).

@@ -1,5 +1,7 @@
 # Instruções Permanentes para Agentes — Agent Control
 
+O resumo do projeto, os comandos e o padrão de código estão em [AGENTS.md](../AGENTS.md). O fluxo de branches está em [CONTRIBUTING.md](../CONTRIBUTING.md).
+
 Este documento define regras **obrigatórias e permanentes** para qualquer agente que trabalhe neste repositório.
 
 ---
@@ -16,7 +18,7 @@ Este documento define regras **obrigatórias e permanentes** para qualquer agent
 
 1. **Respeitar decisões arquiteturais existentes:** siga [DECISIONS.md](DECISIONS.md), os ADRs em `../docs/decisoes/` e as fronteiras modulares de [ARCHITECTURE.md](ARCHITECTURE.md) (adaptadores não importam UI; UI não lê logs diretamente; persistência grava antes de atualizar a UI).
 2. **Não sair do escopo sem autorização:** não implemente funcionalidades fora do escopo, não objetivos ou itens explicitamente adiados em [docs/produto/pending.md](../docs/produto/pending.md) sem aprovação explícita do usuário.
-3. **Não substituir tecnologias sem justificativa:** preserve React + TypeScript e a arquitetura de monólito modular local. Não adote dependências estruturais pendentes (runtime desktop, banco local, biblioteca de grafo) sem prova técnica, justificativa clara e registro em ADR/[DECISIONS.md](DECISIONS.md).
+3. **Não substituir tecnologias sem justificativa:** preserve React + TypeScript e a arquitetura de monólito modular local. Runtime, banco e motor de grafo já estão decididos nos ADRs 0004, 0005 e 0007. Trocar um deles ou adicionar dependência estrutural exige prova técnica, justificativa e novo ADR.
 4. **Não duplicar funcionalidades:** verifique os módulos existentes antes de criar novos helpers, contratos ou serviços.
 5. **Não simular dados reais:** nunca invente eventos, capacidades de harness, payloads ou diffs quando não houver evidência/fonte real. Classifique sempre a fidelidade (`native`, `derived`, `inferred`).
 6. **Não declarar conclusão sem evidências:** toda funcionalidade só pode ser marcada como concluída após testes pertinentes e/ou evidências verificáveis alinhadas a [docs/testes/estrategia.md](../docs/testes/estrategia.md).
@@ -39,8 +41,6 @@ Este documento define regras **obrigatórias e permanentes** para qualquer agent
 ## 4. Módulo Obrigatório — Versionamento e Commits Incrementais
 
 > **Vigência (`DEC-008`):** Esta regra é **obrigatória** durante toda a execução/desenvolvimento do projeto (a partir da Fase 0 e em todas as sessões futuras). Não é uma etapa opcional.
->
-> **Nota para a primeira sessão de execução:** caso `.agent-control/` ainda esteja *untracked* da sessão inicial de bootstrap, verifique `git status` e registre-o primeiro em um commit limpo e dedicado (`docs: add operational memory structure`) antes de misturá-lo com alterações de código da Fase 0.
 
 ### Objetivo
 

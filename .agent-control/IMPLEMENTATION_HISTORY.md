@@ -17,6 +17,12 @@ Registro cronológico das entregas realizadas no projeto. Mantenha novas entrada
 
 ---
 
+## 2026-12-22 — Fase 8: Captura em Tempo Real, Polimento da Interface e Ambiente para Contribuição
+- **Alterações realizadas:** subagentes e respostas do Claude Code e do Codex em tempo real; ferramentas do Antigravity pelo transcript; máscara de segredos; polimento de navegação, tipografia e estados da interface; versão 0.1.1; instalador e ZIP para Windows; `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md` e modelo de pull request; plano de handoff entre harnesses.
+- **Decisões:** [ADR-0014](../docs/decisoes/ADR-0014-transcripts-como-fonte-principal-e-captura-em-tempo-real.md), DEC-019, DEC-020 e DEC-021.
+- **Testes:** `tests/node/transcript-live-behavior.test.ts`, `tests/node/antigravity-live-behavior.test.ts` e `tests/node/secret-masking.test.ts`, além da suíte completa. O mantenedor testou o aplicativo empacotado no Windows.
+- **Limitações:** aplicativo empacotado não validado no Linux; executáveis sem assinatura.
+
 ## 2026-12-22 — Fase 8: Adaptadores Claude Code e Codex
 - **Objetivo:** capturar sessões das duas ferramentas sem alterar arquivos nem gastar tokens.
 - **Alterações realizadas:** leitor de transcripts e formatação de payloads extraídos do adaptador Antigravity para `src/adapters/harness/transcript/`; `PassiveTranscriptAdapter`; descoberta e tradução em `src/adapters/harness/claude-code/` e `src/adapters/harness/codex/`; métodos de integração genéricos no preload; `src/modules/monitoring/IntegrationPanel.tsx` com seletor de ferramenta; `src/app/useLiveCaptureSync.ts` com várias integrações.

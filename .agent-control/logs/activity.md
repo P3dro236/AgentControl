@@ -2,6 +2,11 @@
 
 Registro cronológico conciso de acontecimentos e marcos técnicos relevantes do projeto. **Não** transforme este arquivo em transcrição integral de conversas.
 
+## 2026-12-22 — Repositório preparado para contribuições
+- Contexto inicial para agentes em `AGENTS.md` e guia para pessoas em `CONTRIBUTING.md`.
+- `CURRENT_STATE.md` e `TODO.md` reescritos só com o que vale hoje; o detalhe das fases segue em `IMPLEMENTATION_HISTORY.md`.
+- Handoff entre harnesses entrou no roadmap como Fase 9, ainda sem código.
+
 ## 2026-12-22 — Mensagens legíveis e autoria no nó do usuário
 - `cleanAgentMessageText` extrai o texto digitado do envelope de projeto do Claude Code e apresenta respostas a perguntas do Codex sem JSON. A limpeza vale também na exibição, então cobre eventos já gravados.
 - Títulos antigos gravados com a marcação são ignorados na leitura e derivados de novo do prompt.
