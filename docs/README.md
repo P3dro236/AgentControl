@@ -1,10 +1,11 @@
 # Documentação do Agent Control
 
-Mapa da documentação do produto. Esta documentação é a referência para implementação; requisitos descritos como planejados não devem ser apresentados como funcionalidades já existentes.
+Mapa da documentação do produto. Para começar, leia [AGENTS.md](../AGENTS.md) e [CONTRIBUTING.md](../CONTRIBUTING.md). Esta documentação é a referência para implementação; requisitos descritos como planejados não devem ser apresentados como funcionalidades já existentes.
 
 ## Produto
 - [Visão e requisitos](produto/visao-e-requisitos.md)
 - [Roadmap](produto/roadmap.md)
+- [Handoff entre harnesses (planejado)](produto/handoff-entre-harnesses.md)
 - [Pendências e itens adiados](produto/pending.md)
 
 ## Arquitetura
@@ -29,6 +30,7 @@ Mapa da documentação do produto. Esta documentação é a referência para imp
 ## Engenharia
 - [Desenvolvimento e build](operacao/desenvolvimento-build.md)
 - [Estratégia de testes](testes/estrategia.md)
+- [Medições de abertura no Windows](testes/auditoria-startup.md)
 
 ## Decisões
 - [ADR-0001 — Arquitetura inicial](decisoes/ADR-0001-arquitetura-inicial.md)
