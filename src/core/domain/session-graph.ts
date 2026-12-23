@@ -13,6 +13,8 @@ import { type AppLocaleId, DEFAULT_APP_LOCALE } from './locale';
 import { cleanOptionalMessageText } from './message-text';
 import type { SessionRecord, SessionStatus } from './session';
 import { compareChronologicalRefs, toChronologicalRef } from './session-turns';
+import type { SessionInsights } from './session-usage';
+import { readToolTarget } from './tool-target';
 
 export const GRAPH_LAYOUT_IDS = ['hierarchy', 'radial'] as const;
 
@@ -155,6 +157,8 @@ export interface GraphTimelineItem {
   readonly type: string;
   readonly actorId?: string;
   readonly summary: string;
+  /** Ferramenta e alvo, arquivo ou subagente a que o evento se refere. */
+  readonly subject?: string;
   readonly fidelity: EventFidelity;
 }
 
@@ -170,6 +174,8 @@ export interface SessionGraphModel {
   readonly messages: readonly GraphMessageItem[];
   readonly fileChanges: readonly GraphFileChangeItem[];
   readonly timeline: readonly GraphTimelineItem[];
+  /** Consumo e loops da sessão, com os subagentes dela. */
+  readonly insights?: SessionInsights;
 }
 
 export interface KnownSubagentMetadata {
@@ -476,6 +482,43 @@ function mapFileChangeEvent(
   };
 }
 
+/** Ex.: `Edit · src/app.ts` ou `Bash · npm test`. */
+export function describeToolCall(
+  toolName: string,
+  input: unknown,
+  projectRootPath?: ProjectRootPaths,
+): string {
+  const target = readToolTarget(input);
+  if (!target) {
+    return toolName;
+  }
+  const text = target.isPath
+    ? normalizeProjectRelativePath(target.text, projectRootPath).relativePath
+    : target.text;
+  return `${toolName} · ${truncate(text, MAX_PREVIEW_CHARS)}`;
+}
+
+function readTimelineSubject(
+  { event: { type, data } }: PersistedEvent,
+  projectRootPath: ProjectRootPaths | undefined,
+): string | undefined {
+  if (type.startsWith('tool.')) {
+    const toolName = trimNonEmpty(data.toolName);
+    return toolName
+      ? describeToolCall(toolName, data.input, projectRootPath)
+      : undefined;
+  }
+  if (type.startsWith('file.')) {
+    const path = trimNonEmpty(data.path);
+    return path
+      ? normalizeProjectRelativePath(path, projectRootPath).relativePath
+      : undefined;
+  }
+  return type === CANONICAL_EVENT_TYPES.AGENT_DELEGATED
+    ? (trimNonEmpty(data.role) ?? trimNonEmpty(data.toAgentId))
+    : undefined;
+}
+
 function summarizeTimelineEvent(record: PersistedEvent): string {
   const { type, data } = record.event;
   if (type === CANONICAL_EVENT_TYPES.PHASE_CHANGED) {
@@ -763,6 +806,7 @@ export function projectSessionGraph(
       lastActiveActorId = actorId;
     }
 
+    const subject = readTimelineSubject(record, projectRootPath);
     timeline.push({
       eventId: event.id,
       occurredAt: event.occurredAt,
@@ -774,6 +818,7 @@ export function projectSessionGraph(
           ? { actorId: USER_NODE_ID }
           : {}),
       summary: summarizeTimelineEvent(record),
+      ...(subject ? { subject } : {}),
       fidelity: event.fidelity,
     });
 

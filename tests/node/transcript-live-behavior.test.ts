@@ -5,6 +5,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -317,6 +318,64 @@ describe('Claude Code ao vivo', () => {
     expect(subagents(context)).toMatchObject([
       { label: 'Revisar código', phase: undefined },
     ]);
+  });
+
+  it('conclui um turno que termina em ferramenta após 2 minutos parado', () => {
+    const context = setup('claude-code');
+    const parent = claudeWriter(context);
+    const status = () => context.persistence.sessions.findById(PARENT)?.status;
+    const path = join(context.transcriptDir, `${PARENT}.jsonl`);
+    const settle = () => {
+      utimesSync(path, new Date(START_MS), new Date(START_MS));
+      context.sync();
+    };
+    parent.user('Teste');
+    parent.call('t1', 'Bash', { command: 'npm test' });
+    context.advance(3 * 60_000);
+    settle();
+    expect(status()).toBe('running');
+
+    parent.result('t1', 'ok');
+    settle();
+    expect(status()).toBe('completed');
+
+    // A sessão volta a rodar quando o agente chama outra ferramenta.
+    context.advance(-4 * 60_000);
+    parent.call('t2', 'Bash', { command: 'npm test' });
+    context.sync();
+    expect(status()).toBe('running');
+  });
+
+  it('não conta como pedido o aviso interno que abre a sessão', () => {
+    const context = setup('claude-code');
+    const parent = claudeWriter(context);
+    parent.user('<relay from="coordinator"><note>nota</note></relay>', {
+      isMeta: true,
+      origin: { kind: 'task-notification' },
+    });
+    parent.user('Primeiro pedido', { origin: { kind: 'human' } });
+    context.sync();
+    expect(prompts(context)).toEqual(['Primeiro pedido']);
+  });
+
+  it('não transforma repasses em pedido quando só o aviso abriu a sessão', () => {
+    const context = setup('claude-code');
+    const parent = claudeWriter(context);
+    const notice = { isMeta: true, origin: { kind: 'task-notification' } };
+    parent.user('<relay from="coordinator"><note>nota</note></relay>', notice);
+    parent.call('t1', 'Bash', { command: 'npm test' });
+    parent.user('Continue', { origin: { kind: 'auto-continuation' } });
+    parent.user('Andamento', {
+      isMeta: true,
+      origin: { kind: 'peer', senderTaskId: CHILD, handback: false },
+    });
+    context.sync();
+    expect(prompts(context)).toEqual([]);
+    expect(
+      context
+        .events(PARENT)
+        .find(({ type }) => type === 'agent.message.received')?.actor?.kind,
+    ).toBe('subagent');
   });
 
   it('mostra a resposta entregue por SubagentHandback e conclui o subagente', () => {
@@ -706,7 +765,7 @@ describe('Codex ao vivo', () => {
     writer.say('Olá');
     context.sync();
     const before = context.events(PARENT).length;
-    const key = `claude-code:transcript:v2:${context.project.id}:${PARENT}`;
+    const key = `claude-code:transcript:v3:${context.project.id}:${PARENT}`;
     const cursor = context.persistence.cursors.findByKey(key);
     if (!cursor) {
       throw new Error('O cursor deveria existir.');
@@ -749,9 +808,7 @@ describe('Codex ao vivo', () => {
       context.sync();
       const suffix = `${context.project.id}:${sessionId}`;
       const current = cursors.findByKey(
-        isCodex
-          ? `codex:transcript:${suffix}`
-          : `${harness}:transcript:v2:${suffix}`,
+        `${harness}:transcript:${isCodex ? 'v2' : 'v3'}:${suffix}`,
       );
       if (!current) {
         throw new Error('O cursor deveria existir.');

@@ -34,6 +34,7 @@ type CanonicalEvent = {
 - Arquivo: created, modified, deleted, renamed.
 - Fase: changed.
 - Diagnóstico: informação do adaptador.
+- Consumo: `usage.reported`, uma medição por resposta do modelo. Vai para a tabela `usage_records`, não para `events` ([ADR-0015](../decisions/ADR-0015-token-usage-and-loop-detection.md)).
 
 Mensagem:
 ```ts
@@ -64,6 +65,16 @@ type FileChange = {
 };
 ```
 
+Consumo:
+```ts
+type UsageReport = {
+  model?: string;
+  inputTokens: number; outputTokens: number;
+  cacheReadTokens: number; cacheCreationTokens: number;
+};
+```
+A entrada não inclui o cache. Sem medição da ferramenta não há evento; o consumo nunca é estimado.
+
 ## Relações visuais
 - Agente → agente: delegação/mensagem, com direção e conteúdo inspecionável.
 - Agente → ferramenta: invocação; ferramenta como nó auxiliar.
@@ -81,4 +92,4 @@ Campo ausente não pode ser preenchido inventando conteúdo. Indisponível é di
 Preferir ID nativo. Sem ID, chave determinística com fonte, sessão, sequência e hash do payload. Timestamp isolado não é chave. Persistir eventos fora de ordem e preservar horário de ocorrência e recebimento.
 
 ## Privacidade
-Ocultação de argumentos/resultados deve ser aplicada antes da persistência quando configurada. Tokens e custo estimado não são coletados.
+Ocultação de argumentos/resultados deve ser aplicada antes da persistência quando configurada. O consumo de tokens é só numérico e vale para todos os perfis. O custo é calculado na leitura, com os preços cadastrados pela pessoa, e não é gravado.

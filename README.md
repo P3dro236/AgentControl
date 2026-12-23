@@ -55,6 +55,22 @@ flowchart LR
 
 As decisões de arquitetura estão nos [ADRs](docs/README.md#decisões).
 
+## Consumo por agente e loops
+
+![Fluxograma com tokens e custo em cada agente e o painel Consumo com dois possíveis loops](docs/assets/screenshots/usage-loops.png)
+
+O aplicativo mostra quantos tokens cada agente e cada passo gastaram e aponta trechos repetitivos, como o mesmo arquivo editado várias vezes com o mesmo erro. As imagens usam projetos e preços fictícios.
+
+- O painel aberto no fluxograma mostra só aquela sessão. A aba **Consumo** mostra o total, por período e por projeto.
+- O número em destaque são os tokens novos. O contexto relido do cache aparece à parte, porque cresce com o tamanho da conversa e não com o pedido.
+- O consumo vem dos registros que as ferramentas já gravam. Sem esse dado, a sessão mostra "sem dado".
+- O custo é sempre estimado e só aparece depois que você cadastra os preços em **Opções > Consumo e Loops**. O aplicativo não traz preços.
+- Os limites dos loops são editáveis no mesmo lugar.
+
+![Aba Consumo com o total de sete dias, um gráfico por dia e a divisão por ferramenta, modelo e projeto](docs/assets/screenshots/usage-total.png)
+
+As regras estão no [ADR-0015](docs/decisions/ADR-0015-token-usage-and-loop-detection.md). O código começa em `src/core/domain/session-usage.ts` e `src/core/domain/loop-detection.ts`.
+
 ## O que falta fazer
 
 ### Boas primeiras contribuições
@@ -86,6 +102,7 @@ A lista completa está em [TODO.md](.agent-control/TODO.md).
 - **Codex com registros antigos:** o formato é suportado a partir de implementações de terceiros, sem execução real.
 - **Claude Code:** interrupção, erros de API e resultados do modo de planejamento.
 - **Versões novas das ferramentas:** o formato dos registros é interno a elas e pode mudar. As versões verificadas estão em [claude-code.md](docs/integrations/claude-code.md) e [codex.md](docs/integrations/codex.md).
+- **Consumo e loops:** sessões reais e longas das três ferramentas, para ajustar os limites padrão.
 - **Acessibilidade:** uso com leitor de tela.
 
 Se algo falhar, abra uma [issue](https://github.com/P3dro236/AgentControl/issues) com o sistema, a versão da ferramenta e os passos. Não cole transcripts reais sem remover dados pessoais e chaves.

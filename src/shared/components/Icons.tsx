@@ -101,6 +101,24 @@ export function ActivityIcon({ size = 15 }: IconProps) {
   );
 }
 
+export function ChartIcon({ size = 15 }: IconProps) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M4 6h15M4 12h10M4 18h6" />
+    </svg>
+  );
+}
+
 export function LayersIcon({ size = 15 }: IconProps) {
   return (
     <svg

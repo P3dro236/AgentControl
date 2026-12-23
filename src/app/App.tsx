@@ -51,6 +51,7 @@ const TAB_ORDER: readonly WorkspaceTab[] = [
   'memory',
   'skills',
   'history',
+  'usage',
   'integration',
 ];
 
@@ -184,6 +185,8 @@ export function App() {
   const graphRequestIdRef = useRef(0);
   const manualEmptySessionRef = useRef(false);
   const pinnedHistorySessionIdRef = useRef<string | null>(null);
+  /** Conversa a abrir assim que a troca de projeto terminar. */
+  const pendingConversationRef = useRef<string | null>(null);
   const layoutModifiedByUserRef = useRef(false);
   const themeModifiedByUserRef = useRef(false);
   const themeRequestIdRef = useRef(0);
@@ -292,7 +295,7 @@ export function App() {
         const tabIndex = Number(event.key) - 1;
         if (
           event.key >= '1' &&
-          event.key <= '6' &&
+          event.key <= String(TAB_ORDER.length) &&
           tabIndex >= 0 &&
           tabIndex < TAB_ORDER.length
         ) {
@@ -549,9 +552,11 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    const pendingConversation = pendingConversationRef.current;
+    pendingConversationRef.current = null;
     manualEmptySessionRef.current = false;
-    pinnedHistorySessionIdRef.current = null;
-    setSelectedSessionId(null);
+    pinnedHistorySessionIdRef.current = pendingConversation;
+    setSelectedSessionId(pendingConversation);
     setGraph(null);
     setGraphLoading(false);
     setFocusedDiffPath(null);
@@ -757,6 +762,23 @@ export function App() {
       setActiveTab('graph');
     },
     [sessions],
+  );
+
+  const handleOpenConversation = useCallback(
+    (projectId: string, sessionId: string) => {
+      if (projectId !== selectedProjectIdRef.current) {
+        pendingConversationRef.current = sessionId;
+        handleSelectProject(projectId);
+      } else {
+        manualEmptySessionRef.current = false;
+        // A barra lateral lista os pedidos; a conversa inteira fica fixada fora dela.
+        pinnedHistorySessionIdRef.current = sessionId;
+        setSelectedSessionId(sessionId);
+      }
+      setFocusedDiffPath(null);
+      setActiveTab('graph');
+    },
+    [handleSelectProject],
   );
 
   const handleSessionDeleted = useCallback(
@@ -1003,8 +1025,10 @@ export function App() {
             onClearSession={() => handleSelectSession(null)}
             onProjectUpdated={handleProjectUpdated}
             onInspectSessionInGraph={handleInspectSessionInGraph}
+            onOpenConversation={handleOpenConversation}
             onSessionDeleted={handleSessionDeleted}
             onOpenCaptureOptions={() => openOptions('capture')}
+            onOpenUsageOptions={() => openOptions('usage')}
             onAddFirstProject={
               projectsState === 'ready' && projects.length === 0
                 ? () => {

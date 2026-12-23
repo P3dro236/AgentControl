@@ -408,6 +408,29 @@ function validateMessagePayload(
   readAndTrimOptionalString(data, 'toAgentId', 'data.toAgentId', issues);
 }
 
+const TOKEN_COUNT_FIELDS = [
+  'inputTokens',
+  'outputTokens',
+  'cacheReadTokens',
+  'cacheCreationTokens',
+] as const;
+
+function validateUsagePayload(
+  data: Record<string, unknown>,
+  issues: ValidationIssue[],
+): void {
+  for (const field of TOKEN_COUNT_FIELDS) {
+    if (!Number.isSafeInteger(data[field]) || Number(data[field]) < 0) {
+      issues.push({
+        path: `data.${field}`,
+        code: 'INVALID_INTEGER',
+        message: `Campo data.${field} deve ser um inteiro maior ou igual a zero.`,
+      });
+    }
+  }
+  readAndTrimOptionalString(data, 'model', 'data.model', issues);
+}
+
 const KNOWN_PAYLOAD_VALIDATORS = new Map<
   string,
   (data: Record<string, unknown>, issues: ValidationIssue[]) => void
@@ -423,6 +446,7 @@ const KNOWN_PAYLOAD_VALIDATORS = new Map<
   [CANONICAL_EVENT_TYPES.AGENT_MESSAGE_RECEIVED, validateMessagePayload],
   [CANONICAL_EVENT_TYPES.AGENT_DELEGATED, validateDelegatedPayload],
   [CANONICAL_EVENT_TYPES.PHASE_CHANGED, validatePhaseChangedPayload],
+  [CANONICAL_EVENT_TYPES.USAGE_REPORTED, validateUsagePayload],
 ]);
 
 export function validateIngestEventInput(

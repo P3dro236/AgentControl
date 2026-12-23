@@ -106,7 +106,7 @@ describe('AntigravityAdapter (E2E e contrato)', () => {
     ).toBe(false);
   });
 
-  it('ingere fixture real anonimizada sem coletar tokens e diferencia perfis', () => {
+  it('ingere fixture real anonimizada com os tokens fora dos eventos e diferencia perfis', () => {
     const root = makeTempDir('ac-ag-e2e-');
     const dataDir = join(root, 'data');
     const geminiHome = join(root, '.gemini');
@@ -150,7 +150,7 @@ describe('AntigravityAdapter (E2E e contrato)', () => {
 
       expect(adapter.detect().detected).toBe(true);
 
-      // Perfil Essencial: nao grava payloads nem tokens.
+      // Perfil Essencial: nao grava payloads.
       adapter.applyConfiguration({
         project,
         detailProfile: 'essential',
@@ -182,7 +182,7 @@ describe('AntigravityAdapter (E2E e contrato)', () => {
       expect(types.has(CANONICAL_EVENT_TYPES.FILE_CREATED)).toBe(true);
       expect(types.has(CANONICAL_EVENT_TYPES.FILE_MODIFIED)).toBe(true);
 
-      // Nenhuma metrica de tokens pode vazar para o banco.
+      // O consumo fica em tabela propria, nunca nos eventos.
       for (const { event } of events) {
         expect(event.data).not.toHaveProperty('input_tokens');
         expect(event.data).not.toHaveProperty('output_tokens');

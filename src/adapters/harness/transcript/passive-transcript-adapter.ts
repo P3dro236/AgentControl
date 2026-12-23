@@ -72,6 +72,8 @@ export interface TranscriptHarness<State> {
   readonly adapterVersion: string;
   /** Mudar este prefixo faz os transcripts já capturados serem relidos uma vez. */
   readonly cursorNamespace: string;
+  /** Prefixos anteriores, do mais novo para o mais antigo. */
+  readonly previousCursorNamespaces: readonly string[];
   /** Versão que identificava registros de outra forma; relê-los não pode duplicá-los. */
   readonly previousAdapterVersion?: string;
   readonly capabilities: AdapterCapabilities;
@@ -408,7 +410,9 @@ export class PassiveTranscriptAdapter<State> implements HarnessAdapterPort {
   ): IngestionCursor | null {
     const cursor = findCursorKeepingDeletions(this.#persistence, {
       sourceKey: this.#sourceKey(projectId, source.sessionId),
-      legacySourceKey: `${this.id}:transcript:${projectId}:${source.sessionId}`,
+      legacySourceKeys: this.#harness.previousCursorNamespaces.map(
+        (namespace) => `${namespace}:${projectId}:${source.sessionId}`,
+      ),
       sessionId: source.sessionId,
     });
     if (!cursor || cursor.fileSize === source.fileSize) {

@@ -113,6 +113,11 @@ import type {
 } from '../../core/domain/system-status';
 import type { AppThemeId, AppThemeSpec } from '../../core/domain/theme';
 import type {
+  UsageOverview,
+  UsageOverviewFilter,
+} from '../../core/domain/usage-overview';
+import type { UsageSettings } from '../../core/domain/usage-settings';
+import type {
   EventFidelity,
   HarnessSourceId,
 } from '../../core/events/canonical-event';
@@ -221,6 +226,9 @@ export type {
   SystemStatus,
   ToolComparisonRow,
   ToolMetricSummary,
+  UsageOverview,
+  UsageOverviewFilter,
+  UsageSettings,
 };
 
 export interface RegisterProjectPayload {
@@ -306,6 +314,12 @@ export interface LocalePreferencePayload {
 
 export interface LocalePreferenceResponse {
   readonly locale: AppLocaleId;
+}
+
+export interface UsageSettingsResponse {
+  readonly settings: UsageSettings;
+  /** Modelos com consumo registrado, para o cadastro de preços. */
+  readonly observedModels: readonly string[];
 }
 
 export interface ListProjectFilesPayload {
@@ -629,6 +643,13 @@ export interface AgentControlBridge {
   setLocale(
     payload: LocalePreferencePayload,
   ): Promise<IpcResult<LocalePreferenceResponse>>;
+  getUsageOverview(
+    payload: UsageOverviewFilter,
+  ): Promise<IpcResult<UsageOverview>>;
+  getUsageSettings(): Promise<IpcResult<UsageSettingsResponse>>;
+  saveUsageSettings(
+    payload: UsageSettings,
+  ): Promise<IpcResult<UsageSettingsResponse>>;
   listProjectFiles(
     payload: ListProjectFilesPayload,
   ): Promise<IpcResult<ProjectFileTree>>;

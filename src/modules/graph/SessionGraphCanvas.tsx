@@ -8,6 +8,11 @@ import {
   useRef,
   useState,
 } from 'react';
+import {
+  formatEstimatedCost,
+  formatShare,
+  formatTokenCount,
+} from '../../core/domain/usage-format';
 import { ActivityIcon } from '../../shared/components/Icons';
 import {
   getActorDisplayLabel,
@@ -63,6 +68,8 @@ interface SessionGraphCanvasProps {
   readonly onChangeLayout: (layout: GraphLayoutId) => void;
   readonly onRefresh: () => void;
   readonly onClearSession?: () => void;
+  readonly usageOpen?: boolean;
+  readonly onToggleUsage?: () => void;
   readonly onOpenIntegration?: () => void;
   /** Sem projetos cadastrados, substitui a ação do estado vazio. */
   readonly onAddFirstProject?: () => void;
@@ -79,6 +86,8 @@ const ZOOM_STEP = 0.15;
 const PAN_STEP = 40;
 const FIT_PADDING = 36;
 const DRAG_THRESHOLD = 4;
+/** Quem consumiu pouco ainda precisa de uma barra visível. */
+const MIN_USAGE_OPACITY = 0.45;
 const DEFAULT_VIEW: CanvasViewState = { zoom: 1, pan: { x: 0, y: 0 } };
 const EMPTY_OVERRIDES: GraphPositionOverrides = {};
 
@@ -252,6 +261,8 @@ export function SessionGraphCanvas({
   loading,
   layout,
   selection,
+  usageOpen,
+  onToggleUsage,
   onSelect,
   onChangeLayout,
   onRefresh,
@@ -260,6 +271,13 @@ export function SessionGraphCanvas({
   onAddFirstProject,
 }: SessionGraphCanvasProps) {
   const { locale, t } = useI18n();
+  const usageByAgent = useMemo(
+    () =>
+      new Map(
+        graph?.insights?.usage?.agents.map((agent) => [agent.agentId, agent]),
+      ),
+    [graph],
+  );
   const [view, setView] = useState<CanvasViewState>(DEFAULT_VIEW);
   const [isPanning, setIsPanning] = useState(false);
   const [isSpacePanning, setIsSpacePanning] = useState(false);
@@ -1712,6 +1730,8 @@ export function SessionGraphCanvas({
           onFitToView={() => fitToView(undefined, { animate: true })}
           onRefresh={onRefresh}
           onClearSession={onClearSession}
+          usageOpen={usageOpen}
+          onToggleUsage={onToggleUsage}
         />
       )}
 
@@ -2235,6 +2255,17 @@ export function SessionGraphCanvas({
                   }
                   onSelect({ kind: 'actor', id: actor.id });
                 };
+                const usage = usageByAgent.get(actor.id);
+                const usageParams = usage && {
+                  tokens: formatTokenCount(usage.newTokens, locale),
+                  pct: formatShare(usage.share, locale),
+                };
+                const usageText = usageParams
+                  ? t('graph.actorUsage', usageParams)
+                  : null;
+                const costText = usage?.cost
+                  ? formatEstimatedCost(usage.cost, locale)
+                  : null;
                 const symbol = actorStatusSymbol(actor.status, actor.isActive);
                 const statusClass =
                   actor.status === 'failed'
@@ -2275,7 +2306,13 @@ export function SessionGraphCanvas({
                     role="button"
                     tabIndex={0}
                     aria-pressed={selected}
-                    aria-label={`${getActorKindLabel(locale, actor.kind)} ${getActorDisplayLabel(locale, actor.label)}`}
+                    aria-label={[
+                      `${getActorKindLabel(locale, actor.kind)} ${getActorDisplayLabel(locale, actor.label)}`,
+                      usageText,
+                      costText,
+                    ]
+                      .filter(Boolean)
+                      .join(', ')}
                     onPointerDown={(e) =>
                       startCardDrag(e, posKey, 'actor', x, y)
                     }
@@ -2347,13 +2384,21 @@ export function SessionGraphCanvas({
                         )}
                       </text>
                     )}
-                    <text x={x + 12} y={y + 47} className="graph-actor-label">
+                    <text
+                      x={x + 12}
+                      y={y + (usage ? 41 : 47)}
+                      className="graph-actor-label"
+                    >
                       {truncateSvg(
                         getActorDisplayLabel(locale, actor.label),
                         26,
                       )}
                     </text>
-                    <text x={x + 12} y={y + 68} className={statusClass}>
+                    <text
+                      x={x + 12}
+                      y={y + (usage ? 56 : 68)}
+                      className={statusClass}
+                    >
                       {symbol}{' '}
                       {actor.kind === 'user'
                         ? `${actor.messageSentCount}↑`
@@ -2364,6 +2409,49 @@ export function SessionGraphCanvas({
                           })
                         : ''}
                     </text>
+                    {usage && (
+                      <>
+                        <text
+                          x={x + 12}
+                          y={y + 70}
+                          className="graph-actor-usage"
+                        >
+                          {costText
+                            ? t('graph.actorUsageShort', usageParams)
+                            : usageText}
+                        </text>
+                        {costText && (
+                          <text
+                            x={x + width - 10}
+                            y={y + 70}
+                            textAnchor="end"
+                            className="graph-actor-usage"
+                          >
+                            {costText}
+                          </text>
+                        )}
+                        <rect
+                          x={x + 12}
+                          y={y + 75}
+                          width={width - 22}
+                          height={3}
+                          rx={1.5}
+                          className="graph-actor-usage-track"
+                        />
+                        <rect
+                          x={x + 12}
+                          y={y + 75}
+                          width={Math.max(3, (width - 22) * usage.share)}
+                          height={3}
+                          rx={1.5}
+                          className="graph-actor-usage-fill"
+                          fillOpacity={
+                            MIN_USAGE_OPACITY +
+                            (1 - MIN_USAGE_OPACITY) * usage.share
+                          }
+                        />
+                      </>
+                    )}
                   </g>
                 );
               })}

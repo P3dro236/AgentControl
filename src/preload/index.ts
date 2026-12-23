@@ -45,6 +45,8 @@ import type {
   SkillsTerminalStreamEvent,
   ThemePreferencePayload,
   TransferSkillPayload,
+  UsageOverviewFilter,
+  UsageSettings,
   ValidateContextConsistencyPayload,
   WriteContextFilePayload,
   WriteSkillPayload,
@@ -95,6 +97,11 @@ const agentControlBridge: AgentControlBridge = {
   getLocale: () => ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_GET_LOCALE),
   setLocale: (payload: LocalePreferencePayload) =>
     ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_SET_LOCALE, payload),
+  getUsageOverview: (payload: UsageOverviewFilter) =>
+    ipcRenderer.invoke(IPC_CHANNELS.USAGE_GET_OVERVIEW, payload),
+  getUsageSettings: () => ipcRenderer.invoke(IPC_CHANNELS.USAGE_GET_SETTINGS),
+  saveUsageSettings: (payload: UsageSettings) =>
+    ipcRenderer.invoke(IPC_CHANNELS.USAGE_SAVE_SETTINGS, payload),
   listProjectFiles: (payload: ListProjectFilesPayload) =>
     ipcRenderer.invoke(IPC_CHANNELS.FILES_LIST_TREE, payload),
   getProjectFileDiff: (payload: GetProjectFileDiffPayload) =>

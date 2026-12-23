@@ -95,7 +95,11 @@ const READ_LIMITS: ReadLimits = {
   maxLineBytes: MAX_BATCH_BYTES,
 };
 /** Mudar a versão faz os transcripts já capturados serem relidos uma vez. */
-const TRANSCRIPT_CURSOR_NAMESPACE = 'antigravity:transcript:v2';
+const TRANSCRIPT_CURSOR_NAMESPACE = 'antigravity:transcript:v3';
+const PREVIOUS_CURSOR_NAMESPACES = [
+  'antigravity:transcript:v2',
+  'antigravity:transcript',
+] as const;
 const TRANSCRIPT_REWRITTEN_CODE = 'TRANSCRIPT_REWRITTEN';
 const MAX_HOOK_STREAM_BYTES = 8 * 1024 * 1024;
 const TOOL_EVENT_TYPES = new Set<string>([
@@ -865,7 +869,9 @@ export class AntigravityAdapter implements HarnessAdapterPort {
     const sourceKey = transcriptSourceKey(projectId, conversationId);
     let cursor = findCursorKeepingDeletions(this.#persistence, {
       sourceKey,
-      legacySourceKey: `antigravity:transcript:${projectId}:${conversationId}`,
+      legacySourceKeys: PREVIOUS_CURSOR_NAMESPACES.map(
+        (namespace) => `${namespace}:${projectId}:${conversationId}`,
+      ),
       sessionId: conversationId,
     });
     if (cursor?.byteOffset === fileSize && cursor.fileSize === fileSize) {

@@ -74,6 +74,8 @@ import {
   isAppThemeId,
   parseAppTheme,
 } from '../core/domain/theme';
+import { parseUsageOverviewFilter } from '../core/domain/usage-overview';
+import { parseUsageSettings } from '../core/domain/usage-settings';
 import {
   EVENT_FIDELITIES,
   type EventFidelity,
@@ -86,6 +88,7 @@ import type { CredentialStorePort } from '../core/ports/credential-store-port';
 import type { PreferencesRepositoryPort } from '../core/ports/persistence-port';
 import type { GetSessionGraphUseCase } from '../core/use-cases/get-session-graph';
 import type { GetSystemHealthUseCase } from '../core/use-cases/get-system-health';
+import type { GetUsageOverviewUseCase } from '../core/use-cases/get-usage-overview';
 import type {
   CompareSessionsUseCase,
   DeleteHistorySessionUseCase,
@@ -98,10 +101,15 @@ import type {
   RelocateProjectUseCase,
   UpdateProjectMemoryLocationUseCase,
 } from '../core/use-cases/manage-projects';
+import {
+  loadUsageSettings,
+  saveUsageSettings,
+} from '../core/use-cases/manage-usage-settings';
 import type {
   ListSessionsUseCase,
   QueryEventsUseCase,
 } from '../core/use-cases/query-events';
+import type { CaptureLog } from '../infrastructure/diagnostics/capture-log';
 import { INTEGRATION_CHANNELS, IPC_CHANNELS } from '../shared/ipc/channels';
 import type {
   ExportHistoryProjectJsonResponse,
@@ -333,8 +341,10 @@ export interface IpcHandlersDependencies {
   readonly listSessions?: ListSessionsUseCase;
   readonly queryEvents?: QueryEventsUseCase;
   readonly getSessionGraph?: GetSessionGraphUseCase;
+  readonly getUsageOverview?: GetUsageOverviewUseCase;
   readonly history?: HistoryIpcDependencies;
   readonly preferences?: PreferencesRepositoryPort;
+  readonly listUsageModels?: () => readonly string[];
   readonly onThemeChanged?: (theme: AppThemeId) => void;
   readonly listProjectFiles?: (project: ProjectRecord) => ProjectFileTree;
   readonly getProjectFileDiff?: (
@@ -342,6 +352,7 @@ export interface IpcHandlersDependencies {
     relativePath: string,
   ) => ProjectFileDiff | Promise<ProjectFileDiff>;
   readonly watchers?: WatcherCoordinator;
+  readonly captureLog?: CaptureLog;
   readonly harnessAdapters?: readonly HarnessAdapterPort[];
   readonly findProjectById?: (projectId: string) => ProjectRecord | null;
   readonly findIntegration?: (
@@ -1013,7 +1024,9 @@ export function registerIpcHandlers(
           deps.watchers?.watchProject(project);
           return {
             ok: true,
-            data: adapter.syncProject(project),
+            data: deps.captureLog
+              ? deps.captureLog(adapter.id, () => adapter.syncProject(project))
+              : adapter.syncProject(project),
           };
         },
       );
@@ -1195,6 +1208,56 @@ export function registerIpcHandlers(
         const locale = payload.locale;
         preferences.set(APP_LOCALE_PREF_KEY, locale, new Date().toISOString());
         return { ok: true, data: { locale } };
+      },
+    );
+
+    const { getUsageOverview } = deps;
+    if (getUsageOverview) {
+      registerAuthorizedHandler(
+        IPC_CHANNELS.USAGE_GET_OVERVIEW,
+        options,
+        logError,
+        'USAGE_OVERVIEW_ERROR',
+        'Falha ao consultar o consumo total.',
+        (args) => {
+          const filter =
+            args.length === 1 ? parseUsageOverviewFilter(args[0]) : null;
+          return filter
+            ? { ok: true, data: getUsageOverview.execute(filter) }
+            : invalidArgsResult('Período ou projeto inválido.');
+        },
+      );
+    }
+
+    const describeUsageSettings = () => ({
+      settings: loadUsageSettings(preferences),
+      observedModels: deps.listUsageModels?.() ?? [],
+    });
+    registerAuthorizedHandler(
+      IPC_CHANNELS.USAGE_GET_SETTINGS,
+      options,
+      logError,
+      'USAGE_SETTINGS_GET_ERROR',
+      'Falha ao consultar as opções de consumo.',
+      (args) =>
+        args.length > 0
+          ? invalidArgsResult('Este canal não aceita argumentos.')
+          : { ok: true, data: describeUsageSettings() },
+    );
+
+    registerAuthorizedHandler(
+      IPC_CHANNELS.USAGE_SAVE_SETTINGS,
+      options,
+      logError,
+      'USAGE_SETTINGS_SAVE_ERROR',
+      'Falha ao salvar as opções de consumo.',
+      (args) => {
+        const settings = args.length === 1 ? parseUsageSettings(args[0]) : null;
+        if (!settings) {
+          return invalidArgsResult('Preços ou limites de consumo inválidos.');
+        }
+        saveUsageSettings(preferences, settings, new Date().toISOString());
+        return { ok: true, data: describeUsageSettings() };
       },
     );
   }

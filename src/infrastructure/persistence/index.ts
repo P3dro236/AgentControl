@@ -10,6 +10,7 @@ import type {
   PreferencesRepositoryPort,
   ProjectRepositoryPort,
   SessionRepositoryPort,
+  UsageRepositoryPort,
 } from '../../core/ports/persistence-port';
 import { MigrationRunner } from './migration-runner';
 import { ALL_MIGRATIONS } from './migrations';
@@ -21,6 +22,7 @@ import { SqliteIntegrationRepository } from './sqlite-integration-repository';
 import { SqlitePreferencesRepository } from './sqlite-preferences-repository';
 import { SqliteProjectRepository } from './sqlite-project-repository';
 import { SqliteSessionRepository } from './sqlite-session-repository';
+import { SqliteUsageRepository } from './sqlite-usage-repository';
 
 export class SqlitePersistence implements PersistencePort {
   readonly #db: SqliteDatabase;
@@ -28,6 +30,7 @@ export class SqlitePersistence implements PersistencePort {
   readonly projects: ProjectRepositoryPort;
   readonly sessions: SessionRepositoryPort;
   readonly events: EventRepositoryPort;
+  readonly usage: UsageRepositoryPort;
   readonly cursors: CursorRepositoryPort;
   readonly integrations: IntegrationRepositoryPort;
   readonly preferences: PreferencesRepositoryPort;
@@ -39,6 +42,7 @@ export class SqlitePersistence implements PersistencePort {
     this.projects = new SqliteProjectRepository(this.#db);
     this.sessions = new SqliteSessionRepository(this.#db);
     this.events = new SqliteEventRepository(this.#db);
+    this.usage = new SqliteUsageRepository(this.#db);
     this.cursors = new SqliteCursorRepository(this.#db);
     this.integrations = new SqliteIntegrationRepository(this.#db);
     this.preferences = new SqlitePreferencesRepository(this.#db);
@@ -94,3 +98,4 @@ export { SqliteIntegrationRepository } from './sqlite-integration-repository';
 export { SqlitePreferencesRepository } from './sqlite-preferences-repository';
 export { SqliteProjectRepository } from './sqlite-project-repository';
 export { SqliteSessionRepository } from './sqlite-session-repository';
+export { SqliteUsageRepository } from './sqlite-usage-repository';

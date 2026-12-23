@@ -47,6 +47,7 @@ Mapa da documentação do produto. Para começar, leia [AGENTS.md](../AGENTS.md)
 - [ADR-0012 — Histórico analítico, comparação de execuções e retenção](decisions/ADR-0012-analytical-history-comparison-and-retention.md)
 - [ADR-0013 — Captura passiva de Claude Code e Codex](decisions/ADR-0013-passive-claude-code-and-codex-capture.md)
 - [ADR-0014 — Transcripts como fonte principal e captura em tempo real](decisions/ADR-0014-transcripts-as-primary-source-and-real-time-capture.md)
+- [ADR-0015 — Consumo de tokens por agente e detecção de loops](decisions/ADR-0015-token-usage-and-loop-detection.md)
 
 ### Manutenção
 Atualize o documento temático junto com mudanças de comportamento/contrato. Registre decisões estruturais em ADRs. Mantenha adiamentos em `product/pending.md`. Não documente como implementado algo que ainda está apenas especificado.

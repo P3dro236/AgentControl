@@ -14,6 +14,7 @@ import {
   BUILTIN_AI_PROVIDERS,
   createDefaultAiConfig,
 } from '../../src/core/domain/ai';
+import { DEFAULT_USAGE_SETTINGS } from '../../src/core/domain/usage-settings';
 import { ProjectFilesPanel } from '../../src/modules/files/ProjectFilesPanel';
 import type {
   AgentControlBridge,
@@ -166,6 +167,26 @@ function createBridge(
     setTheme: vi.fn().mockImplementation(async ({ theme }) => ({
       ok: true,
       data: { theme },
+    })),
+    getUsageOverview: vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        filter: {},
+        days: [],
+        harnesses: [],
+        models: [],
+        projects: [],
+        topSessions: [],
+        sessionCount: 0,
+      },
+    }),
+    getUsageSettings: vi.fn().mockResolvedValue({
+      ok: true,
+      data: { settings: DEFAULT_USAGE_SETTINGS, observedModels: [] },
+    }),
+    saveUsageSettings: vi.fn().mockImplementation(async (settings) => ({
+      ok: true,
+      data: { settings, observedModels: [] },
     })),
     getLocale: vi
       .fn()
@@ -2909,7 +2930,7 @@ describe('App shell da Fase 1', () => {
     expect(document.activeElement).toBe(optionsToggle);
   });
 
-  it('troca entre as 6 abas via Ctrl+1..6 e ignora Ctrl+1 quando foco esta em input', async () => {
+  it('troca entre as 7 abas via Ctrl+1..7 e ignora Ctrl+1 quando foco esta em input', async () => {
     setBridge(createBridge());
     render(<App />);
     await screen.findByText('node:sqlite (WAL)');
@@ -2920,10 +2941,11 @@ describe('App shell da Fase 1', () => {
       { key: '3', name: 'Memória' },
       { key: '4', name: 'Skills' },
       { key: '5', name: 'Histórico' },
-      { key: '6', name: 'Integração e Eventos' },
+      { key: '6', name: 'Consumo' },
+      { key: '7', name: 'Integração e Eventos' },
     ] as const;
 
-    // Percorre Ctrl+2..Ctrl+6 e volta para Ctrl+1
+    // Percorre Ctrl+2..Ctrl+7 e volta para Ctrl+1
     for (const tab of expectedTabs.slice(1)) {
       fireEvent.keyDown(window, { key: tab.key, ctrlKey: true });
       expect(
@@ -2940,8 +2962,8 @@ describe('App shell da Fase 1', () => {
         .getAttribute('aria-selected'),
     ).toBe('true');
 
-    // Vai para a aba 6 e foca um <input>; Ctrl+1 não deve trocar de aba
-    fireEvent.keyDown(window, { key: '6', ctrlKey: true });
+    // Vai para a aba 7 e foca um <input>; Ctrl+1 não deve trocar de aba
+    fireEvent.keyDown(window, { key: '7', ctrlKey: true });
     expect(
       screen
         .getByRole('tab', { name: 'Integração e Eventos' })
@@ -2978,6 +3000,7 @@ describe('App shell da Fase 1', () => {
       { id: 'memory', name: 'Memória' },
       { id: 'skills', name: 'Skills' },
       { id: 'history', name: 'Histórico' },
+      { id: 'usage', name: 'Consumo' },
       { id: 'integration', name: 'Integração e Eventos' },
     ] as const;
 
@@ -3020,12 +3043,12 @@ describe('App shell da Fase 1', () => {
     fireEvent.keyDown(getTab('Fluxograma'), { key: 'ArrowLeft' });
     assertActiveTab('integration', 'Integração e Eventos');
 
-    // ArrowLeft recua para Histórico
+    // ArrowLeft recua para Consumo
     fireEvent.keyDown(getTab('Integração e Eventos'), { key: 'ArrowLeft' });
-    assertActiveTab('history', 'Histórico');
+    assertActiveTab('usage', 'Consumo');
 
     // Home volta para a primeira aba (Fluxograma)
-    fireEvent.keyDown(getTab('Histórico'), { key: 'Home' });
+    fireEvent.keyDown(getTab('Consumo'), { key: 'Home' });
     assertActiveTab('graph', 'Fluxograma');
   });
 
@@ -3233,6 +3256,7 @@ describe('App shell da Fase 1', () => {
     const sectionTops: Record<string, number> = {
       'options-section-capture': 100,
       'options-section-general': 400,
+      'options-section-usage': 560,
       'options-section-ai': 700,
       'options-section-credentials': 1020,
       'options-section-diagnostics': 1350,

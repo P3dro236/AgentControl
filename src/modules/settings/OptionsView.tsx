@@ -4,6 +4,7 @@ import { GRAPH_LAYOUT_SPECS } from '../../core/domain/session-graph';
 import { APP_THEME_SPECS } from '../../core/domain/theme';
 import {
   ActivityIcon,
+  ChartIcon,
   ChevronDownIcon,
   CloseIcon,
   GlobeIcon,
@@ -33,9 +34,10 @@ import { IntegrationPanel } from '../monitoring/IntegrationPanel';
 import type { StatusLoadState } from '../monitoring/MonitoringStage';
 import { AiSettingsSection } from './AiSettingsSection';
 import { CredentialsSection } from './CredentialsSection';
+import { UsageSettingsSection } from './UsageSettingsSection';
 
 export type OptionsCategory =
-  'capture' | 'general' | 'ai' | 'credentials' | 'diagnostics';
+  'capture' | 'general' | 'usage' | 'ai' | 'credentials' | 'diagnostics';
 
 const OPTIONS_CATEGORIES: readonly {
   readonly id: OptionsCategory;
@@ -43,6 +45,7 @@ const OPTIONS_CATEGORIES: readonly {
 }[] = [
   { id: 'capture', labelKey: 'options.cat.capture' },
   { id: 'general', labelKey: 'options.cat.general' },
+  { id: 'usage', labelKey: 'options.cat.usage' },
   { id: 'ai', labelKey: 'options.cat.ai' },
   { id: 'credentials', labelKey: 'options.cat.credentials' },
   { id: 'diagnostics', labelKey: 'options.cat.diagnostics' },
@@ -84,7 +87,7 @@ const KEYBOARD_SHORTCUTS: readonly {
 }[] = [
   { keys: 'Ctrl+B', labelKey: 'options.shortcut.toggleRail' },
   { keys: 'Ctrl+.', labelKey: 'options.shortcut.toggleOptions' },
-  { keys: 'Ctrl+1..6', labelKey: 'options.shortcut.switchTab' },
+  { keys: 'Ctrl+1..7', labelKey: 'options.shortcut.switchTab' },
   { keys: 'Esc', labelKey: 'options.shortcut.closeModal' },
 ] as const;
 
@@ -94,6 +97,8 @@ function CategoryIcon({ id }: { readonly id: OptionsCategory }) {
       return <ActivityIcon size={14} />;
     case 'general':
       return <LayersIcon size={14} />;
+    case 'usage':
+      return <ChartIcon size={14} />;
     case 'ai':
       return <SparklesIcon size={14} />;
     case 'credentials':
@@ -849,6 +854,17 @@ export function OptionsView({
                     ))}
                   </div>
                 </div>
+              </section>
+
+              <section
+                id="options-section-usage"
+                ref={(el) => {
+                  sectionRefs.current.usage = el;
+                }}
+                className="options-section-card"
+                aria-label={t('options.cat.usage')}
+              >
+                <UsageSettingsSection open={open} onSaved={onRefreshEvents} />
               </section>
 
               <section

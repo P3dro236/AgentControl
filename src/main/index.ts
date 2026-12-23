@@ -116,6 +116,7 @@ function startApplication(): void {
       listSessions: activeRuntime.listSessions,
       queryEvents: activeRuntime.queryEvents,
       getSessionGraph: activeRuntime.getSessionGraph,
+      getUsageOverview: activeRuntime.getUsageOverview,
       history: {
         getOverview: activeRuntime.getHistoryOverview,
         compareSessions: activeRuntime.compareSessions,
@@ -137,6 +138,7 @@ function startApplication(): void {
           }),
       },
       preferences: activeRuntime.persistence.preferences,
+      listUsageModels: () => activeRuntime.persistence.usage.listModels(),
       onThemeChanged: (theme) => {
         currentTheme = theme;
         nativeTheme.themeSource = theme;
@@ -148,6 +150,7 @@ function startApplication(): void {
       getProjectFileDiff: (project, relativePath) =>
         inspectProjectFileDiff(project, relativePath),
       watchers: activeRuntime.watchers,
+      captureLog: activeRuntime.captureLog,
       harnessAdapters: activeRuntime.harnessAdapters,
       findProjectById: (projectId) =>
         activeRuntime.persistence.projects.findById(projectId),

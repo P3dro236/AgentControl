@@ -43,7 +43,9 @@ export function createCodexAdapter(
       id: 'codex',
       displayName: 'Codex',
       adapterVersion: CODEX_ADAPTER_VERSION,
-      cursorNamespace: 'codex:transcript',
+      // `v2`: recupera o consumo de tokens das sessões antigas.
+      cursorNamespace: 'codex:transcript:v2',
+      previousCursorNamespaces: ['codex:transcript'],
       previousAdapterVersion: '0.1.0',
       capabilities: CODEX_CAPABILITIES,
       installationPaths: [

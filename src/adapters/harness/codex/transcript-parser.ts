@@ -2,6 +2,7 @@ import { deriveSessionTitleFromPrompt } from '../../../core/domain/session-turns
 import {
   CANONICAL_EVENT_TYPES,
   type IngestEventInput,
+  type TokenUsage,
   type ToolStatus,
 } from '../../../core/events';
 import type { TranscriptRecordContext } from '../transcript/passive-transcript-adapter';
@@ -14,6 +15,7 @@ import {
   trimNonEmpty,
 } from '../transcript/shaping';
 import type { TranscriptSource } from '../transcript/source-files';
+import { readTokenUsage } from '../transcript/usage';
 import { readSubagentOrigin } from './session-discovery';
 
 export const CODEX_ADAPTER_VERSION = '0.2.0';
@@ -70,6 +72,8 @@ export interface CodexState {
   turnOpen: boolean;
   turnFailed: boolean;
   lastPrompt?: { readonly recordKind: string; readonly text: string };
+  /** Último total acumulado da thread; o próximo `token_count` só conta o que passar dele. */
+  tokenTotals?: TokenUsage;
 }
 
 export function createCodexState(source: TranscriptSource): CodexState {
@@ -195,6 +199,55 @@ function isOwnTurn(
   return (
     forkedAt !== undefined &&
     Date.parse(occurredAt) - Date.parse(forkedAt) >= 1000
+  );
+}
+
+const NO_TOKENS: TokenUsage = {
+  inputTokens: 0,
+  outputTokens: 0,
+  cacheReadTokens: 0,
+  cacheCreationTokens: 0,
+};
+
+/** No Codex a entrada inclui o que veio do cache ou foi gravado nele; aqui ela fica à parte. */
+function readCodexUsage(raw: unknown): TokenUsage | undefined {
+  if (!isPlainObject(raw)) {
+    return undefined;
+  }
+  const usage = readTokenUsage({
+    input: raw.input_tokens,
+    output: raw.output_tokens,
+    cacheRead: raw.cached_input_tokens,
+    cacheCreation: raw.cache_write_input_tokens,
+  });
+  return (
+    usage && {
+      ...usage,
+      inputTokens: Math.max(
+        0,
+        usage.inputTokens - usage.cacheReadTokens - usage.cacheCreationTokens,
+      ),
+    }
+  );
+}
+
+function subtractUsage(total: TokenUsage, previous: TokenUsage): TokenUsage {
+  const since = (field: keyof TokenUsage) =>
+    Math.max(0, total[field] - previous[field]);
+  return {
+    inputTokens: since('inputTokens'),
+    outputTokens: since('outputTokens'),
+    cacheReadTokens: since('cacheReadTokens'),
+    cacheCreationTokens: since('cacheCreationTokens'),
+  };
+}
+
+function sumTokens(usage: TokenUsage): number {
+  return (
+    usage.inputTokens +
+    usage.outputTokens +
+    usage.cacheReadTokens +
+    usage.cacheCreationTokens
   );
 }
 
@@ -503,6 +556,29 @@ export function parseCodexRecord(
   }
 
   const turnId = trimNonEmpty(payload.turn_id);
+  if (recordType === 'event_msg' && payloadType === 'token_count') {
+    const info = isPlainObject(payload.info) ? payload.info : {};
+    const total = readCodexUsage(info.total_token_usage);
+    if (!total) {
+      return events;
+    }
+    const delta = subtractUsage(total, state.tokenTotals ?? NO_TOKENS);
+    state.tokenTotals = total;
+    // O Codex repete o registro quando só os limites de uso mudam. No histórico copiado do pai,
+    // o total serve de ponto de partida, mas o consumo já pertence a ele.
+    if (state.replayingFork || sumTokens(delta) === 0) {
+      return events;
+    }
+    const last = readCodexUsage(info.last_token_usage);
+    emit(
+      `usage:${timestamp ?? `line:${lineNumber}`}:${sumTokens(total)}`,
+      CANONICAL_EVENT_TYPES.USAGE_REPORTED,
+      { ...(last ?? delta), ...(state.model ? { model: state.model } : {}) },
+      { fidelity: last ? 'native' : 'derived' },
+    );
+    return events;
+  }
+
   if (state.replayingFork) {
     if (
       payloadType !== 'task_started' ||

@@ -1,6 +1,6 @@
 # ADR-0012 — Histórico Analítico, Comparação de Execuções e Política de Retenção (Fase 7)
 
-- Status: Aceito
+- Status: Aceito, alterado por [ADR-0015](ADR-0015-token-usage-and-loop-detection.md)
 - Decisão: Implementar o módulo **History / Analytics** 100% localmente sobre o schema SQLite `v3` existente (zero migrações adicionais e zero novas dependências npm), utilizando projeção escalar nativa (`json_type` + `SUBSTR(json_extract(...), 1, N)`) para evitar `JSON.parse` de payloads volumosos em memória, com teto explícito `MAX_ANALYTICS_EVENTS = 25_000` e sinalização honesta `isTruncated`. Manter retenção indefinida por padrão, expondo tamanho em disco (`sqlite` + `-wal` + `-shm`), exportação local segura via `dialog.showSaveDialog` no processo principal (`O_NOFOLLOW`, bloqueio de `.git`, streaming paginado em JSON) e exclusão transacional explícita de sessão com `confirmed === true`.
 
 ## Contexto
