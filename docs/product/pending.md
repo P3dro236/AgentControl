@@ -11,12 +11,11 @@ O trabalho aberto está no [roadmap](roadmap.md) e em [TODO.md](../../.agent-con
 | Terminal geral de agentes | Fora do escopo; terminal de skills permanece |
 | Gestão de permissões dos harnesses | Fora do escopo |
 | Backend, conta, telemetria, sincronização ou colaboração remota | Fora do escopo |
-| Iniciar sessões ou enviar tarefas aos harnesses | Fora do escopo hoje; em revisão na [Fase 9](cross-harness-handoff.md) |
+| Iniciar sessões ou enviar tarefas aos harnesses | Fora do escopo; o [handoff entre harnesses](cross-harness-handoff.md) foi arquivado |
 
 ## Decisões técnicas abertas
 - Captura contínua com a interface fechada.
 - Correlação de delegação quando faltarem IDs nativos.
-- Pontos em aberto do [handoff entre harnesses](cross-harness-handoff.md).
 
 ## Regras
 1. Não presumir suporte sem evidência.

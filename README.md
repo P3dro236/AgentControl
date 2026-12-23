@@ -92,7 +92,6 @@ As regras estão no [ADR-0015](docs/decisions/ADR-0015-token-usage-and-loop-dete
 | Dividir o arquivo de canais IPC por domínio | `src/main/ipc-handlers.ts` |
 | Isolar por completo o perfil usado em testes | `src/main/index.ts` e `src/main/bootstrap.ts` |
 | Adaptador para outra ferramenta | [Criar um adaptador](docs/integrations/adapters.md#criar-um-adaptador) |
-| Handoff entre ferramentas | [Próxima fase](#próxima-fase-ias-trabalhando-juntas) |
 
 A lista completa está em [TODO.md](.agent-control/TODO.md).
 
@@ -107,21 +106,9 @@ A lista completa está em [TODO.md](.agent-control/TODO.md).
 
 Se algo falhar, abra uma [issue](https://github.com/P3dro236/AgentControl/issues) com o sistema, a versão da ferramenta e os passos. Não cole transcripts reais sem remover dados pessoais e chaves.
 
-## Próxima fase: IAs trabalhando juntas
+## Roadmap
 
-Hoje o aplicativo observa. A ideia da Fase 9 é ele também passar o trabalho de uma ferramenta para outra:
-
-```mermaid
-flowchart LR
-    P["IA 1 planeja"] --> I["IA 2 implementa"]
-    I --> R["IA 3 revisa"]
-    R -->|correções| I
-    R -->|aprovado| F["Concluído"]
-```
-
-**Nada disso está implementado.** O desenho, os riscos, as decisões em aberto e as etapas estão em [cross-harness-handoff.md](docs/product/cross-harness-handoff.md). O primeiro passo é um ADR, porque hoje o produto se compromete a não iniciar sessões. Se quiser discutir o desenho, comece por uma issue.
-
-O restante do plano está no [roadmap](docs/product/roadmap.md).
+A ordem das fases está no [roadmap](docs/product/roadmap.md). O [handoff entre ferramentas](docs/product/cross-harness-handoff.md) foi arquivado: o aplicativo observa e não inicia sessões.
 
 ## Licença
 

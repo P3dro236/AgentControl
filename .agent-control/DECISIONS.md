@@ -118,7 +118,7 @@ Este documento registra **apenas** decisões de arquitetura, produto e processo 
 - **Referências:** [ADR-0014](../docs/decisions/ADR-0014-transcripts-as-primary-source-and-real-time-capture.md).
 
 ## DEC-020 — Handoff entre Harnesses como Direção do Roadmap
-- **Status:** Direção confirmada pelo mantenedor em 2026-12-22. Desenho técnico pendente de ADR, sem implementação.
+- **Status:** Substituída pela DEC-025 em 2026-12-23
 - **Decisão:** A Fase 9 busca fazer ferramentas diferentes colaborarem: uma planeja, outra implementa e outra revisa, com devolução quando necessário.
 - **Consequências:** Contraria o limite da DEC-005 de não iniciar sessões. Até o novo ADR ser aceito, a DEC-005 continua valendo.
 - **Referências:** [cross-harness-handoff.md](../docs/product/cross-harness-handoff.md).
@@ -141,7 +141,12 @@ Este documento registra **apenas** decisões de arquitetura, produto e processo 
 - **Referências:** [ADR-0015](../docs/decisions/ADR-0015-token-usage-and-loop-detection.md).
 
 ## DEC-024 — Aprovação Única do Plano no Orquestrador
-- **Status:** Confirmada pelo mantenedor em 2026-12-23. Sem implementação; o desenho técnico depende do ADR-0016.
-- **Decisão:** No orquestrador entre harnesses, a pessoa aprova só o plano. Desenvolvimento, checagens, auditoria e correções seguem sozinhos dentro de limites obrigatórios. Aprovar cada passo fica como opção por execução.
-- **Consequências:** Um arquivo Markdown novo continua sendo só uma proposta e nunca inicia uma execução. A DEC-005 vale até o ADR-0016 ser aceito.
-- **Referências:** [cross-harness-orchestration-plan.md](../docs/product/cross-harness-orchestration-plan.md).
+- **Status:** Substituída pela DEC-025 em 2026-12-23, sem implementação nesta base
+- **Decisão:** No orquestrador entre harnesses, a pessoa aprovaria só o plano, e o resto seguiria sozinho dentro de limites obrigatórios.
+
+## DEC-025 — Orquestração entre Harnesses Arquivada
+- **Status:** Confirmada pelo mantenedor em 2026-12-23
+- **Decisão:** Arquivar a orquestração entre harnesses. O Agent Control continua observando, sem iniciar sessões nem enviar tarefas.
+- **Justificativa:** A funcionalidade não se provou eficiente para o mantenedor.
+- **Consequências:** Substitui a DEC-020 e a DEC-024. A DEC-005 continua valendo. O plano de execução saiu do repositório e segue no histórico do Git.
+- **Referências:** [cross-harness-handoff.md](../docs/product/cross-harness-handoff.md).
