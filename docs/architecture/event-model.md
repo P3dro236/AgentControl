@@ -1,6 +1,6 @@
-# Modelo Canônico de Eventos
+# Canonical Event Model
 
-Contrato conceitual. Validar campos contra logs reais antes de congelar API interna.
+Conceptual contract. Validate fields against real logs before freezing the internal API.
 
 ```ts
 type CanonicalEvent = {
@@ -27,16 +27,16 @@ type CanonicalEvent = {
 };
 ```
 
-## Tipos conceituais
-- Sessão: started, updated, completed, failed.
-- Agente: started, delegated, message.sent, message.received, completed, failed.
-- Ferramenta: started, completed, failed.
-- Arquivo: created, modified, deleted, renamed.
-- Fase: changed.
-- Diagnóstico: informação do adaptador.
-- Consumo: `usage.reported`, uma medição por resposta do modelo. Vai para a tabela `usage_records`, não para `events` ([ADR-0015](../decisions/ADR-0015-token-usage-and-loop-detection.md)).
+## Conceptual types
+- Session: started, updated, completed, failed.
+- Agent: started, delegated, message.sent, message.received, completed, failed.
+- Tool: started, completed, failed.
+- File: created, modified, deleted, renamed.
+- Phase: changed.
+- Diagnostic: adapter information.
+- Usage: `usage.reported`, one measurement per model response. It goes to the `usage_records` table, not to `events` ([ADR-0015](../decisions/ADR-0015-token-usage-and-loop-detection.md)).
 
-Mensagem:
+Message:
 ```ts
 type AgentMessage = {
   messageId?: string; fromAgentId?: string; toAgentId?: string;
@@ -47,7 +47,7 @@ type AgentMessage = {
 };
 ```
 
-Ferramenta:
+Tool:
 ```ts
 type ToolInvocation = {
   invocationId?: string; toolName: string; input?: unknown; output?: unknown;
@@ -56,7 +56,7 @@ type ToolInvocation = {
 };
 ```
 
-Arquivo:
+File:
 ```ts
 type FileChange = {
   path: string; change: "created" | "modified" | "deleted" | "renamed";
@@ -65,7 +65,7 @@ type FileChange = {
 };
 ```
 
-Consumo:
+Usage:
 ```ts
 type UsageReport = {
   model?: string;
@@ -73,23 +73,23 @@ type UsageReport = {
   cacheReadTokens: number; cacheCreationTokens: number;
 };
 ```
-A entrada não inclui o cache. Sem medição da ferramenta não há evento; o consumo nunca é estimado.
+Input does not include the cache. Without a measurement from the tool there is no event; usage is never estimated.
 
-## Relações visuais
-- Agente → agente: delegação/mensagem, com direção e conteúdo inspecionável.
-- Agente → ferramenta: invocação; ferramenta como nó auxiliar.
-- Ferramenta → agente: retorno.
-- Fase: estado/etapa quando fornecida.
-- Arquivo: associação somente se existir relação explícita ou correlação justificável.
+## Visual relationships
+- Agent → agent: delegation/message, with direction and content that can be inspected.
+- Agent → tool: invocation; the tool is an auxiliary node.
+- Tool → agent: return.
+- Phase: state/stage when provided.
+- File: associated only when there is an explicit relationship or a justifiable correlation.
 
-## Fidelidade
-- `native`: emitido pelo harness ou filesystem.
-- `derived`: transformação determinística de dados nativos.
-- `inferred`: hipótese; UI deve rotular.
-Campo ausente não pode ser preenchido inventando conteúdo. Indisponível é diferente de vazio.
+## Fidelity
+- `native`: emitted by the harness or the file system.
+- `derived`: deterministic transformation of native data.
+- `inferred`: hypothesis; the UI must label it.
+A missing field cannot be filled with invented content. Unavailable is different from empty.
 
-## Deduplicação
-Preferir ID nativo. Sem ID, chave determinística com fonte, sessão, sequência e hash do payload. Timestamp isolado não é chave. Persistir eventos fora de ordem e preservar horário de ocorrência e recebimento.
+## Deduplication
+Prefer the native ID. Without an ID, use a deterministic key made of source, session, sequence and payload hash. A timestamp alone is not a key. Persist out-of-order events and preserve both the time of occurrence and the time of receipt.
 
-## Privacidade
-Ocultação de argumentos/resultados deve ser aplicada antes da persistência quando configurada. O consumo de tokens é só numérico e vale para todos os perfis. O custo é calculado na leitura, com os preços cadastrados pela pessoa, e não é gravado.
+## Privacy
+Hiding arguments/results must be applied before persistence when configured. Token usage is numeric only and applies to every profile. Cost is calculated on read, with the prices the person entered, and is not stored.

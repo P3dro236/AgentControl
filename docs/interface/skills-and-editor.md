@@ -1,26 +1,26 @@
-# Skills e Editor
+# Skills and Editor
 
-## Categorias
-Architecture, Backend, Frontend, UI/UX, Design, Testing & QA, DevOps, Security, Documentation e Workflow. Se não encaixar, IA pode sugerir categoria própria. Estrutura: categoria/pasta-da-skill/SKILL.md.
+## Categories
+Architecture, Backend, Frontend, UI/UX, Design, Testing & QA, DevOps, Security, Documentation and Workflow. If none fits, the AI can suggest a category of its own. Structure: category/skill-folder/SKILL.md.
 
-## Escopos
+## Scopes
 - Global.
-- Projeto específico.
-Na criação, usuário escolhe escopo. Biblioteca permite mover skill global para projeto ou projeto para global. Explicar se a operação copia ou move; nunca perder dados silenciosamente.
+- Specific project.
+On creation, the user chooses the scope. The library allows moving a skill from global to project or from project to global. Explain whether the operation copies or moves; never lose data silently.
 
-## Criação por IA
-Descrição livre → questionário adaptativo de 3 a 10 perguntas → classificação → geração Markdown → preview/edição → confirmação → gravação. Questionário somente na criação. Edição recebe instrução direta e propõe diff.
+## Creation with AI
+Free description → adaptive questionnaire with 3 to 10 questions → classification → Markdown generation → preview/edit → confirmation → save. The questionnaire is used only on creation. Editing receives a direct instruction and proposes a diff.
 
 ## Editor
-Inspirado no VS Code: árvore à esquerda, abas, editor central, preview visual por padrão, modo Raw no menu de três pontos, salvar e desfazer/refazer. Modo visual não deve mostrar marcadores Markdown. Copiar sempre copia Markdown bruto.
+Inspired by VS Code: tree on the left, tabs, central editor, visual preview by default, Raw mode in the three-dot menu, save and undo/redo. The visual mode must not show Markdown markers. Copy always copies raw Markdown.
 
 ## Terminal
-Terminal real para instalação/gerenciamento, incluindo `npx skills add`. Usuário pode usar qualquer fonte/repositório. Mostrar comando completo; execução é local e responsabilidade do usuário.
+Real terminal for installation/management, including `npx skills add`. The user can use any source/repository. Show the full command; execution is local and the user's responsibility.
 
-## Operações
-Criar, editar, duplicar, excluir, importar, exportar, mover entre escopos e instalar por comando.
+## Operations
+Create, edit, duplicate, delete, import, export, move between scopes and install by command.
 
-## Conflitos
-Detectar colisão de nome/caminho e sinalizar duplicidade provável. Não prometer resolução semântica perfeita. Nunca sobrescrever silenciosamente.
+## Conflicts
+Detect name/path collisions and flag likely duplicates. Do not promise perfect semantic resolution. Never overwrite silently.
 
-> Decisões técnicas de caminhos (`<dataDir>/skills/global/` e `<project.rootPath>/.agents/skills/`), compatibilidade com `npx skills add`, terminal real e Credential Store estão registradas em [ADR-0010](../decisions/ADR-0010-skills-library-terminal-and-credentials.md). Decisões do gateway de IA, questionário adaptativo de 3–10 perguntas e edição assistida por diff (para skills e documentos de memória) estão registradas em [ADR-0011](../decisions/ADR-0011-ai-gateway-questionnaire-and-transparency.md).
+> The technical decisions on paths (`<dataDir>/skills/global/` and `<project.rootPath>/.agents/skills/`), compatibility with `npx skills add`, the real terminal and the credential store are recorded in [ADR-0010](../decisions/ADR-0010-skills-library-terminal-and-credentials.md). The decisions on the AI gateway, the adaptive questionnaire with 3–10 questions and diff-assisted editing (for skills and memory documents) are recorded in [ADR-0011](../decisions/ADR-0011-ai-gateway-questionnaire-and-transparency.md).

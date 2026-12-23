@@ -1,13 +1,13 @@
-# Contexto Operacional em Markdown
+# Operational Context in Markdown
 
-## Objetivo
-Memória persistente e legível para humanos/agentes: arquitetura, decisões, estado, tarefas, descobertas e pendências. Não armazenar conversas completas.
+## Goal
+Persistent memory that humans and agents can read: architecture, decisions, state, tasks, findings and pending items. Do not store full conversations.
 
-## Localização escolhida pelo usuário
-1. Dentro do projeto, em `.agent-control/`, para versionar junto ao código.
-2. Pasta central do Agent Control, fora do repositório (`<dataDir>/memory/projects/<projectId>/`, conforme [ADR-0009](../decisions/ADR-0009-operational-memory-editor-and-consistency.md)). O contexto global do desenvolvedor fica em `<dataDir>/memory/global/`.
+## Location chosen by the user
+1. Inside the project, in `.agent-control/`, to be versioned with the code.
+2. The Agent Control central folder, outside the repository (`<dataDir>/memory/projects/<projectId>/`, per [ADR-0009](../decisions/ADR-0009-operational-memory-editor-and-consistency.md)). The developer's global context lives in `<dataDir>/memory/global/`.
 
-## Estrutura inicial
+## Initial structure
 ```text
 .agent-control/
   README.md
@@ -22,32 +22,32 @@ Memória persistente e legível para humanos/agentes: arquitetura, decisões, es
   logs/
     activity.md
 ```
-Arquivos de design só são necessários quando aplicáveis. Conforme [ADR-0009](../decisions/ADR-0009-operational-memory-editor-and-consistency.md), os **7 arquivos mínimos obrigatórios** para encerrar o onboarding são `README.md`, `PROJECT_CONTEXT.md`, `ARCHITECTURE.md`, `CURRENT_STATE.md`, `DECISIONS.md`, `TODO.md` e `logs/activity.md`; `AGENT_INSTRUCTIONS.md`, `IMPLEMENTATION_HISTORY.md`, `design/DESIGN_SYSTEM.md` e `design/UI_UX.md` são reconhecidos como complementares/condicionais.
+Design files are only needed when they apply. Per [ADR-0009](../decisions/ADR-0009-operational-memory-editor-and-consistency.md), the **7 minimum files required** to finish onboarding are `README.md`, `PROJECT_CONTEXT.md`, `ARCHITECTURE.md`, `CURRENT_STATE.md`, `DECISIONS.md`, `TODO.md` and `logs/activity.md`; `AGENT_INSTRUCTIONS.md`, `IMPLEMENTATION_HISTORY.md`, `design/DESIGN_SYSTEM.md` and `design/UI_UX.md` are recognized as complementary/conditional.
 
 ## Onboarding
-1. Usuário seleciona projeto.
-2. Agent Control cria pastas, não inventa conteúdo.
-3. App mostra o caminho absoluto e gera prompt com esse caminho.
-4. Usuário envia prompt ao harness.
-5. Harness inspeciona código e documentação existentes.
-6. Harness propõe o que criar/alterar e pede confirmação.
-7. Harness cria/atualiza Markdown.
-8. Agent Control verifica presença dos arquivos mínimos e encerra onboarding.
+1. The user selects a project.
+2. Agent Control creates folders; it does not invent content.
+3. The app shows the absolute path and generates a prompt with that path.
+4. The user sends the prompt to the harness.
+5. The harness inspects the existing code and documentation.
+6. The harness proposes what to create/change and asks for confirmation.
+7. The harness creates/updates Markdown.
+8. Agent Control checks that the minimum files are present and finishes onboarding.
 
-## Instruções ao harness
-- Ler código, configurações e documentação existente.
-- Não sobrescrever informação válida sem comparar.
-- Separar fatos, decisões explícitas, hipóteses e dúvidas.
-- Não inventar tecnologias, requisitos ou comportamento.
-- Consultar os documentos antes de tarefas futuras.
-- Atualizar CURRENT_STATE, TODO e DECISIONS após mudanças relevantes.
-- Manter arquivos concisos e úteis.
+## Instructions for the harness
+- Read the existing code, configuration and documentation.
+- Do not overwrite valid information without comparing it.
+- Separate facts, explicit decisions, hypotheses and doubts.
+- Do not invent technologies, requirements or behavior.
+- Consult the documents before future tasks.
+- Update CURRENT_STATE, TODO and DECISIONS after relevant changes.
+- Keep files concise and useful.
 
-## Atualização
-Responsabilidade do agente/harness. Agent Control fornece estrutura, prompt, editor e verificações; não escreve conhecimento do projeto por conta própria.
+## Updates
+These are the responsibility of the agent/harness. Agent Control provides the structure, prompt, editor and checks; it does not write project knowledge on its own.
 
-## Editor e IA
-Editor visual por padrão; Raw pelo menu de três pontos. Copiar sempre retorna Markdown bruto. Edição assistida recebe instrução, lê somente o contexto selecionado e mostra diff/preview antes de salvar.
+## Editor and AI
+Visual editor by default; Raw through the three-dot menu. Copy always returns raw Markdown. Assisted editing receives an instruction, reads only the selected context and shows a diff/preview before saving.
 
-## Consistência
-Diagnosticar caminhos inexistentes, comandos divergentes, dependências/tecnologias desatualizadas e documentação aparentemente incompatível com o código. Não corrigir automaticamente sem aprovação.
+## Consistency
+Diagnose missing paths, diverging commands, outdated dependencies/technologies and documentation that seems incompatible with the code. Do not fix anything automatically without approval.

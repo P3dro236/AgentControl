@@ -129,7 +129,7 @@ Este documento registra **apenas** decisões de arquitetura, produto e processo 
 - **Referências:** [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 ## DEC-022 — Caminhos e Commits em Inglês
-- **Status:** Confirmada pelo mantenedor em 2026-12-22
+- **Status:** Confirmada pelo mantenedor em 2026-12-22; o idioma da documentação mudou na DEC-026
 - **Decisão:** Pastas, arquivos e mensagens de commit usam inglês. O texto da documentação continua em português.
 - **Consequências:** As pastas de `docs/` foram renomeadas e as mensagens dos commits de 2026-12-22 foram traduzidas, o que mudou os hashes desses commits.
 - **Referências:** [docs/README.md](../docs/README.md), [CONTRIBUTING.md](../CONTRIBUTING.md).
@@ -150,3 +150,9 @@ Este documento registra **apenas** decisões de arquitetura, produto e processo 
 - **Justificativa:** A funcionalidade não se provou eficiente para o mantenedor.
 - **Consequências:** Substitui a DEC-020 e a DEC-024. A DEC-005 continua valendo. O plano de execução saiu do repositório e segue no histórico do Git.
 - **Referências:** [cross-harness-handoff.md](../docs/product/cross-harness-handoff.md).
+
+## DEC-026 — Documentação Pública em Inglês
+- **Status:** Pedida pelo mantenedor em 2026-12-23
+- **Decisão:** Os dois READMEs, os documentos importantes e as imagens deles ficam em inglês. Entram `AGENTS.md`, `CONTRIBUTING.md`, o modelo de pull request e os documentos por tema de `docs/`.
+- **Consequências:** Substitui a parte da DEC-022 sobre o texto da documentação. ADRs, `testing/startup-audit.md`, o handoff arquivado, `.agent-control/` e os comentários do código seguem em português.
+- **Referências:** [AGENTS.md](../AGENTS.md), [docs/README.md](../docs/README.md).

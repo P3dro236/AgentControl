@@ -1,88 +1,88 @@
 # Roadmap
 
-Prioridade: validar funcionamento real antes de investir no acabamento visual.
+Priority: validate that things really work before investing in visual polish.
 
-## Fase 0 — Fundação
-- [x] Scaffold React + TypeScript.
-- [x] Escolher runtime desktop e comunicação segura UI/processo local.
-- [x] Definir módulos, persistência e migrações.
-- [x] Configurar lint, typecheck, testes e `npm run build`.
-**Saída:** aplicativo inicia e compila localmente.
+## Phase 0 — Foundation
+- [x] React + TypeScript scaffold.
+- [x] Choose the desktop runtime and secure communication between the UI and the local process.
+- [x] Define modules, persistence and migrations.
+- [x] Set up lint, typecheck, tests and `npm run build`.
+**Outcome:** the app starts and compiles locally.
 
-## Fase 1 — Core de eventos
-- [x] Contrato canônico e validação runtime.
-- [x] Ingestão incremental, deduplicação e persistência.
-- [x] Registro de projetos/sessões.
+## Phase 1 — Event core
+- [x] Canonical contract and runtime validation.
+- [x] Incremental ingestion, deduplication and persistence.
+- [x] Project/session registry.
 - [x] File watcher.
-**Saída:** eventos reais persistidos e consultáveis.
+**Outcome:** real events persisted and available to query.
 
-## Fase 2 — Antigravity
-- [x] Investigar mecanismo de logs/configuração suportado.
-- [x] Configuração assistida e autorização explícita.
-- [x] Prompt/configuração para logs estruturados.
-- [x] Níveis de detalhe e aviso sobre possível custo em tokens.
-- [x] Sessões em andamento, quando tecnicamente possível.
-- [x] Fixtures reais anonimizadas e teste ponta a ponta.
-**Saída:** captura real, sem eventos inventados.
+## Phase 2 — Antigravity
+- [x] Investigate the supported log/configuration mechanism.
+- [x] Assisted configuration and explicit authorization.
+- [x] Prompt/configuration for structured logs.
+- [x] Detail levels and a warning about possible token cost.
+- [x] Sessions in progress, when technically possible.
+- [x] Real anonymized fixtures and an end-to-end test.
+**Outcome:** real capture, without invented events.
 
-## Fase 3 — Fluxograma
-- [x] Grafo de agentes/subagentes.
-- [x] Mensagens direcionais de ida e volta.
-- [x] Nós auxiliares de ferramentas.
-- [x] Persistência visual após conclusão.
-- [x] Painel lateral de inspeção.
-- [x] Protótipos de múltiplos layouts selecionáveis.
-- [x] Canvas escurecido + histórico no estado vazio.
-- [x] Árvore de arquivos e diffs.
-**Saída:** execução compreensível visualmente.
+## Phase 3 — Graph
+- [x] Graph of agents/subagents.
+- [x] Directional messages both ways.
+- [x] Auxiliary tool nodes.
+- [x] Visual persistence after completion.
+- [x] Side inspection panel.
+- [x] Prototypes of several selectable layouts.
+- [x] Dimmed canvas + history in the empty state.
+- [x] File tree and diffs.
+**Outcome:** execution that can be understood visually.
 
-## Fase 4 — Memória
-- [x] Estrutura de diretórios local ou central.
-- [x] Contexto global e por projeto.
-- [x] Prompt de onboarding que analisa projeto existente.
-- [x] Harness confirma mudanças e escreve Markdown.
-- [x] Detecção dos arquivos mínimos.
-- [x] Editor visual/Raw e validação de consistência.
-**Saída:** memória persistente usada por agentes.
+## Phase 4 — Memory
+- [x] Local or central directory structure.
+- [x] Global and per-project context.
+- [x] Onboarding prompt that analyzes an existing project.
+- [x] The harness confirms changes and writes Markdown.
+- [x] Detection of the minimum files.
+- [x] Visual/Raw editor and consistency validation.
+**Outcome:** persistent memory used by agents.
 
-## Fase 5 — Skills
-- [x] Biblioteca e escopos.
-- [x] Editor estilo VS Code, preview e Raw.
-- [x] CRUD, importação/exportação.
-- [x] Terminal real e `npx skills add`.
-- [x] Movimentação entre escopos e detecção de conflitos.
+## Phase 5 — Skills
+- [x] Library and scopes.
+- [x] VS Code style editor, preview and Raw.
+- [x] CRUD, import/export.
+- [x] Real terminal and `npx skills add`.
+- [x] Moving between scopes and conflict detection.
 - [x] Credential store.
-**Saída:** skills administradas localmente.
+**Outcome:** skills managed locally.
 
-## Fase 6 — IA
-- [x] Provedores/modelos configuráveis.
-- [x] Questionário adaptativo de 3–10 perguntas na criação.
-- [x] Geração Markdown com revisão.
-- [x] Edição assistida sem questionário.
-- [x] Mostrar escopo enviado ao provedor.
-**Saída:** IA opcional para skills/documentos.
+## Phase 6 — AI
+- [x] Configurable providers/models.
+- [x] Adaptive questionnaire with 3–10 questions on creation.
+- [x] Markdown generation with review.
+- [x] Assisted editing without a questionnaire.
+- [x] Show the scope sent to the provider.
+**Outcome:** optional AI for skills/documents.
 
-## Fase 7 — Histórico e métricas
-- [x] Duração, falhas e ferramentas.
-- [x] Comparação de execuções.
-- [x] Relatórios e planos de melhoria.
-- [x] Pesquisa, filtros e testes de volume.
-**Saída:** histórico analítico.
+## Phase 7 — History and metrics
+- [x] Duration, failures and tools.
+- [x] Run comparison.
+- [x] Reports and improvement plans.
+- [x] Search, filters and volume tests.
+**Outcome:** analytical history.
 
-## Fase 8 — Expansão
-- [x] Adaptadores Claude Code e Codex.
-- [x] Captura em tempo real e máscara de segredos.
-- [x] Interface em português e inglês.
-- [x] Polimento de navegação, tipografia e estados da interface.
-- [x] Instalador, ZIP e portátil para Windows x64.
-- [x] Consumo de tokens por agente, custo estimado e detecção de loops.
-- [ ] Validação e pacotes para Linux.
-- [ ] Assinatura digital e primeira release publicada.
-- [ ] Verificação automática de pull requests.
-- [ ] Decidir a captura contínua com a interface fechada.
-**Saída:** distribuição estável.
+## Phase 8 — Expansion
+- [x] Claude Code and Codex adapters.
+- [x] Real-time capture and secret masking.
+- [x] Interface in Portuguese and English.
+- [x] Polish of navigation, typography and interface states.
+- [x] Installer, ZIP and portable build for Windows x64.
+- [x] Token usage per agent, estimated cost and loop detection.
+- [ ] Validation and packages for Linux.
+- [ ] Code signing and first published release.
+- [ ] Automatic pull request checks.
+- [ ] Decide on continuous capture with the interface closed.
+**Outcome:** stable distribution.
 
-## Fase 9 — Handoff entre harnesses (arquivada)
-Arquivada em 2026-12-23, sem código nesta base (DEC-025). A ideia original está em [cross-harness-handoff.md](cross-harness-handoff.md). O produto continua sem iniciar sessões.
+## Phase 9 — Cross-harness handoff (archived)
+Archived on 2026-12-23, with no code in this codebase (DEC-025). The original idea is in [cross-harness-handoff.md](cross-harness-handoff.md) (in Portuguese). The product still does not start sessions.
 
-Não avançar por estética enquanto a captura e os contratos da fase anterior não forem demonstráveis.
+Do not move ahead for the sake of appearance while the capture and contracts of the previous phase cannot be demonstrated.

@@ -2,6 +2,9 @@
 
 Registro cronológico conciso de acontecimentos e marcos técnicos relevantes do projeto. **Não** transforme este arquivo em transcrição integral de conversas.
 
+## 2026-12-23 — Documentação pública em inglês
+- READMEs, `AGENTS.md`, `CONTRIBUTING.md`, o modelo de pull request e os documentos por tema de `docs/` passaram para o inglês, com imagens do aplicativo em inglês. ADRs, `testing/startup-audit.md`, o handoff arquivado e `.agent-control/` seguem em português.
+
 ## 2026-12-23 — Orquestração entre harnesses arquivada
 - O mantenedor arquivou a ideia porque ela não se provou eficiente. O plano de execução saiu de `docs/`, e o aplicativo segue só observando.
 

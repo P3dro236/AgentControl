@@ -1,30 +1,30 @@
-# Integração Claude Code
+# Claude Code Integration
 
-Implementada na Fase 8 por leitura passiva ([ADR-0013](../decisions/ADR-0013-passive-claude-code-and-codex-capture.md)). Verificada com o Claude Code 2.1.354 no Linux.
+Implemented in Phase 8 through passive reading ([ADR-0013](../decisions/ADR-0013-passive-claude-code-and-codex-capture.md)). Verified with Claude Code 2.1.354 on Linux.
 
-## Fonte
-- Sessões: `~/.claude/projects/<cwd codificado>/<sessão>.jsonl`. `CLAUDE_CONFIG_DIR` substitui `~/.claude`.
-- Subagentes: `<sessão>/subagents/agent-<id>.jsonl` e `agent-<id>.meta.json`, que informa a chamada de origem e o agente pai.
+## Source
+- Sessions: `~/.claude/projects/<encoded cwd>/<session>.jsonl`. `CLAUDE_CONFIG_DIR` replaces `~/.claude`.
+- Subagents: `<session>/subagents/agent-<id>.jsonl` and `agent-<id>.meta.json`, which reports the originating call and the parent agent.
 
-## O que é capturado
-| Evento | Origem |
+## What is captured
+| Event | Origin |
 |---|---|
-| Prompts e respostas | linhas `user` e `assistant` |
-| Ferramentas e falhas | `tool_use` e `tool_result` ligados por ID |
-| Arquivos | `Write`, `Edit` e equivalentes concluídos com sucesso |
-| Subagentes, inclusive aninhados e em segundo plano | pedido `Agent`/`Task`, que já mostra o subagente em espera, e metadados do subagente |
-| Resposta do subagente | `SubagentHandback` ou a última mensagem dele, exibida também na sessão pai |
-| Consumo de tokens e modelo | `message.usage` e `message.model`, uma vez por resposta mesmo que ela ocupe várias linhas ([ADR-0015](../decisions/ADR-0015-token-usage-and-loop-detection.md)) |
-| Fim da sessão | inferido por inatividade |
+| Prompts and responses | `user` and `assistant` lines |
+| Tools and failures | `tool_use` and `tool_result`, linked by ID |
+| Files | `Write`, `Edit` and equivalents that completed successfully |
+| Subagents, including nested and background ones | the `Agent`/`Task` request, which already shows the waiting subagent, and the subagent's metadata |
+| Subagent response | `SubagentHandback` or its last message, also shown in the parent session |
+| Token usage and model | `message.usage` and `message.model`, once per response even if it spans several lines ([ADR-0015](../decisions/ADR-0015-token-usage-and-loop-detection.md)) |
+| End of the session | inferred from inactivity |
 
-## Perfis
-- **Essencial:** metadados, sem texto de mensagens ou ferramentas.
-- **Detalhado:** resumos de mensagens e ferramentas.
-- **Diagnóstico:** payloads disponíveis nos registros. Não há regra opcional nem custo extra de tokens.
+## Profiles
+- **Essential:** metadata, without message or tool text.
+- **Detailed:** message and tool summaries.
+- **Diagnostic:** payloads available in the records. There is no optional rule and no extra token cost.
 
-## Limitações
-- Cada ciclo acompanha as 50 sessões mais recentes do projeto e seus subagentes; as mais antigas não são importadas.
-- Os testes usam sessões reais da ferramenta contra um servidor de modelo simulado. O parser também foi conferido com registros reais de uso no Windows, somente leitura.
-- Interrupção, erros de API, resultados do modo de planejamento e arquivos de subagente do layout antigo são tratados, mas não foram observados nessas execuções.
-- Arquivos alterados por comandos de terminal não são atribuídos ao agente. O observador local continua registrando essas mudanças.
-- Se o usuário desativar a gravação de sessões no Claude Code, não há o que ler.
+## Limitations
+- Each cycle follows the project's 50 most recent sessions and their subagents; older ones are not imported.
+- The tests use real sessions of the tool against a simulated model server. The parser was also checked against real usage records on Windows, read-only.
+- Interruption, API errors, plan mode results and subagent files in the old layout are handled, but were not observed in those runs.
+- Files changed by terminal commands are not attributed to the agent. The local watcher still records those changes.
+- If the user turns off session recording in Claude Code, there is nothing to read.
