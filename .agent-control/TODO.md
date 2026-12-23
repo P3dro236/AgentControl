@@ -16,7 +16,7 @@ Somente o que está aberto. O que já foi entregue está em [IMPLEMENTATION_HIST
 ## Fase 9 — Handoff entre harnesses
 
 - [ ] Registrar o ADR que revê o limite "não iniciar sessões nem enviar tarefas" (DEC-020).
-- [ ] Seguir as etapas de [cross-harness-handoff.md](../docs/product/cross-harness-handoff.md).
+- [ ] Seguir as etapas de [cross-harness-orchestration-plan.md](../docs/product/cross-harness-orchestration-plan.md), começando pela etapa 0.
 
 ## Isolamento e diagnóstico
 

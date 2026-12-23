@@ -2,6 +2,8 @@
 
 > **Estado: planejado (Fase 9). Nada deste documento está implementado.** Hoje o Agent Control só observa. Os nomes de arquivos, tipos e canais abaixo são propostas.
 
+> **O desenho e as etapas a seguir valem no [plano de execução](cross-harness-orchestration-plan.md).** Em caso de divergência, siga o plano. Este documento guarda a ideia original até a etapa 0 atualizá-lo.
+
 ## Ideia
 
 Várias ferramentas de IA trabalhando na mesma tarefa, cada uma em um papel:

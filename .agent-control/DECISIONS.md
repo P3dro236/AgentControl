@@ -139,3 +139,9 @@ Este documento registra **apenas** decisões de arquitetura, produto e processo 
 - **Decisão:** Gravar o consumo informado por cada ferramenta e apontar trechos repetitivos. Nenhum preço vem no aplicativo e nenhum consumo é estimado. O painel do fluxograma mostra só a sessão aberta; o total por período fica na aba **Consumo**.
 - **Consequências:** Substitui a parte dos ADRs 0006, 0012 e 0013 que excluía tokens e custo.
 - **Referências:** [ADR-0015](../docs/decisions/ADR-0015-token-usage-and-loop-detection.md).
+
+## DEC-024 — Aprovação Única do Plano no Orquestrador
+- **Status:** Confirmada pelo mantenedor em 2026-12-23. Sem implementação; o desenho técnico depende do ADR-0016.
+- **Decisão:** No orquestrador entre harnesses, a pessoa aprova só o plano. Desenvolvimento, checagens, auditoria e correções seguem sozinhos dentro de limites obrigatórios. Aprovar cada passo fica como opção por execução.
+- **Consequências:** Um arquivo Markdown novo continua sendo só uma proposta e nunca inicia uma execução. A DEC-005 vale até o ADR-0016 ser aceito.
+- **Referências:** [cross-harness-orchestration-plan.md](../docs/product/cross-harness-orchestration-plan.md).
