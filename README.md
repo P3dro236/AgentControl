@@ -1,49 +1,50 @@
 <div align="center">
-  <img src="build/icon.png" alt="Ícone do Agent Control" width="112" height="112" />
+  <img src="build/icon.png" alt="Agent Control icon" width="112" height="112" />
   <h1>Agent Control</h1>
-  <p><strong>Veja o que seus agentes de programação estão fazendo.</strong></p>
+  <p><strong>See what your coding agents are doing.</strong></p>
   <p>
-    Aplicativo desktop gratuito e de código aberto para acompanhar o Claude Code, o Codex e o Antigravity.<br />
-    Tudo fica no seu computador.
+    A free, open source desktop app to follow Claude Code, Codex and Antigravity.<br />
+    Everything stays on your computer.
   </p>
   <p>
-    <a href="#instalar">Instalar</a> ·
-    <a href="#primeiros-passos">Primeiros passos</a> ·
-    <a href="#usar">Usar</a> ·
-    <a href="#privacidade">Privacidade</a> ·
-    <a href="#problemas-comuns">Problemas comuns</a> ·
-    <a href="#contribuir">Contribuir</a>
+    <a href="#install">Install</a> ·
+    <a href="#first-steps">First steps</a> ·
+    <a href="#use">Use</a> ·
+    <a href="#privacy">Privacy</a> ·
+    <a href="#common-problems">Common problems</a> ·
+    <a href="#contribute">Contribute</a>
   </p>
 </div>
 
-![Fluxograma de uma sessão do Claude Code com um agente principal e três subagentes](docs/assets/screenshots/graph-dark.png)
+![Graph of a Claude Code session with a main agent and three subagents](docs/assets/screenshots/graph-dark.png)
 
-Quando um agente chama outros agentes, fica difícil saber quem fez o quê, qual comando falhou e quais arquivos mudaram. O Agent Control lê os registros que essas ferramentas já gravam e monta um mapa da sessão, enquanto ela acontece ou depois.
+When an agent calls other agents, it becomes hard to know who did what, which command failed and which files changed. Agent Control reads the records these tools already write and builds a map of the session, while it happens or afterwards.
 
-- **Fluxograma** de agentes e subagentes, com mensagens, ferramentas e erros.
-- **Arquivos alterados** e o diff de cada um.
-- **Histórico** com duração, falhas e comparação entre sessões.
-- **Memória e skills** em Markdown, para dar contexto aos agentes.
+- **Graph** of agents and subagents, with messages, tools and errors.
+- **Token usage** per agent, estimated cost and a warning about suspected loops.
+- **Changed files** and the diff of each one.
+- **History** with duration, failures and comparison between sessions.
+- **Memory and skills** in Markdown, to give agents context.
 
-Interface em português e inglês, nos temas escuro e claro. As imagens deste README usam um projeto fictício.
+The interface is available in English and Portuguese, in dark and light themes. The images in this README use made-up projects.
 
-## Ferramentas compatíveis
+## Supported tools
 
-| Ferramenta | Como é lida | O que muda no seu projeto |
+| Tool | How it is read | What changes in your project |
 |---|---|---|
-| Claude Code | Registros locais de sessão | Nada |
-| Codex | Registros locais de sessão | Nada |
-| Antigravity | Registros locais e hooks | Cria ou atualiza `.agents/hooks.json`, com prévia e autorização |
+| Claude Code | Local session records | Nothing |
+| Codex | Local session records | Nothing |
+| Antigravity | Local records and hooks | Creates or updates `.agents/hooks.json`, with a preview and your authorization |
 
-A leitura não gasta tokens. A única exceção é uma regra opcional do Antigravity, desligada por padrão.
+Reading does not use tokens. The only exception is an optional Antigravity rule, turned off by default.
 
-## Instalar
+## Install
 
-Ainda não há um instalador pronto para baixar. Por enquanto, você gera o seu a partir do código, com três comandos.
+There is no ready-made installer to download yet. For now, you build your own from the code with three commands.
 
-**Você precisa de:** Windows 10 ou 11 de 64 bits, [Node.js](https://nodejs.org/) 22.15 ou mais recente e [Git](https://git-scm.com/).
+**You need:** 64-bit Windows 10 or 11, [Node.js](https://nodejs.org/) 22.15 or later and [Git](https://git-scm.com/).
 
-1. Baixe o código e as dependências:
+1. Download the code and the dependencies:
 
    ```bash
    git clone https://github.com/P3dro236/AgentControl.git
@@ -51,145 +52,158 @@ Ainda não há um instalador pronto para baixar. Por enquanto, você gera o seu 
    npm install
    ```
 
-2. Gere o instalador:
+2. Build the installer:
 
    ```bash
    npm run dist:installer
    ```
 
-3. Abra o arquivo `AgentControl-<versão>-setup.exe`, na pasta `release`. Ele instala só para o seu usuário e cria os atalhos.
+3. Open the `AgentControl-<version>-setup.exe` file in the `release` folder. It installs only for your user and creates the shortcuts.
 
-O executável não tem assinatura digital, então o Windows pode mostrar um aviso do SmartScreen. Para continuar, escolha **Mais informações** e **Executar assim mesmo**.
+The executable is not digitally signed, so Windows may show a SmartScreen warning. To continue, choose **More info** and **Run anyway**.
 
 <details>
-<summary>Outras formas de executar</summary>
+<summary>Other ways to run it</summary>
 
-| Formato | Comando | Quando usar |
+| Format | Command | When to use it |
 |---|---|---|
-| ZIP | `npm run dist:zip` | Sem instalar. Extraia em uma pasta fixa e abra `Agent Control.exe` |
-| Arquivo único | `npm run dist:portable` | Para levar em um pendrive. Demora mais para abrir, porque se extrai toda vez |
-| Direto do código | `npm run dev` | Para experimentar ou desenvolver |
+| ZIP | `npm run dist:zip` | Without installing. Extract it to a permanent folder and open `Agent Control.exe` |
+| Single file | `npm run dist:portable` | To carry on a USB drive. It takes longer to open, because it extracts itself every time |
+| Straight from the code | `npm run dev` | To try it out or develop |
 
-**Linux:** use `npm run dev`. Ainda não há pacote pronto, e o aplicativo foi menos testado nesse sistema.
+**Linux:** use `npm run dev`. There is no ready-made package yet, and the app has been tested less on this system.
 
 </details>
 
-**Atualizar:** feche o aplicativo, rode `git pull`, `npm install` e `npm run dist:installer`, e abra o novo instalador. Seus dados são mantidos, também ao desinstalar.
+**Update:** close the app, run `git pull`, `npm install` and `npm run dist:installer`, and open the new installer. Your data is kept, even if you uninstall.
 
-## Primeiros passos
+## First steps
 
-1. **Adicione um projeto.** Em **Projetos**, clique em **Adicionar** e escolha a pasta em que você usa o agente.
-2. **Ative a captura.** Abra **Opções** (`Ctrl+.`), entre em **Captura e Detalhamento** e selecione a ferramenta.
-3. **Escolha o nível de detalhe:**
+1. **Add a project.** Under **Projects**, click **Add** and choose the folder where you use the agent.
+2. **Turn on capture.** Open **Settings** (`Ctrl+.`), go to **Capture & Detail** and select the tool.
+3. **Choose the level of detail:**
 
-   | Perfil | O que guarda |
+   | Profile | What it stores |
    |---|---|
-   | **Essencial** | Agentes, ferramentas e arquivos, sem o texto das mensagens |
-   | **Detalhado** | Também resumos das mensagens e do uso das ferramentas |
-   | **Diagnóstico** | Também o conteúdo completo disponível nos registros |
+   | **Essential** | Agents, tools and files, without the message text |
+   | **Detailed** | Also summaries of messages and tool use |
+   | **Diagnostic** | Also the full content available in the records |
 
-   O padrão é o Essencial. Para ler as conversas no mapa, escolha **Detalhado**.
-4. **Autorize.** Clique em **Revisar acesso** (no Antigravity, **Revisar alterações**), confira o que será lido ou alterado, marque a autorização e clique em **Autorizar e configurar**.
-5. **Use o agente normalmente.** A sessão aparece na barra lateral em poucos segundos. As sessões recentes desse projeto também são importadas.
+   The default is Essential. To read the conversations on the map, choose **Detailed**.
+4. **Authorize.** Click **Review access** (for Antigravity, **Review changes**), check what will be read or changed, tick the authorization and click **Authorize and configure**.
+5. **Use the agent as usual.** The session appears in the sidebar within a few seconds. Recent sessions from that project are imported too.
 
-Repita os passos 2 a 4 para cada ferramenta que você usa. A autorização vale por projeto.
+Repeat steps 2 to 4 for each tool you use. The authorization applies per project.
 
-## Usar
+## Use
 
-### Acompanhar uma sessão
+### Follow a session
 
-Selecione a sessão na barra lateral. Cada cartão é um agente, e as linhas mostram pedidos e respostas. Clique em um cartão para ver mensagens, ferramentas e arquivos.
+Select the session in the sidebar. Each card is an agent, and the lines show requests and responses. Click a card to see messages, tools and files.
 
-![Subagente selecionado, com a resposta enviada ao agente principal](docs/assets/screenshots/agent-inspector.png)
+![Selected subagent, with the response it sent to the main agent](docs/assets/screenshots/agent-inspector.png)
 
-Arraste o fundo para mover o mapa e use a roda do mouse para o zoom. O botão **Ao vivo** pausa e retoma a captura.
+Drag the background to move the map and use the mouse wheel to zoom. The **Live** button pauses and resumes capture.
 
-### Conferir o que mudou
+### See how much each agent used
 
-**Arquivos e Diffs** lista as alterações do projeto e compara cada arquivo com o último commit. A etiqueta `harness` indica que a mudança foi registrada pela própria ferramenta. O diff exige um repositório Git.
+Each card shows the agent's new tokens and its share of the total. Click **Usage**, in the graph toolbar, to open the details of that session: agents, steps that used the most and suspected loops, such as the same file edited several times with the same error. Clicking a loop takes you to the moment it started.
 
-![Diff de um arquivo alterado por um agente](docs/assets/screenshots/files-diff.png)
+![Graph with each agent's tokens and the usage panel with two suspected loops](docs/assets/screenshots/usage-loops.png)
 
-### Comparar e exportar
+The **Usage** tab adds up all sessions, by period and by project.
 
-**Histórico** reúne duração, falhas e uso de ferramentas. Ali você compara duas sessões, pesquisa eventos, exporta um relatório em Markdown ou um backup em JSON e exclui sessões. Tokens e custo não são coletados.
+![Usage tab with the seven-day total, a chart per day and the breakdown by tool, model and project](docs/assets/screenshots/usage-total.png)
 
-![Histórico com duração, falhas e uso por ferramenta](docs/assets/screenshots/history-metrics.png)
+- **New tokens** are input, output and cache write. Context re-read from the cache appears separately, because it grows with the length of the conversation.
+- **Cost is an estimate** and only appears after you enter the prices of each model in **Settings > Usage and Loops**. The prices in the images are made up.
+- A loop is a guess. If you get too many or too few warnings, adjust the thresholds in the same place.
+- If the tool did not record usage, the session shows "no data".
 
-### Dar contexto aos agentes
+### Check what changed
 
-**Memória** guarda em Markdown o que um agente precisa saber sobre o projeto: objetivo, arquitetura, decisões e pendências.
+**Files & Diffs** lists the project's changes and compares each file with the last commit. The `harness` label means the change was recorded by the tool itself. The diff requires a Git repository.
 
-1. Clique em **Onboarding** e crie a estrutura de pastas.
-2. Copie o prompt e envie ao seu agente, que analisa o projeto e propõe o conteúdo.
-3. Revise e edite os arquivos no aplicativo.
+![Diff of a file changed by an agent](docs/assets/screenshots/files-diff.png)
 
-Os arquivos ficam em `.agent-control/`, dentro do projeto, ou em uma pasta central fora dele.
+### Compare and export
 
-![Editor de memória com o contexto do projeto](docs/assets/screenshots/memory-editor.png)
+**History** brings together duration, failures and tool use. There you can compare two sessions, search events, export a Markdown report or a JSON backup, and delete sessions.
 
-### Criar skills
+![History with duration, failures and use per tool](docs/assets/screenshots/history-metrics.png)
 
-**Skills** organiza instruções reutilizáveis, por projeto ou para todos. Você pode escrever do zero, importar, instalar com `npx skills add` no terminal integrado ou usar **Criar com IA**: descreva o objetivo, responda de 3 a 10 perguntas e revise o resultado antes de salvar.
+### Give agents context
 
-![Perguntas do assistente de criação de skills](docs/assets/screenshots/skills-ai-questions.png)
+**Memory** keeps in Markdown what an agent needs to know about the project: goal, architecture, decisions and pending items.
 
-O terminal executa comandos reais com as permissões do seu usuário. Instale só skills em que você confia.
+1. Click **Onboarding** and create the folder structure.
+2. Copy the prompt and send it to your agent, which analyzes the project and proposes the content.
+3. Review and edit the files in the app.
 
-## Configurar a IA (opcional)
+The files live in `.agent-control/`, inside the project, or in a central folder outside it.
 
-A captura e o histórico funcionam sem nenhuma chave. Ela só é necessária para criar skills e editar textos com IA.
+![Memory editor with the project context](docs/assets/screenshots/memory-editor.png)
 
-1. Em **Opções**, abra **Credenciais (SO)** e salve a chave do Google Gemini, da OpenAI ou da Anthropic.
-2. Em **Provedor de IA**, escolha o provedor, o modelo e a credencial, e salve.
+### Create skills
 
-Antes de cada envio, o aplicativo mostra o destino e o texto exato, e espera sua confirmação. O provedor pode cobrar pelo uso.
+**Skills** organizes reusable instructions, per project or for all of them. You can write from scratch, import, install with `npx skills add` in the built-in terminal or use **Create with AI**: describe the goal, answer 3 to 10 questions and review the result before saving.
 
-## Aparência e idioma
+![Questions from the skill creation assistant](docs/assets/screenshots/skills-ai-questions.png)
 
-Em **Opções**, abra **Aparência e Geral** para trocar o tema, o idioma e o layout do fluxograma.
+The terminal runs real commands with your user's permissions. Only install skills you trust.
 
-![Fluxograma no tema claro](docs/assets/screenshots/graph-light.png)
+## Set up AI (optional)
 
-## Atalhos
+Capture and history work without any key. You only need one to create skills and edit text with AI.
 
-| Atalho | Ação |
+1. In **Settings**, open **Credentials (OS)** and save your Google Gemini, OpenAI or Anthropic key.
+2. In **AI Provider**, choose the provider, the model and the credential, and save.
+
+Before each request, the app shows the destination and the exact text, and waits for your confirmation. The provider may charge for usage.
+
+## Appearance and language
+
+In **Settings**, open **Appearance & General** to change the theme, the language and the graph layout.
+
+![Graph in the light theme](docs/assets/screenshots/graph-light.png)
+
+## Shortcuts
+
+| Shortcut | Action |
 |---|---|
-| `Ctrl+1` a `Ctrl+6` | Trocar de aba |
-| `Ctrl+B` | Mostrar ou ocultar os projetos |
-| `Ctrl+.` | Abrir as opções |
-| `Ctrl+S` | Salvar o arquivo em edição |
-| `Esc` | Fechar o painel |
+| `Ctrl+1` to `Ctrl+7` | Switch tabs |
+| `Ctrl+B` | Show or hide the projects |
+| `Ctrl+.` | Open the settings |
+| `Ctrl+S` | Save the file being edited |
+| `Esc` | Close the panel |
 
-## Privacidade
+## Privacy
 
-- Sem conta, telemetria ou servidor. A captura funciona sem internet.
-- Os dados ficam em um banco local. No Windows, em `%APPDATA%\agent-control\data`.
-- As chaves de IA são criptografadas pelo sistema operacional e não voltam a aparecer na tela.
-- Chaves e senhas em formatos conhecidos são ocultadas antes de gravar. O reconhecimento não é infalível, então prefira o perfil Essencial em projetos sensíveis.
+- No account, telemetry or server. Capture works without internet.
+- The data stays in a local database. On Windows, in `%APPDATA%\agent-control\data`.
+- AI keys are encrypted by the operating system and are not shown on screen again.
+- Keys and passwords in known formats are hidden before anything is written. Recognition is not foolproof, so prefer the Essential profile for sensitive projects.
 
-Mais em [Privacidade e limites de confiança](docs/security/privacy.md).
+More in [Privacy and trust boundaries](docs/security/privacy.md).
 
-## Problemas comuns
+## Common problems
 
-**Nenhuma sessão aparece.** Confira se a pasta do projeto é a mesma em que o agente foi aberto, ou uma pasta acima dela, e se a ferramenta está ativa em **Captura e Detalhamento**. Depois clique em **Sincronizar agora**.
+**No session appears.** Check that the project folder is the same one where the agent was opened, or a folder above it, and that the tool is turned on in **Capture & Detail**. Then click **Sync now**.
 
-**A pasta do projeto mudou de lugar.** Use **Trocar pasta** no painel da integração. O histórico é mantido.
+**The project folder moved.** Use **Change folder** in the integration panel. The history is kept.
 
-**As mensagens não têm texto.** O perfil está em Essencial. Mude para Detalhado. A mudança vale para as próximas mensagens.
+**Messages have no text.** The profile is set to Essential. Switch to Detailed. The change applies to the next messages.
 
-**Uma sessão terminada continua em execução.** O Claude Code e o Codex não registram o fim da sessão. O aplicativo o deduz após 2 a 15 minutos sem atividade.
+**A finished session still shows as running.** Claude Code and Codex do not record the end of a session. The app infers it after 2 to 15 minutes without activity.
 
-**O diff não está disponível.** O projeto precisa ser um repositório Git com pelo menos um commit, e o arquivo deve ser de texto e ter até 256 KB.
+**The diff is not available.** The project must be a Git repository with at least one commit, and the file must be text and up to 256 KB.
 
-Não resolveu? Abra uma [issue](https://github.com/P3dro236/AgentControl/issues) com a versão do aplicativo, a ferramenta e os passos. Remova dados pessoais de imagens e registros.
+Still stuck? Open an [issue](https://github.com/P3dro236/AgentControl/issues) with the app version, the tool and the steps. Remove personal data from images and records.
 
-## Contribuir
+## Contribute
 
-O projeto está aberto a código, testes, traduções e ideias. O desenvolvimento acontece na branch [`staging`](https://github.com/P3dro236/AgentControl/tree/staging), que mostra o que falta fazer e onde começar. Leia também o [guia de contribuição](CONTRIBUTING.md) e o [AGENTS.md](AGENTS.md), com o contexto para quem programa com IA.
+The project is open to code, tests, translations and ideas. Development happens on the [`staging`](https://github.com/P3dro236/AgentControl/tree/staging) branch, which shows what is left to do and where to start. Also read the [contribution guide](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md), which has the context for people who code with AI.
 
-O próximo grande passo é fazer ferramentas diferentes trabalharem juntas: uma planeja, outra implementa e outra revisa. Isso ainda é um [plano](docs/product/cross-harness-handoff.md), não um recurso pronto.
-
-## Licença
+## License
 
 [MIT](LICENSE)

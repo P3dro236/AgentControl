@@ -157,6 +157,18 @@ export class SqliteProjectRepository implements ProjectRepositoryPort {
       );
     conn
       .prepare(
+        `UPDATE OR IGNORE usage_records
+         SET project_id = ?, dedup_key = REPLACE(dedup_key, ?, ?)
+         WHERE project_id = ?;`,
+      )
+      .run(
+        target.id,
+        JSON.stringify(sourceId),
+        JSON.stringify(target.id),
+        sourceId,
+      );
+    conn
+      .prepare(
         `UPDATE OR IGNORE ingestion_cursors
          SET project_id = ?, source_key = REPLACE(source_key, ?, ?)
          WHERE project_id = ?;`,

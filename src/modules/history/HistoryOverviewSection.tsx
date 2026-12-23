@@ -114,7 +114,6 @@ export function HistoryOverviewSection({
         {overview.observedLateSessions > 0
           ? t('history.insightLate', { count: overview.observedLateSessions })
           : ''}
-        {t('history.insightNoTokens')}
       </p>
 
       <section className="history-card">

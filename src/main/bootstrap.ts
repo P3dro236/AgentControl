@@ -9,6 +9,7 @@ import type { AiGatewayPort } from '../core/ports/ai-gateway-port';
 import type { CredentialStorePort } from '../core/ports/credential-store-port';
 import { GetSessionGraphUseCase } from '../core/use-cases/get-session-graph';
 import { GetSystemHealthUseCase } from '../core/use-cases/get-system-health';
+import { GetUsageOverviewUseCase } from '../core/use-cases/get-usage-overview';
 import {
   CompareSessionsUseCase,
   DeleteHistorySessionUseCase,
@@ -26,7 +27,9 @@ import {
   ListSessionsUseCase,
   QueryEventsUseCase,
 } from '../core/use-cases/query-events';
+import { SessionInsightsReader } from '../core/use-cases/session-insights';
 import { SafeStorageCredentialStore } from '../infrastructure/credentials';
+import { createCaptureLog } from '../infrastructure/diagnostics/capture-log';
 import {
   inspectSqliteStorageBytes,
   MarkdownMemoryStore,
@@ -45,6 +48,7 @@ import { WatcherCoordinator } from './watcher-coordinator';
 import { MAIN_WINDOW_SECURITY_PREFERENCES } from './window';
 
 export interface MainRuntimeContext {
+  readonly captureLog: ReturnType<typeof createCaptureLog>;
   readonly persistence: SqlitePersistence;
   readonly getSystemHealth: GetSystemHealthUseCase;
   readonly listProjects: ListProjectsUseCase;
@@ -60,6 +64,7 @@ export interface MainRuntimeContext {
   readonly listSessions: ListSessionsUseCase;
   readonly queryEvents: QueryEventsUseCase;
   readonly getSessionGraph: GetSessionGraphUseCase;
+  readonly getUsageOverview: GetUsageOverviewUseCase;
   readonly getHistoryOverview: GetProjectHistoryOverviewUseCase;
   readonly compareSessions: CompareSessionsUseCase;
   readonly searchHistoryEvents: SearchHistoryEventsUseCase;
@@ -130,6 +135,7 @@ export function bootstrapMainRuntime(
   );
   const memoryStore = new MarkdownMemoryStore(dataDir);
   const skillsStore = new MarkdownSkillsStore(dataDir);
+  const captureLog = createCaptureLog(join(dataDir, 'capture.log'));
   const skillsTerminal = new SkillsTerminalRunner({
     onEvent: options.onSkillsTerminalEvent,
   });
@@ -148,7 +154,11 @@ export function bootstrapMainRuntime(
     persistence.events,
   );
   const queryEvents = new QueryEventsUseCase(persistence.events);
-  const getSessionGraph = new GetSessionGraphUseCase(persistence);
+  const sessionInsights = new SessionInsightsReader(persistence);
+  const getSessionGraph = new GetSessionGraphUseCase(
+    persistence,
+    sessionInsights,
+  );
   const getHistoryOverview = new GetProjectHistoryOverviewUseCase(
     persistence.projects,
     persistence.sessions,
@@ -158,6 +168,7 @@ export function bootstrapMainRuntime(
     persistence.projects,
     persistence.sessions,
     persistence.history,
+    { insights: sessionInsights },
   );
   const searchHistoryEvents = new SearchHistoryEventsUseCase(
     persistence.projects,
@@ -215,6 +226,7 @@ export function bootstrapMainRuntime(
     updateProjectMemoryLocation,
     memoryStore,
     skillsStore,
+    captureLog,
     skillsTerminal,
     credentialStore,
     aiGateway,
@@ -222,6 +234,7 @@ export function bootstrapMainRuntime(
     listSessions,
     queryEvents,
     getSessionGraph,
+    getUsageOverview: new GetUsageOverviewUseCase(persistence),
     getHistoryOverview,
     compareSessions,
     searchHistoryEvents,

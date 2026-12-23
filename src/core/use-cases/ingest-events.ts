@@ -290,6 +290,9 @@ export class IngestEventsUseCase {
               });
               continue;
             }
+          } else if (event.type === CANONICAL_EVENT_TYPES.USAGE_REPORTED) {
+            // Sem sessão não há a quem atribuir o consumo; ele não cria uma.
+            continue;
           } else {
             existingSession = createInitialSession(
               event,
@@ -299,6 +302,15 @@ export class IngestEventsUseCase {
             this.#persistence.sessions.save(existingSession);
             createdSessionInThisStep = true;
           }
+        }
+
+        // Consumo tem tabela própria: não é atividade e não conta como evento da sessão. A mesma
+        // resposta pode chegar repetida em várias linhas, o que não é uma duplicata a relatar.
+        if (event.type === CANONICAL_EVENT_TYPES.USAGE_REPORTED) {
+          if (this.#persistence.usage.record(event, dedupKey)) {
+            acceptedCount += 1;
+          }
+          continue;
         }
 
         const inserted = this.#persistence.events.insertIfAbsent(

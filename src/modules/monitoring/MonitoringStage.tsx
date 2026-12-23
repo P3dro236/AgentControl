@@ -2,6 +2,7 @@ import {
   type CSSProperties,
   type KeyboardEvent,
   type ReactNode,
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -36,6 +37,8 @@ import {
 } from '../graph/SessionGraphCanvas';
 import { HistoryWorkspacePanel } from '../history/HistoryWorkspacePanel';
 import { SkillsWorkspacePanel } from '../skills/SkillsWorkspacePanel';
+import { UsageOverviewPanel } from '../usage/UsageOverviewPanel';
+import { UsagePanel } from '../usage/UsagePanel';
 import { HarnessEventsSection } from './HarnessEventsSection';
 import { IntegrationPanel } from './IntegrationPanel';
 
@@ -45,7 +48,7 @@ export type StatusLoadState =
   | { readonly kind: 'error'; readonly message: string };
 
 export type WorkspaceTab =
-  'graph' | 'files' | 'memory' | 'skills' | 'history' | 'integration';
+  'graph' | 'files' | 'memory' | 'skills' | 'history' | 'usage' | 'integration';
 
 const STAGE_TAB_KEYS: readonly (readonly [
   WorkspaceTab,
@@ -55,6 +58,7 @@ const STAGE_TAB_KEYS: readonly (readonly [
     | 'monitoring.tab.memory'
     | 'monitoring.tab.skills'
     | 'monitoring.tab.history'
+    | 'monitoring.tab.usage'
     | 'monitoring.tab.integration'
   ),
 ])[] = [
@@ -63,6 +67,7 @@ const STAGE_TAB_KEYS: readonly (readonly [
   ['memory', 'monitoring.tab.memory'],
   ['skills', 'monitoring.tab.skills'],
   ['history', 'monitoring.tab.history'],
+  ['usage', 'monitoring.tab.usage'],
   ['integration', 'monitoring.tab.integration'],
 ];
 
@@ -112,8 +117,11 @@ interface MonitoringStageProps {
   readonly onClearSession: () => void;
   readonly onProjectUpdated?: (project: ProjectRecord) => void;
   readonly onInspectSessionInGraph?: (sessionId: string) => void;
+  /** Abre a conversa inteira, que pode ser de outro projeto. */
+  readonly onOpenConversation?: (projectId: string, sessionId: string) => void;
   readonly onSessionDeleted?: (sessionId: string) => void;
   readonly onOpenCaptureOptions?: () => void;
+  readonly onOpenUsageOptions?: () => void;
   /** Informado apenas quando ainda não há projetos cadastrados. */
   readonly onAddFirstProject?: () => void;
 }
@@ -179,8 +187,10 @@ export function MonitoringStage({
   onClearSession,
   onProjectUpdated,
   onInspectSessionInGraph,
+  onOpenConversation,
   onSessionDeleted,
   onOpenCaptureOptions,
+  onOpenUsageOptions,
   onAddFirstProject,
 }: MonitoringStageProps) {
   const { t } = useI18n();
@@ -226,9 +236,31 @@ export function MonitoringStage({
           );
         })()));
 
+  // O inspetor cobre o painel de consumo; ao fechá-lo, o painel volta.
+  const [usageOpen, setUsageOpen] = useState(false);
+  const [timelineFocus, setTimelineFocus] = useState<string | null>(null);
+  const usageVisible =
+    activeTab === 'graph' &&
+    usageOpen &&
+    !inspectorVisible &&
+    Boolean(graph?.session);
+  const rightPanelVisible = inspectorVisible || usageVisible;
+  const closeUsage = useCallback(() => {
+    setUsageOpen(false);
+    setTimelineFocus(null);
+  }, []);
+  const toggleUsage = () => {
+    if (usageVisible) {
+      closeUsage();
+      return;
+    }
+    setSelection(null);
+    setUsageOpen(true);
+  };
+
   useEffect(() => {
-    onRightSidebarWidthChange?.(inspectorVisible ? inspectorResize.width : 0);
-  }, [inspectorVisible, inspectorResize.width, onRightSidebarWidthChange]);
+    onRightSidebarWidthChange?.(rightPanelVisible ? inspectorResize.width : 0);
+  }, [rightPanelVisible, inspectorResize.width, onRightSidebarWidthChange]);
   const tabRefs = useRef<
     Partial<Record<WorkspaceTab, HTMLButtonElement | null>>
   >({});
@@ -387,10 +419,12 @@ export function MonitoringStage({
                 onChangeLayout={onChangeGraphLayout}
                 onRefresh={onRefreshEvents}
                 onClearSession={graph?.session ? onClearSession : undefined}
+                usageOpen={usageVisible}
+                onToggleUsage={toggleUsage}
                 onOpenIntegration={() => onChangeTab('integration')}
                 onAddFirstProject={onAddFirstProject}
               />
-              {inspectorVisible && graph && selection && (
+              {rightPanelVisible && graph && (
                 <>
                   <PanelResizeHandle
                     side="right"
@@ -407,14 +441,31 @@ export function MonitoringStage({
                     }}
                     onReset={inspectorResize.resetWidth}
                   />
-                  <GraphInspectorPanel
-                    key={selection.id}
-                    graph={graph}
-                    selection={selection}
-                    escapeDisabled={optionsOpen}
-                    onClose={() => setSelection(null)}
-                    onOpenFileDiff={onOpenFileDiff}
-                  />
+                  {inspectorVisible && selection ? (
+                    <GraphInspectorPanel
+                      key={selection.id}
+                      graph={graph}
+                      selection={selection}
+                      escapeDisabled={optionsOpen}
+                      onClose={() => setSelection(null)}
+                      onOpenFileDiff={onOpenFileDiff}
+                    />
+                  ) : (
+                    <UsagePanel
+                      graph={graph}
+                      focusedEventId={timelineFocus}
+                      escapeDisabled={optionsOpen}
+                      onFocusEvent={setTimelineFocus}
+                      onSelect={setSelection}
+                      onOpenSession={(sessionId, eventId) => {
+                        setTimelineFocus(eventId ?? null);
+                        onInspectSessionInGraph?.(sessionId);
+                      }}
+                      onOpenSettings={onOpenUsageOptions}
+                      onOpenOverview={() => onChangeTab('usage')}
+                      onClose={closeUsage}
+                    />
+                  )}
                 </>
               )}
             </div>
@@ -464,6 +515,22 @@ export function MonitoringStage({
                 onInspectSessionInGraph?.(sessionId)
               }
               onSessionDeleted={(sessionId) => onSessionDeleted?.(sessionId)}
+            />
+          )}
+        </StagePanel>
+
+        <StagePanel id="usage" activeTab={activeTab} animated={animateTab}>
+          {activeTab === 'usage' && (
+            <UsageOverviewPanel
+              project={selectedProject}
+              refreshToken={events}
+              onOpenConversation={(projectId, sessionId) => {
+                setSelection(null);
+                setTimelineFocus(null);
+                setUsageOpen(true);
+                onOpenConversation?.(projectId, sessionId);
+              }}
+              onOpenSettings={onOpenUsageOptions}
             />
           )}
         </StagePanel>

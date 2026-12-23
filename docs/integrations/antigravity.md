@@ -9,7 +9,7 @@ Antigravity é a primeira integração real do Agent Control. A prova técnica c
 4. Exibir aviso sobre impacto em tokens quando aplicável e solicitar **autorização explícita**.
 5. Gravar a chave `"agent-control-observer"` em `.agents/hooks.json` preservando demais hooks do usuário, sem alterar permissões ou políticas do harness.
 6. Ler incrementalmente o stream de hooks (`<dataDir>/streams/<projectId>/antigravity-hooks.jsonl`) e os transcripts associados ao `rootPath` do projeto usando cursores persistidos no SQLite.
-7. Normalizar eventos para o modelo canônico descartando explicitamente campos `input_tokens`, `cache_read_tokens` e `output_tokens`.
+7. Normalizar eventos para o modelo canônico e registrar o consumo de cada resposta (`input_tokens`, `cache_read_tokens` e `output_tokens`), quando o transcript o informa ([ADR-0015](../decisions/ADR-0015-token-usage-and-loop-detection.md)).
 8. Manter captura com a UI fechada via execução direta do coletor pelo próprio Antigravity, retomando a leitura por cursor ao reabrir o app.
 
 ## Eventos capturados
@@ -35,4 +35,4 @@ O projeto de cada conversa vem da pasta registrada em `~/.gemini/<produto>/conve
 - Mostra ida e resposta (`agent.message.sent` / `agent.message.received`).
 - Associa ferramenta ao agente quando houver vínculo explícito.
 - Persiste após fechar/reabrir e retoma leitura por cursor sem duplicatas.
-- Expõe campos indisponíveis com clareza e não coleta métricas de tokens.
+- Expõe campos indisponíveis com clareza. Sem consumo no transcript, a sessão mostra "sem dado".

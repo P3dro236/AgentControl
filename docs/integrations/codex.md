@@ -12,6 +12,7 @@ Implementada na Fase 8 por leitura passiva ([ADR-0013](../decisions/ADR-0013-pas
 | Ferramentas e falhas | chamadas e saídas ligadas por ID; comandos executados dentro de `exec` aparecem como ferramentas próprias |
 | Arquivos | alterações aplicadas por `apply_patch` (criação, edição, remoção e renomeação) |
 | Subagentes | metadados da sessão filha, nas duas versões de colaboração |
+| Consumo de tokens e modelo | `token_count`: total acumulado da sessão, do qual se conta a diferença ([ADR-0015](../decisions/ADR-0015-token-usage-and-loop-detection.md)) |
 | Fim da sessão | inferido por inatividade |
 
 ## Perfis
@@ -25,4 +26,5 @@ Implementada na Fase 8 por leitura passiva ([ADR-0013](../decisions/ADR-0013-pas
 - O formato antigo (`user_message`, `exec_command_end`, `patch_apply_end`) é suportado a partir de implementações públicas de terceiros, sem execução real.
 - Mensagens entre agentes podem vir cifradas. Nesse caso registra-se apenas que existiram.
 - Quando a saída de uma ferramenta não informa sucesso ou falha, o estado fica desconhecido.
+- Registros sem `token_count` ficam sem dado de consumo.
 - Arquivos alterados por comandos de terminal não são atribuídos ao agente.

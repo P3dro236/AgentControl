@@ -6,6 +6,10 @@ import type {
   ToolMetricSummary,
 } from './history-analytics';
 import { type AppLocaleId, DEFAULT_APP_LOCALE } from './locale';
+import {
+  buildUsageComparisonRows,
+  type UsageComparisonMetric,
+} from './usage-format';
 
 export const MAX_ANALYTICS_EVENTS = 25_000;
 
@@ -307,8 +311,8 @@ export function buildOverviewMarkdownReport(
   lines.push(
     '',
     isEn
-      ? '> *Scope note: tokens, estimated cost, and skill performance metrics are not collected in this application.*'
-      : '> *Nota de escopo: tokens, custo estimado e métricas de desempenho de skills não são coletados neste aplicativo.*',
+      ? '> *Scope note: tokens and estimated cost are shown per session, in the graph and in the comparison. Skill performance metrics are not collected.*'
+      : '> *Nota de escopo: tokens e custo estimado aparecem por sessão, no fluxo e na comparação. Métricas de desempenho de skills não são coletadas.*',
     '',
     isEn ? '## Most Used Tools' : '## Ferramentas mais utilizadas',
     '',
@@ -355,6 +359,38 @@ export function buildOverviewMarkdownReport(
   }
 
   return `${lines.join('\n').trim()}\n`;
+}
+
+const USAGE_METRIC_LABELS: Readonly<
+  Record<UsageComparisonMetric, { readonly en: string; readonly pt: string }>
+> = {
+  tokens: {
+    en: 'New tokens (with subagents)',
+    pt: 'Tokens novos (com subagentes)',
+  },
+  cacheRead: { en: 'Re-read from cache', pt: 'Relido do cache' },
+  cost: { en: 'Estimated cost', pt: 'Custo estimado' },
+  loops: { en: 'Suspected loops', pt: 'Possíveis loops' },
+  loopTokens: { en: 'New tokens in loops', pt: 'Tokens novos em loops' },
+};
+
+function formatUsageRows(
+  insights: SessionComparisonReport['insights'],
+  locale: AppLocaleId,
+): readonly string[] {
+  if (!insights) {
+    return [];
+  }
+  const isEn = locale === 'en-US';
+  const noData = isEn ? 'no data' : 'sem dado';
+  return buildUsageComparisonRows(
+    insights.base,
+    insights.candidate,
+    locale,
+  ).map(({ metric, base, candidate, delta }) => {
+    const label = USAGE_METRIC_LABELS[metric][isEn ? 'en' : 'pt'];
+    return `| ${label} | ${base ?? noData} | ${candidate ?? noData} | ${delta ?? '—'} |`;
+  });
 }
 
 export function buildComparisonMarkdownReport(
@@ -411,6 +447,7 @@ export function buildComparisonMarkdownReport(
     `| ${isEn ? 'Delegations' : 'Delegações'} | ${report.base.delegationCount} | ${report.candidate.delegationCount} | ${formatSignedNumber(report.deltas.delegationCountDelta)} |`,
     `| ${isEn ? 'Messages' : 'Mensagens'} | ${report.base.messageCount} | ${report.candidate.messageCount} | ${formatSignedNumber(report.deltas.messageCountDelta)} |`,
     `| ${isEn ? 'Touched files' : 'Arquivos tocados'} | ${report.base.fileChangeCount} | ${report.candidate.fileChangeCount} | ${formatSignedNumber(report.deltas.fileChangeDelta)} |`,
+    ...formatUsageRows(report.insights, locale),
     '',
   );
 

@@ -411,7 +411,7 @@ describe('Antigravity: releitura', () => {
     createAdapter().syncProject(project);
     const before = eventsOf(project).length;
     const cursor = persistence.cursors.findByKey(
-      `antigravity:transcript:v2:${project.id}:conv`,
+      `antigravity:transcript:v3:${project.id}:conv`,
     );
     if (!cursor) {
       throw new Error('O cursor deveria existir.');

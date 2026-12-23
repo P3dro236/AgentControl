@@ -5,8 +5,8 @@ import type {
 
 interface CursorLookup {
   readonly sourceKey: string;
-  /** Chave usada antes de o cursor mudar de versão. */
-  readonly legacySourceKey: string;
+  /** Chaves de versões anteriores do cursor, da mais nova para a mais antiga. */
+  readonly legacySourceKeys: readonly string[];
   readonly sessionId: string;
 }
 
@@ -16,17 +16,19 @@ interface CursorLookup {
  */
 export function findCursorKeepingDeletions(
   persistence: PersistencePort,
-  { sourceKey, legacySourceKey, sessionId }: CursorLookup,
+  { sourceKey, legacySourceKeys, sessionId }: CursorLookup,
 ): IngestionCursor | null {
   const cursor = persistence.cursors.findByKey(sourceKey);
   if (cursor || persistence.sessions.findById(sessionId)) {
     return cursor;
   }
-  const legacy = persistence.cursors.findByKey(legacySourceKey);
-  if (!legacy) {
-    return null;
+  for (const legacySourceKey of legacySourceKeys) {
+    const legacy = persistence.cursors.findByKey(legacySourceKey);
+    if (legacy) {
+      const migrated = { ...legacy, sourceKey };
+      persistence.cursors.save(migrated);
+      return migrated;
+    }
   }
-  const migrated = { ...legacy, sourceKey };
-  persistence.cursors.save(migrated);
-  return migrated;
+  return null;
 }

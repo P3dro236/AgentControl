@@ -4,6 +4,7 @@ import {
   CANONICAL_EVENT_TYPES,
   type IngestEventInput,
 } from '../../../core/events';
+import { readTokenUsage } from '../transcript/usage';
 import {
   ADAPTER_VERSION,
   isPlainObject,
@@ -414,7 +415,6 @@ export function parseAntigravityTranscriptRecord(
     return [];
   }
 
-  // Nota: input_tokens, cache_read_tokens e output_tokens são intencionalmente ignorados.
   const hasValidStepIndex =
     typeof raw.step_index === 'number' &&
     Number.isInteger(raw.step_index) &&
@@ -707,6 +707,26 @@ export function parseAntigravityTranscriptRecord(
           fidelity: 'native',
         });
       }
+    }
+    const usage = readTokenUsage({
+      input: raw.input_tokens,
+      output: raw.output_tokens,
+      cacheRead: raw.cache_read_tokens,
+    });
+    if (usage) {
+      events.push({
+        nativeId: `${stepId}:usage`,
+        source: baseSource,
+        projectId: ctx.projectId,
+        sessionId: ctx.conversationId,
+        occurredAt,
+        receivedAt: ctx.receivedAt,
+        sequence: stepIndex,
+        actor: { id: ctx.conversationId, kind: 'agent' },
+        type: CANONICAL_EVENT_TYPES.USAGE_REPORTED,
+        data: { ...usage, ...(model ? { model } : {}) },
+        fidelity: 'native',
+      });
     }
     return events;
   }

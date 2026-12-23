@@ -13,6 +13,7 @@ import {
   shapeToolOutput,
   trimNonEmpty,
 } from '../transcript/shaping';
+import { readTokenUsage } from '../transcript/usage';
 
 export const CLAUDE_CODE_ADAPTER_VERSION = '0.2.0';
 
@@ -61,6 +62,8 @@ export interface ClaudeCodeState {
   titled: boolean;
   /** O modelo já respondeu com texto depois da última ferramenta ou prompt. */
   answered: boolean;
+  /** A última ferramenta já devolveu o resultado e nada novo foi pedido depois. */
+  toolsReturned: boolean;
   turnClosed: boolean;
   /** O último encerramento foi um erro da API; uma nova resposta indica recuperação. */
   failed: boolean;
@@ -75,6 +78,7 @@ export function createClaudeCodeState(): ClaudeCodeState {
     started: false,
     titled: false,
     answered: false,
+    toolsReturned: false,
     turnClosed: false,
     failed: false,
     phase: 'execution',
@@ -82,7 +86,8 @@ export function createClaudeCodeState(): ClaudeCodeState {
 }
 
 export function isClaudeCodeTurnFinished(state: ClaudeCodeState): boolean {
-  return state.answered && state.openTools.size === 0;
+  // Turnos de sessões remotas terminam em ferramenta, sem resposta em texto.
+  return (state.answered || state.toolsReturned) && state.openTools.size === 0;
 }
 
 function contentBlocks(content: unknown): readonly Record<string, unknown>[] {
@@ -235,7 +240,6 @@ function translateRecord(
     return [];
   }
 
-  // `message.usage` (tokens) é intencionalmente ignorado.
   const message = isPlainObject(raw.message) ? raw.message : {};
   const occurredAt =
     parseOptionalIso(trimNonEmpty(raw.timestamp)) ?? receivedAt;
@@ -355,6 +359,22 @@ function translateRecord(
       state.turnClosed = false;
     }
 
+    const rawUsage = isPlainObject(message.usage) ? message.usage : {};
+    const usage = readTokenUsage({
+      input: rawUsage.input_tokens,
+      output: rawUsage.output_tokens,
+      cacheRead: rawUsage.cache_read_input_tokens,
+      cacheCreation: rawUsage.cache_creation_input_tokens,
+    });
+    if (usage) {
+      // Uma resposta ocupa várias linhas, todas com o mesmo `message.id` e o consumo dela.
+      emit(
+        `usage:${trimNonEmpty(message.id) ?? recordId}`,
+        CANONICAL_EVENT_TYPES.USAGE_REPORTED,
+        { ...usage, ...(model ? { model } : {}) },
+      );
+    }
+
     const blocks = contentBlocks(message.content);
     let hasText = false;
     blocks.forEach((block, index) => {
@@ -388,6 +408,7 @@ function translateRecord(
       const filePath =
         trimNonEmpty(input.file_path) ?? trimNonEmpty(input.notebook_path);
       state.answered = false;
+      state.toolsReturned = false;
       state.turnClosed = false;
       state.openTools.set(toolUseId, {
         toolName,
@@ -454,6 +475,7 @@ function translateRecord(
     startSession();
     const open = state.openTools.get(toolUseId);
     state.openTools.delete(toolUseId);
+    state.toolsReturned = true;
     const failed = block.is_error === true;
     const toolName = open?.toolName ?? 'unknown_tool';
     const outputText = joinText(block.content);
@@ -558,9 +580,10 @@ function translateRecord(
     originKind !== undefined &&
     NON_HUMAN_ORIGINS.has(originKind) &&
     !(text && isRelayedUserMessage(text));
-  if (isRelay && !raw.isCompactSummary && state.titled) {
+  if (isRelay && !raw.isCompactSummary && (state.titled || state.started)) {
     // O agente volta a trabalhar, mas ninguém digitou um novo pedido.
     state.answered = false;
+    state.toolsReturned = false;
     state.turnClosed = false;
     const peerId = trimNonEmpty(origin.senderTaskId);
     // A entrega final já está na conversa do próprio subagente.
@@ -584,7 +607,8 @@ function translateRecord(
     return events;
   }
   if (
-    (raw.isMeta === true && originKind !== 'task-notification') ||
+    // Um aviso interno só é pedido quando repassa o que a pessoa escreveu.
+    (raw.isMeta === true && !(text && isRelayedUserMessage(text))) ||
     raw.isCompactSummary === true
   ) {
     return events;
@@ -605,6 +629,7 @@ function translateRecord(
   // Um novo prompt encerra chamadas deixadas em aberto por um turno interrompido.
   state.openTools.clear();
   state.answered = false;
+  state.toolsReturned = false;
   state.turnClosed = false;
   state.failed = false;
   const title =

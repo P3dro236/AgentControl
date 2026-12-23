@@ -75,6 +75,7 @@ Prioridade: validar funcionamento real antes de investir no acabamento visual.
 - [x] Interface em português e inglês.
 - [x] Polimento de navegação, tipografia e estados da interface.
 - [x] Instalador, ZIP e portátil para Windows x64.
+- [x] Consumo de tokens por agente, custo estimado e detecção de loops.
 - [ ] Validação e pacotes para Linux.
 - [ ] Assinatura digital e primeira release publicada.
 - [ ] Verificação automática de pull requests.

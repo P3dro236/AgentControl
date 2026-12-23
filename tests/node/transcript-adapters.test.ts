@@ -172,6 +172,14 @@ function fileChanges(context: Context, sessionId: string) {
     .sort();
 }
 
+function usageRecords(context: Context) {
+  const { persistence, project } = context;
+  return persistence.usage.listBySessions(
+    project.id,
+    persistence.sessions.listByProject(project.id).map(({ id }) => id),
+  );
+}
+
 function delegations(context: Context) {
   return context
     .events()
@@ -211,7 +219,7 @@ describe.each([
     expect(adapter.detect().detected).toBe(true);
   });
 
-  it('é idempotente, retoma após reinício e nunca coleta tokens', () => {
+  it('é idempotente, retoma após reinício e guarda os tokens fora dos eventos', () => {
     const context = setup(harness, [fixture]);
     context.enable('diagnostic');
     const first = context.adapter.syncProject(context.project);
@@ -221,14 +229,17 @@ describe.each([
       duplicatesSkipped: 0,
     });
     const count = context.events().length;
-    expect(first.eventsAccepted).toBe(count);
+    const responses = usageRecords(context).length;
+    expect(responses).toBeGreaterThan(0);
+    expect(first.eventsAccepted).toBe(count + responses);
     expect(
       context.createAdapter().syncProject(context.project).eventsAccepted,
     ).toBe(0);
     expect(context.events()).toHaveLength(count);
     expect(JSON.stringify(context.events())).not.toMatch(
-      /input_tokens|output_tokens|total_tokens/,
+      /input_tokens|output_tokens|total_tokens|inputTokens/,
     );
+    expect(usageRecords(context)).toHaveLength(responses);
   });
 
   it('produz o mesmo resultado lendo linha a linha com reinícios', () => {
@@ -436,9 +447,11 @@ describe('Claude Code', () => {
     const context = setup('claude-code', ['foreground-subagent']);
     const path = join(context.transcriptDir, `${CLAUDE_SESSION}.jsonl`);
     const lines = readFileSync(path, 'utf8').trimEnd().split('\n');
-    // Corta antes da resposta final: a última linha é o resultado do subagente.
-    const lastAnswer = lines.findIndex((line) => line.includes('Tudo pronto.'));
-    writeFileSync(path, `${lines.slice(0, lastAnswer).join('\n')}\n`);
+    // Corta antes do resultado do subagente: a chamada fica em aberto.
+    const lastResult = lines.findLastIndex((line) =>
+      line.includes('"tool_result"'),
+    );
+    writeFileSync(path, `${lines.slice(0, lastResult).join('\n')}\n`);
     utimesSync(path, FIXTURE_TIME / 1000, FIXTURE_TIME / 1000);
     context.enable();
     context.adapter.syncProject(context.project);
