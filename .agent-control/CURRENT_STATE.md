@@ -42,6 +42,8 @@ O preload expõe 71 canais de chamada e 1 de eventos (`src/shared/ipc/channels.t
 - Um banco migrado para `v6` não abre em versões anteriores do aplicativo.
 - `AGENT_CONTROL_DATA_DIR` troca a pasta de dados, mas não isola o `userData` nem a trava de instância única.
 - O modo smoke (`AGENT_CONTROL_SMOKE_TEST=1`) é ignorado no aplicativo empacotado.
+- Uma resposta do Claude Code que demora mais de 2 minutos depois de uma ferramenta aparece como concluída até a próxima ferramenta ou até o fim do turno. Vale também para subagentes, e então o pai parado pode ser encerrado junto.
+- Ciclos de captura lentos, com falha ou retomados após pausa ficam em `capture.log`, na pasta de dados, sem conteúdo nem caminhos.
 - Limites por ferramenta: [claude-code.md](../docs/integrations/claude-code.md), [codex.md](../docs/integrations/codex.md) e [antigravity.md](../docs/integrations/antigravity.md).
 
 ## Próximos passos

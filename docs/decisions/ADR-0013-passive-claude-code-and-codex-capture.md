@@ -11,7 +11,7 @@ O Antigravity exigiu hooks e transcripts ([ADR-0006](ADR-0006-antigravity-integr
 2. **Autorização antes de ler.** Sem integração habilitada para o projeto, nenhum transcript é lido. A pré-visualização informa que nenhum arquivo será alterado. A regra de diagnóstico não existe para esses harnesses.
 3. **Associação ao projeto.** A sessão pertence ao projeto quando o `cwd` registrado é a raiz ou uma subpasta, com fronteira exata e sem diferenciar maiúsculas no Windows. Symlinks não são seguidos.
 4. **Subagentes.** Cada subagente é uma sessão ligada ao pai por `agent.delegated`, a partir dos metadados do próprio filho. O histórico copiado do pai em um fork do Codex é descartado.
-5. **Encerramento inferido.** Os transcripts não registram o fim da sessão. O adaptador emite `session.completed` com fidelidade `inferred` após 2 minutos de inatividade depois de um turno concluído, ou 15 minutos nos demais casos.
+5. **Encerramento inferido.** Os transcripts não registram o fim da sessão. O adaptador emite `session.completed` com fidelidade `inferred` após 2 minutos de inatividade depois de um turno concluído, ou 15 minutos nos demais casos. No Claude Code, um turno também é considerado concluído quando todas as ferramentas já responderam, porque sessões remotas terminam sem resposta em texto. Se o agente chamar outra ferramenta, a sessão volta a rodar.
 6. **IPC.** Cada harness tem os cinco canais `status`, `preview`, `configure`, `sync` e `uninstall`. O preload expõe métodos genéricos que recebem o harness e só alcançam o mapa fechado `INTEGRATION_CHANNELS`.
 7. **Captura ao vivo.** O ciclo de 4 segundos sincroniza todas as integrações habilitadas. A falha de uma não impede a atualização das outras, mas aplica o intervalo de espera a todo o ciclo.
 

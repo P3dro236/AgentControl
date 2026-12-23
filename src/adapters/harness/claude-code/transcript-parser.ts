@@ -62,6 +62,8 @@ export interface ClaudeCodeState {
   titled: boolean;
   /** O modelo já respondeu com texto depois da última ferramenta ou prompt. */
   answered: boolean;
+  /** A última ferramenta já devolveu o resultado e nada novo foi pedido depois. */
+  toolsReturned: boolean;
   turnClosed: boolean;
   /** O último encerramento foi um erro da API; uma nova resposta indica recuperação. */
   failed: boolean;
@@ -76,6 +78,7 @@ export function createClaudeCodeState(): ClaudeCodeState {
     started: false,
     titled: false,
     answered: false,
+    toolsReturned: false,
     turnClosed: false,
     failed: false,
     phase: 'execution',
@@ -83,7 +86,8 @@ export function createClaudeCodeState(): ClaudeCodeState {
 }
 
 export function isClaudeCodeTurnFinished(state: ClaudeCodeState): boolean {
-  return state.answered && state.openTools.size === 0;
+  // Turnos de sessões remotas terminam em ferramenta, sem resposta em texto.
+  return (state.answered || state.toolsReturned) && state.openTools.size === 0;
 }
 
 function contentBlocks(content: unknown): readonly Record<string, unknown>[] {
@@ -404,6 +408,7 @@ function translateRecord(
       const filePath =
         trimNonEmpty(input.file_path) ?? trimNonEmpty(input.notebook_path);
       state.answered = false;
+      state.toolsReturned = false;
       state.turnClosed = false;
       state.openTools.set(toolUseId, {
         toolName,
@@ -470,6 +475,7 @@ function translateRecord(
     startSession();
     const open = state.openTools.get(toolUseId);
     state.openTools.delete(toolUseId);
+    state.toolsReturned = true;
     const failed = block.is_error === true;
     const toolName = open?.toolName ?? 'unknown_tool';
     const outputText = joinText(block.content);
@@ -574,9 +580,10 @@ function translateRecord(
     originKind !== undefined &&
     NON_HUMAN_ORIGINS.has(originKind) &&
     !(text && isRelayedUserMessage(text));
-  if (isRelay && !raw.isCompactSummary && state.titled) {
+  if (isRelay && !raw.isCompactSummary && (state.titled || state.started)) {
     // O agente volta a trabalhar, mas ninguém digitou um novo pedido.
     state.answered = false;
+    state.toolsReturned = false;
     state.turnClosed = false;
     const peerId = trimNonEmpty(origin.senderTaskId);
     // A entrega final já está na conversa do próprio subagente.
@@ -600,7 +607,8 @@ function translateRecord(
     return events;
   }
   if (
-    (raw.isMeta === true && originKind !== 'task-notification') ||
+    // Um aviso interno só é pedido quando repassa o que a pessoa escreveu.
+    (raw.isMeta === true && !(text && isRelayedUserMessage(text))) ||
     raw.isCompactSummary === true
   ) {
     return events;
@@ -621,6 +629,7 @@ function translateRecord(
   // Um novo prompt encerra chamadas deixadas em aberto por um turno interrompido.
   state.openTools.clear();
   state.answered = false;
+  state.toolsReturned = false;
   state.turnClosed = false;
   state.failed = false;
   const title =

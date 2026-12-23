@@ -109,6 +109,7 @@ import type {
   ListSessionsUseCase,
   QueryEventsUseCase,
 } from '../core/use-cases/query-events';
+import type { CaptureLog } from '../infrastructure/diagnostics/capture-log';
 import { INTEGRATION_CHANNELS, IPC_CHANNELS } from '../shared/ipc/channels';
 import type {
   ExportHistoryProjectJsonResponse,
@@ -351,6 +352,7 @@ export interface IpcHandlersDependencies {
     relativePath: string,
   ) => ProjectFileDiff | Promise<ProjectFileDiff>;
   readonly watchers?: WatcherCoordinator;
+  readonly captureLog?: CaptureLog;
   readonly harnessAdapters?: readonly HarnessAdapterPort[];
   readonly findProjectById?: (projectId: string) => ProjectRecord | null;
   readonly findIntegration?: (
@@ -1022,7 +1024,9 @@ export function registerIpcHandlers(
           deps.watchers?.watchProject(project);
           return {
             ok: true,
-            data: adapter.syncProject(project),
+            data: deps.captureLog
+              ? deps.captureLog(adapter.id, () => adapter.syncProject(project))
+              : adapter.syncProject(project),
           };
         },
       );
