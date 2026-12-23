@@ -82,15 +82,7 @@ Prioridade: validar funcionamento real antes de investir no acabamento visual.
 - [ ] Decidir a captura contínua com a interface fechada.
 **Saída:** distribuição estável.
 
-## Fase 9 — Handoff entre harnesses
-Uma ferramenta planeja, outra implementa e outra revisa, com devolução quando necessário. Desenho, decisões em aberto e etapas em [cross-harness-handoff.md](cross-harness-handoff.md).
-- [ ] ADR que revê o limite de não iniciar sessões.
-- [ ] Domínio, estados e limites.
-- [ ] Persistência e pacote em Markdown.
-- [ ] Despacho para Claude Code e Codex.
-- [ ] IPC e correlação de sessões.
-- [ ] Regras, fila, aprovação e aresta no grafo.
-- [ ] Revisão com devolução.
-**Saída:** uma cadeia completa entre ferramentas diferentes, aprovada pela pessoa e visível no grafo.
+## Fase 9 — Handoff entre harnesses (arquivada)
+Arquivada em 2026-12-23, sem código nesta base (DEC-025). A ideia original está em [cross-harness-handoff.md](cross-harness-handoff.md). O produto continua sem iniciar sessões.
 
 Não avançar por estética enquanto a captura e os contratos da fase anterior não forem demonstráveis.

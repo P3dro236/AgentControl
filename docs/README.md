@@ -5,8 +5,7 @@ Mapa da documentação do produto. Para começar, leia [AGENTS.md](../AGENTS.md)
 ## Produto
 - [Visão e requisitos](product/vision-and-requirements.md)
 - [Roadmap](product/roadmap.md)
-- [Handoff entre harnesses (planejado)](product/cross-harness-handoff.md)
-- [Plano de execução do orquestrador entre harnesses (planejado)](product/cross-harness-orchestration-plan.md)
+- [Handoff entre harnesses (arquivado)](product/cross-harness-handoff.md)
 - [Pendências e itens adiados](product/pending.md)
 
 ## Arquitetura

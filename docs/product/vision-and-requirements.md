@@ -70,7 +70,7 @@ Agent Control é um aplicativo desktop local para observar harnesses, representa
 - IA pode editar documentos e skills a partir de instrução natural.
 
 ## Não objetivos
-- Iniciar sessões ou enviar tarefas aos harnesses. Este limite vale hoje. A Fase 9 propõe revê-lo com o [handoff entre harnesses](cross-harness-handoff.md), mediante novo ADR.
+- Iniciar sessões ou enviar tarefas aos harnesses. O [handoff entre harnesses](cross-harness-handoff.md), que propunha rever este limite, foi arquivado.
 - Aprovação, política de execução ou gestão de permissões próprias.
 - Substituir a segurança do harness.
 - Serviço remoto, conta, telemetria, sync ou colaboração.

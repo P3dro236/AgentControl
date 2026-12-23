@@ -25,7 +25,7 @@ O detalhe de cada entrega está em [IMPLEMENTATION_HISTORY.md](IMPLEMENTATION_HI
 | Troca da pasta de um projeto sem perder o histórico | Pronto | [activity.md](logs/activity.md) |
 | Interface em português e inglês, temas escuro e claro | Pronto | [DESIGN_SYSTEM.md](design/DESIGN_SYSTEM.md) |
 | Instalador, ZIP e portátil para Windows x64 | Pronto, sem assinatura e sem release publicada | [development-and-build.md](../docs/operations/development-and-build.md) |
-| Handoff entre harnesses | **Planejado, nada implementado** | [cross-harness-handoff.md](../docs/product/cross-harness-handoff.md) |
+| Handoff entre harnesses | Arquivado, nada implementado | [cross-harness-handoff.md](../docs/product/cross-harness-handoff.md) |
 
 O preload expõe 71 canais de chamada e 1 de eventos (`src/shared/ipc/channels.ts`). As dependências de execução são só `react` e `react-dom`.
 
