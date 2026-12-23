@@ -1,22 +1,22 @@
-# Estratégia de Testes
+# Testing Strategy
 
-## Prioridade
-Integridade da captura e do modelo de eventos antes de fidelidade visual.
+## Priority
+Integrity of the capture and the event model before visual fidelity.
 
-## Unitários
-Parsers, schema canônico, deduplicação, ordenação, correlação, projeção do grafo, classificação de fidelidade, filtros, operações de contexto/skills e caminhos multiplataforma.
+## Unit
+Parsers, canonical schema, deduplication, ordering, correlation, graph projection, fidelity classification, filters, context/skills operations and cross-platform paths.
 
-## Integração
-Leitura incremental, retomada por cursor, persistência, file watcher, associação projeto/sessão, editor preservando Markdown, credential store, execução de comandos no terminal e **testes de volume** do histórico analítico (milhares de eventos/sessões em SQLite real, busca com escape de `LIKE`, truncamento explícito, exportação em streaming e exclusão transacional sem órfãos).
+## Integration
+Incremental reading, cursor resume, persistence, file watcher, project/session association, editor preserving Markdown, credential store, running commands in the terminal and **volume tests** of the analytical history (thousands of events/sessions in real SQLite, search with `LIKE` escaping, explicit truncation, streaming export and transactional deletion without orphans).
 
-## Contrato de adaptadores
-Usar fixtures reais anonimizadas ou formatos oficialmente documentados. Cobrir eventos desconhecidos, campos ausentes, versões futuras, logs truncados, duplicatas, timestamps fora de ordem e sessão observada tardiamente. Não inventar suporte.
+## Adapter contract
+Use real anonymized fixtures or officially documented formats. Cover unknown events, missing fields, future versions, truncated logs, duplicates, out-of-order timestamps and sessions observed late. Do not invent support.
 
 ## UI
-Estados vazio/ativo/concluído; grafo com muitos nós; mensagens de ida/volta; painel lateral; histórico; seletor de visualização; editor visual/Raw; teclado/foco; movimento reduzido.
+Empty/active/completed states; graph with many nodes; messages both ways; side panel; history; visualization selector; visual/Raw editor; keyboard/focus; reduced motion.
 
-## Multiplataforma
-Build e testes em Windows/Linux. Validar caminhos, permissões, watchers e credenciais.
+## Cross-platform
+Build and tests on Windows/Linux. Validate paths, permissions, watchers and credentials.
 
-## Aceitação
-Integração só é funcional após capturar execução real e representar fielmente as relações fornecidas pelo harness.
+## Acceptance
+An integration is only functional after it captures a real run and faithfully represents the relationships the harness provides.

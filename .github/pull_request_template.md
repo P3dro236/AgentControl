@@ -1,13 +1,13 @@
-## Problema
+## Problem
 
-## O que mudou
+## What changed
 
-## Como testar
+## How to test
 
-## Verificações
+## Checks
 
-- [ ] `npm run lint`, `npm run typecheck`, `npm run test` e `npm run build`
-- [ ] Textos de interface em `pt-BR` e `en-US`
-- [ ] Documentação do tema atualizada
-- [ ] Sem segredos, dados pessoais ou caminhos da minha máquina
-- [ ] Imagem de antes e depois, se a mudança for visual
+- [ ] `npm run lint`, `npm run typecheck`, `npm run test` and `npm run build`
+- [ ] Interface text in `pt-BR` and `en-US`
+- [ ] Topic documentation updated
+- [ ] No secrets, personal data or paths from my machine
+- [ ] Before and after image, if the change is visual

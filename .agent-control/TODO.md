@@ -13,11 +13,6 @@ Somente o que está aberto. O que já foi entregue está em [IMPLEMENTATION_HIST
 - [ ] Decidir a captura contínua com a interface fechada: bandeja ou apenas retomada por cursor.
 - [ ] Correlacionar delegações quando a ferramenta não fornecer IDs.
 
-## Fase 9 — Handoff entre harnesses
-
-- [ ] Registrar o ADR que revê o limite "não iniciar sessões nem enviar tarefas" (DEC-020).
-- [ ] Seguir as etapas de [cross-harness-orchestration-plan.md](../docs/product/cross-harness-orchestration-plan.md), começando pela etapa 0.
-
 ## Isolamento e diagnóstico
 
 - [ ] Fazer `AGENT_CONTROL_DATA_DIR` isolar também o `userData` e a trava de instância (`src/main/index.ts`, `src/main/bootstrap.ts`).

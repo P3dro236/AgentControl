@@ -1,27 +1,26 @@
-# Pendências e Itens Adiados
+# Pending and Deferred Items
 
-O trabalho aberto está no [roadmap](roadmap.md) e em [TODO.md](../../.agent-control/TODO.md). Aqui ficam os itens adiados e os limites do produto.
+Open work is in the [roadmap](roadmap.md) and in [TODO.md](../../.agent-control/TODO.md) (in Portuguese). This page holds the deferred items and the limits of the product.
 
-## Adiados ou fora do escopo
-| Item | Estado |
+## Deferred or out of scope
+| Item | State |
 |---|---|
-| Métricas de desempenho das skills | Adiado |
-| Replay animado de sessões antigas | Fora do escopo |
-| Interface mobile | Fora do escopo |
-| Terminal geral de agentes | Fora do escopo; terminal de skills permanece |
-| Gestão de permissões dos harnesses | Fora do escopo |
-| Backend, conta, telemetria, sincronização ou colaboração remota | Fora do escopo |
-| Iniciar sessões ou enviar tarefas aos harnesses | Fora do escopo hoje; em revisão na [Fase 9](cross-harness-handoff.md) |
+| Skill performance metrics | Deferred |
+| Animated replay of old sessions | Out of scope |
+| Mobile interface | Out of scope |
+| General agent terminal | Out of scope; the skills terminal remains |
+| Managing harness permissions | Out of scope |
+| Backend, account, telemetry, sync or remote collaboration | Out of scope |
+| Starting sessions or sending tasks to harnesses | Out of scope; the [cross-harness handoff](cross-harness-handoff.md) was archived |
 
-## Decisões técnicas abertas
-- Captura contínua com a interface fechada.
-- Correlação de delegação quando faltarem IDs nativos.
-- Pontos em aberto do [handoff entre harnesses](cross-harness-handoff.md).
+## Open technical decisions
+- Continuous capture with the interface closed.
+- Correlating delegation when native IDs are missing.
 
-## Regras
-1. Não presumir suporte sem evidência.
-2. Fazer prova técnica antes de escolher dependência estrutural.
-3. Registrar decisões relevantes em ADR.
-4. Marcar eventos ausentes como indisponíveis.
-5. Rotular inferências e preservar proveniência.
-6. Não incluir item adiado sem decisão explícita.
+## Rules
+1. Do not assume support without evidence.
+2. Do a technical proof before choosing a structural dependency.
+3. Record relevant decisions in an ADR.
+4. Mark missing events as unavailable.
+5. Label inferences and preserve provenance.
+6. Do not include a deferred item without an explicit decision.

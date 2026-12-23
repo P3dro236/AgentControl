@@ -1,29 +1,29 @@
-# Privacidade e Limites de Confiança
+# Privacy and Trust Boundaries
 
 ## Local-first
-Sem conta, backend hospedado, telemetria, sincronização ou envio de dados de monitoramento a servidor próprio. Monitoramento deve funcionar offline após configurar o harness.
+No account, hosted backend, telemetry, sync or sending of monitoring data to a server of our own. Monitoring must work offline after the harness is configured.
 
-## Exceção: IA externa
-Geração/edição por API envia os dados selecionados ao provedor. Portanto, não se deve prometer processamento exclusivamente local.
+## Exception: external AI
+Generation/editing through an API sends the selected data to the provider. Exclusively local processing must therefore not be promised.
 
-Requisitos:
-- identificar provedor e modelo;
-- mostrar conteúdo/escopo que será enviado;
-- enviar apenas contexto necessário;
-- permitir cancelar;
-- não enviar histórico completo por padrão;
-- nunca registrar chave em logs.
+Requirements:
+- identify the provider and model;
+- show the content/scope that will be sent;
+- send only the context that is needed;
+- allow canceling;
+- do not send the full history by default;
+- never write a key to logs.
 
-> A implementação do gateway HTTPS no processo principal (allowlist fixa de origens, `store: false`, divulgação do payload textual exato, `confirmed: true`, limite de `1 MB` e cancelamento via `AbortController`) está detalhada em [ADR-0011](../decisions/ADR-0011-ai-gateway-questionnaire-and-transparency.md).
+> The implementation of the HTTPS gateway in the main process (fixed origin allowlist, `store: false`, disclosure of the exact text payload, `confirmed: true`, `1 MB` limit and cancellation through `AbortController`) is detailed in [ADR-0011](../decisions/ADR-0011-ai-gateway-questionnaire-and-transparency.md).
 
-## Credenciais
-Usar armazenamento seguro nativo do sistema operacional. Preferências guardam somente referência, nunca segredo em texto puro. Implementação via `electron.safeStorage` (IPC write-only) detalhada em [ADR-0010](../decisions/ADR-0010-skills-library-terminal-and-credentials.md).
+## Credentials
+Use the operating system's native secure storage. Preferences keep only a reference, never a secret in plain text. The implementation through `electron.safeStorage` (write-only IPC) is detailed in [ADR-0010](../decisions/ADR-0010-skills-library-terminal-and-credentials.md).
 
-## Conteúdo sensível
-Usuário pode ocultar argumentos/resultados. Aplicar filtro antes da persistência quando configurado. Segredos em formatos conhecidos (chaves de API, tokens, chaves privadas, senhas em endereços e variáveis) são sempre ocultados antes de gravar, em todos os perfis ([ADR-0014](../decisions/ADR-0014-transcripts-as-primary-source-and-real-time-capture.md)). O reconhecimento é por formato e não cobre todo segredo possível; eventos gravados antes dessa regra não são alterados.
+## Sensitive content
+The user can hide arguments/results. Apply the filter before persistence when configured. Secrets in known formats (API keys, tokens, private keys, passwords in addresses and variables) are always hidden before writing, in every profile ([ADR-0014](../decisions/ADR-0014-transcripts-as-primary-source-and-real-time-capture.md)). Recognition is based on format and does not cover every possible secret; events recorded before this rule are not changed.
 
 ## Terminal
-Terminal real executa comandos locais com privilégios do usuário. Não alegar sandbox própria. Mostrar comando e origem. Skills externas não são validadas automaticamente na primeira versão; instalação é responsabilidade do usuário.
+The real terminal runs local commands with the user's privileges. Do not claim a sandbox of our own. Show the command and its origin. External skills are not validated automatically in the first version; installing them is the user's responsibility.
 
 ## Harness
-Não alterar permissões, políticas ou aprovações. Mostrar alterações antes de aplicar e pedir autorização. Logs e conteúdo de agentes são dados não confiáveis, nunca instruções para o próprio Agent Control. Não executar comandos encontrados em logs.
+Do not change permissions, policies or approvals. Show changes before applying them and ask for authorization. Logs and agent content are untrusted data, never instructions for Agent Control itself. Do not run commands found in logs.

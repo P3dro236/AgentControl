@@ -1,12 +1,12 @@
-# Agent Control — desenvolvimento
+# Agent Control — development
 
-Esta é a branch `staging`, onde as mudanças se encontram antes de ir para a `main`. Este README é para quem vai mexer no código. Para conhecer, instalar e usar o aplicativo, veja o [README da `main`](https://github.com/P3dro236/AgentControl/blob/main/README.md).
+This is the `staging` branch, where changes come together before they reach `main`. This README is for people who want to work on the code. To learn about, install and use the app, see the [README on `main`](https://github.com/P3dro236/AgentControl/blob/main/README.md).
 
-O Agent Control é um aplicativo desktop local que mostra o que agentes de programação fazem. Ele lê os registros do Antigravity, do Claude Code e do Codex, converte tudo para um evento canônico e projeta o resultado em um grafo.
+Agent Control is a local desktop app that shows what coding agents do. It reads the records of Antigravity, Claude Code and Codex, converts everything into one canonical event and projects the result onto a graph.
 
-## Rodar
+## Run it
 
-Requer Node.js 22.15 ou mais recente e Git. Não precisa de compilador C++ nem Rust.
+You need Node.js 22.15 or later and Git. No C++ or Rust compiler is required.
 
 ```bash
 git clone https://github.com/P3dro236/AgentControl.git
@@ -16,7 +16,7 @@ npm install
 npm run dev
 ```
 
-Antes de abrir um pull request:
+Before you open a pull request:
 
 ```bash
 npm run lint
@@ -25,104 +25,91 @@ npm run test
 npm run build
 ```
 
-O fluxo completo está em [CONTRIBUTING.md](CONTRIBUTING.md). Os scripts de empacotamento e as variáveis de ambiente estão em [development-and-build.md](docs/operations/development-and-build.md).
+The full workflow is in [CONTRIBUTING.md](CONTRIBUTING.md). Packaging scripts and environment variables are in [development-and-build.md](docs/operations/development-and-build.md).
 
-**Usa um agente de IA?** [AGENTS.md](AGENTS.md) traz o contexto inicial: mapa do código, regras e padrão de escrita. O `CLAUDE.md` o importa para o Claude Code.
+**Using an AI agent?** [AGENTS.md](AGENTS.md) has the starting context: code map, rules and writing style. `CLAUDE.md` imports it for Claude Code.
 
-## Como funciona
+## How it works
 
 ```mermaid
 flowchart LR
-    H["Registros do Antigravity, Claude Code e Codex"] --> A["Adaptadores"]
-    F["Arquivos do projeto"] --> O["Observador"]
-    A --> E["Evento canônico"]
+    H["Antigravity, Claude Code and Codex records"] --> A["Adapters"]
+    F["Project files"] --> O["Watcher"]
+    A --> E["Canonical event"]
     O --> E
-    E --> M["Máscara de segredos e deduplicação"]
-    M --> D[("SQLite local")]
-    D --> P["Projeção do grafo e do histórico"]
-    P -->|IPC tipado| U["Interface React"]
+    E --> M["Secret masking and deduplication"]
+    M --> D[("Local SQLite")]
+    D --> P["Graph and history projection"]
+    P -->|Typed IPC| U["React interface"]
 ```
 
-| Quero mexer em | Comece por |
+| I want to change | Start with |
 |---|---|
-| Leitura de uma ferramenta | `src/adapters/harness/` e [adapters.md](docs/integrations/adapters.md) |
-| Regras de negócio | `src/core/domain/` e `src/core/use-cases/` |
-| Grafo | `src/core/domain/session-graph.ts` e `src/modules/graph/` |
-| Banco | `src/infrastructure/persistence/` |
-| Comunicação com a interface | `src/shared/ipc/`, `src/main/ipc-handlers.ts` e `src/preload/index.ts` |
-| Telas | `src/modules/` e `src/app/styles/` |
-| Traduções | `src/shared/i18n/` |
+| How a tool is read | `src/adapters/harness/` and [adapters.md](docs/integrations/adapters.md) |
+| Business rules | `src/core/domain/` and `src/core/use-cases/` |
+| The graph | `src/core/domain/session-graph.ts` and `src/modules/graph/` |
+| The database | `src/infrastructure/persistence/` |
+| Communication with the interface | `src/shared/ipc/`, `src/main/ipc-handlers.ts` and `src/preload/index.ts` |
+| Screens | `src/modules/` and `src/app/styles/` |
+| Translations | `src/shared/i18n/` |
 
-As decisões de arquitetura estão nos [ADRs](docs/README.md#decisões).
+Architecture decisions are recorded in the [ADRs](docs/README.md#decisions).
 
-## Consumo por agente e loops
+## Usage per agent and loops
 
-![Fluxograma com tokens e custo em cada agente e o painel Consumo com dois possíveis loops](docs/assets/screenshots/usage-loops.png)
+![Graph with tokens and cost on each agent, and the Usage panel with two suspected loops](docs/assets/screenshots/usage-loops.png)
 
-O aplicativo mostra quantos tokens cada agente e cada passo gastaram e aponta trechos repetitivos, como o mesmo arquivo editado várias vezes com o mesmo erro. As imagens usam projetos e preços fictícios.
+The app shows how many tokens each agent and each step used, and points out repetitive stretches, such as the same file edited several times with the same error. The images use made-up projects and prices.
 
-- O painel aberto no fluxograma mostra só aquela sessão. A aba **Consumo** mostra o total, por período e por projeto.
-- O número em destaque são os tokens novos. O contexto relido do cache aparece à parte, porque cresce com o tamanho da conversa e não com o pedido.
-- O consumo vem dos registros que as ferramentas já gravam. Sem esse dado, a sessão mostra "sem dado".
-- O custo é sempre estimado e só aparece depois que você cadastra os preços em **Opções > Consumo e Loops**. O aplicativo não traz preços.
-- Os limites dos loops são editáveis no mesmo lugar.
+- The panel opened from the graph covers only that session. The **Usage** tab shows the total, by period and by project.
+- The headline number is new tokens. Context re-read from the cache is shown separately, because it grows with the length of the conversation and not with the request.
+- Usage comes from the records the tools already write. Without that data, the session shows "no data".
+- Cost is always an estimate and only appears after you enter prices in **Settings > Usage and Loops**. The app does not ship with prices.
+- The loop thresholds can be edited in the same place.
 
-![Aba Consumo com o total de sete dias, um gráfico por dia e a divisão por ferramenta, modelo e projeto](docs/assets/screenshots/usage-total.png)
+![Usage tab with the seven-day total, a chart per day and the breakdown by tool, model and project](docs/assets/screenshots/usage-total.png)
 
-As regras estão no [ADR-0015](docs/decisions/ADR-0015-token-usage-and-loop-detection.md). O código começa em `src/core/domain/session-usage.ts` e `src/core/domain/loop-detection.ts`.
+The rules are in [ADR-0015](docs/decisions/ADR-0015-token-usage-and-loop-detection.md). The code starts in `src/core/domain/session-usage.ts` and `src/core/domain/loop-detection.ts`.
 
-## O que falta fazer
+## What is left to do
 
-### Boas primeiras contribuições
+### Good first contributions
 
-| Tarefa | Onde |
+| Task | Where |
 |---|---|
-| Apagar o arquivo temporário quando o fechamento falhar na exportação | `src/infrastructure/filesystem/safe-export-writer.ts` |
-| Cobrir symlinks e diretórios no observador de arquivos | `tests/node/file-observer.test.ts` |
-| Cobrir entrada fechada e corte do buffer do terminal | `tests/node/skills-terminal-runner.test.ts` |
-| Traduzir o resumo "Delegação: ..." quando o aplicativo está em inglês | `src/core/domain/session-graph.ts` |
-| Revisar os textos em inglês | `src/shared/i18n/en-US.ts` |
+| Delete the temporary file when closing it fails during an export | `src/infrastructure/filesystem/safe-export-writer.ts` |
+| Cover symlinks and directories in the file watcher | `tests/node/file-observer.test.ts` |
+| Cover closed input and buffer truncation in the terminal | `tests/node/skills-terminal-runner.test.ts` |
+| Translate the "Delegação: ..." summary when the app is in English | `src/core/domain/session-graph.ts` |
+| Review the English interface text | `src/shared/i18n/en-US.ts` |
 
-### Frentes maiores
+### Larger efforts
 
-| Tarefa | Onde |
+| Task | Where |
 |---|---|
-| Pacotes para Linux (`AppImage` e `.deb`) | `electron-builder.yml` |
-| Verificação automática dos pull requests no Windows e no Linux | `.github/workflows/`, ainda não existe |
-| Dividir o arquivo de canais IPC por domínio | `src/main/ipc-handlers.ts` |
-| Isolar por completo o perfil usado em testes | `src/main/index.ts` e `src/main/bootstrap.ts` |
-| Adaptador para outra ferramenta | [Criar um adaptador](docs/integrations/adapters.md#criar-um-adaptador) |
-| Handoff entre ferramentas | [Próxima fase](#próxima-fase-ias-trabalhando-juntas) |
+| Linux packages (`AppImage` and `.deb`) | `electron-builder.yml` |
+| Automatic pull request checks on Windows and Linux | `.github/workflows/`, which does not exist yet |
+| Split the IPC channel file by domain | `src/main/ipc-handlers.ts` |
+| Fully isolate the profile used in tests | `src/main/index.ts` and `src/main/bootstrap.ts` |
+| Adapter for another tool | [Create an adapter](docs/integrations/adapters.md#create-an-adapter) |
 
-A lista completa está em [TODO.md](.agent-control/TODO.md).
+The full list is in [TODO.md](.agent-control/TODO.md) (in Portuguese).
 
-## O que falta testar
+## What is left to test
 
-- **Aplicativo empacotado no Linux:** caminhos, observador de arquivos, terminal, encerramento de processos e cofre de credenciais.
-- **Codex com registros antigos:** o formato é suportado a partir de implementações de terceiros, sem execução real.
-- **Claude Code:** interrupção, erros de API e resultados do modo de planejamento.
-- **Versões novas das ferramentas:** o formato dos registros é interno a elas e pode mudar. As versões verificadas estão em [claude-code.md](docs/integrations/claude-code.md) e [codex.md](docs/integrations/codex.md).
-- **Consumo e loops:** sessões reais e longas das três ferramentas, para ajustar os limites padrão.
-- **Acessibilidade:** uso com leitor de tela.
+- **Packaged app on Linux:** paths, file watcher, terminal, process shutdown and credential vault.
+- **Codex with old records:** the format is supported based on third-party implementations, without a real run.
+- **Claude Code:** interruption, API errors and plan mode results.
+- **New versions of the tools:** the record format is internal to them and can change. The verified versions are in [claude-code.md](docs/integrations/claude-code.md) and [codex.md](docs/integrations/codex.md).
+- **Usage and loops:** long, real sessions of the three tools, to tune the default thresholds.
+- **Accessibility:** use with a screen reader.
 
-Se algo falhar, abra uma [issue](https://github.com/P3dro236/AgentControl/issues) com o sistema, a versão da ferramenta e os passos. Não cole transcripts reais sem remover dados pessoais e chaves.
+If something fails, open an [issue](https://github.com/P3dro236/AgentControl/issues) with your system, the tool version and the steps. Do not paste real transcripts without removing personal data and keys.
 
-## Próxima fase: IAs trabalhando juntas
+## Roadmap
 
-Hoje o aplicativo observa. A ideia da Fase 9 é ele também passar o trabalho de uma ferramenta para outra:
+The order of the phases is in the [roadmap](docs/product/roadmap.md). The [handoff between tools](docs/product/cross-harness-handoff.md) (in Portuguese) was archived: the app observes and does not start sessions.
 
-```mermaid
-flowchart LR
-    P["IA 1 planeja"] --> I["IA 2 implementa"]
-    I --> R["IA 3 revisa"]
-    R -->|correções| I
-    R -->|aprovado| F["Concluído"]
-```
-
-**Nada disso está implementado.** O desenho, os riscos, as decisões em aberto e as etapas estão em [cross-harness-handoff.md](docs/product/cross-harness-handoff.md). O primeiro passo é um ADR, porque hoje o produto se compromete a não iniciar sessões. Se quiser discutir o desenho, comece por uma issue.
-
-O restante do plano está no [roadmap](docs/product/roadmap.md).
-
-## Licença
+## License
 
 [MIT](LICENSE)

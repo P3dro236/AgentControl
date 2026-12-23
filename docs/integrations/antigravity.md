@@ -1,38 +1,38 @@
-# Integração Antigravity
+# Antigravity Integration
 
-Antigravity é a primeira integração real do Agent Control. A prova técnica concluída na Fase 2 confirmou o suporte via **Lifecycle Hooks** (`<projectRoot>/.agents/hooks.json`) e **Transcripts locais** (`~/.gemini/{antigravity,antigravity-cli,antigravity-ide}/brain/<conversation-id>/.system_generated/logs/transcript.jsonl`), registrados em [ADR-0006](../decisions/ADR-0006-antigravity-integration.md).
+Antigravity is the first real Agent Control integration. The technical proof completed in Phase 2 confirmed support through **Lifecycle Hooks** (`<projectRoot>/.agents/hooks.json`) and **local transcripts** (`~/.gemini/{antigravity,antigravity-cli,antigravity-ide}/brain/<conversation-id>/.system_generated/logs/transcript.jsonl`), recorded in [ADR-0006](../decisions/ADR-0006-antigravity-integration.md).
 
-## Estratégia
-1. Detectar diretórios de instalação em `~/.gemini/{antigravity,antigravity-cli,antigravity-ide,config}` (ignorando symlinks).
-2. Inspecionar capacidades reais declaradas.
-3. Gerar preview das alterações (`.agents/hooks.json`, backup `.bak` quando aplicável, script coletor no diretório de dados do Agent Control e regra opcional no perfil `Diagnóstico`).
-4. Exibir aviso sobre impacto em tokens quando aplicável e solicitar **autorização explícita**.
-5. Gravar a chave `"agent-control-observer"` em `.agents/hooks.json` preservando demais hooks do usuário, sem alterar permissões ou políticas do harness.
-6. Ler incrementalmente o stream de hooks (`<dataDir>/streams/<projectId>/antigravity-hooks.jsonl`) e os transcripts associados ao `rootPath` do projeto usando cursores persistidos no SQLite.
-7. Normalizar eventos para o modelo canônico e registrar o consumo de cada resposta (`input_tokens`, `cache_read_tokens` e `output_tokens`), quando o transcript o informa ([ADR-0015](../decisions/ADR-0015-token-usage-and-loop-detection.md)).
-8. Manter captura com a UI fechada via execução direta do coletor pelo próprio Antigravity, retomando a leitura por cursor ao reabrir o app.
+## Strategy
+1. Detect installation directories in `~/.gemini/{antigravity,antigravity-cli,antigravity-ide,config}` (ignoring symlinks).
+2. Inspect the real capabilities declared.
+3. Generate a preview of the changes (`.agents/hooks.json`, `.bak` backup when applicable, collector script in the Agent Control data directory and an optional rule in the `Diagnostic` profile).
+4. Show a warning about the token impact when applicable and ask for **explicit authorization**.
+5. Write the `"agent-control-observer"` key to `.agents/hooks.json` while preserving the user's other hooks, without changing the harness's permissions or policies.
+6. Incrementally read the hook stream (`<dataDir>/streams/<projectId>/antigravity-hooks.jsonl`) and the transcripts associated with the project's `rootPath`, using cursors persisted in SQLite.
+7. Normalize events to the canonical model and record the usage of each response (`input_tokens`, `cache_read_tokens` and `output_tokens`) when the transcript reports it ([ADR-0015](../decisions/ADR-0015-token-usage-and-loop-detection.md)).
+8. Keep capturing with the UI closed, because Antigravity itself runs the collector directly, and resume reading by cursor when the app reopens.
 
-## Eventos capturados
-Sessões (`SessionStart`, `Stop`, `USER_INPUT` no passo 0), agentes/subagentes e delegações (`invoke_subagent`), respostas em texto (`PLANNER_RESPONSE`), mensagens enviadas/recebidas (`send_message`, `[Message] sender=<uuid>`), ferramentas e resultados (`PLANNER_RESPONSE` + `MODEL:GENERIC`, ligados pelo número do passo; `PreToolUse` e `PostToolUse` só quando não há transcript), término de comandos em segundo plano (`[Message] sender=<id>/task-N`), fases (`enter_plan_mode`, `exit_plan_mode`), comandos e arquivos modificados (`write_file`, `edit_file`).
+## Captured events
+Sessions (`SessionStart`, `Stop`, `USER_INPUT` at step 0), agents/subagents and delegations (`invoke_subagent`), text responses (`PLANNER_RESPONSE`), messages sent/received (`send_message`, `[Message] sender=<uuid>`), tools and results (`PLANNER_RESPONSE` + `MODEL:GENERIC`, linked by step number; `PreToolUse` and `PostToolUse` only when there is no transcript), completion of background commands (`[Message] sender=<id>/task-N`), phases (`enter_plan_mode`, `exit_plan_mode`), commands and modified files (`write_file`, `edit_file`).
 
-## Perfis de detalhe validados
-- **Essencial (`essential`):** status, agentes/subagentes, delegações, ferramentas (sem payloads), fases e arquivos; mensagens com `visibility: 'metadata-only'`. **Impacto em tokens:** nenhum (leitura passiva).
-- **Detalhado (`detailed`):** inclui resumos truncados de mensagens (`visibility: 'summary'`) e entradas/saídas resumidas de ferramentas. **Impacto em tokens:** nenhum (leitura passiva).
-- **Diagnóstico (`diagnostic`):** payloads completos disponíveis (com limite de segurança), eventos `PreInvocation`/`PostInvocation` e opção de instalar `.agents/rules/agent-control-observability.md`. **Impacto em tokens:** a regra opcional consome parte do orçamento de regras do Antigravity (`20.000` tokens); aviso explícito exibido antes da ativação.
+## Validated detail profiles
+- **Essential (`essential`):** status, agents/subagents, delegations, tools (without payloads), phases and files; messages with `visibility: 'metadata-only'`. **Token impact:** none (passive reading).
+- **Detailed (`detailed`):** adds truncated message summaries (`visibility: 'summary'`) and summarized tool inputs/outputs. **Token impact:** none (passive reading).
+- **Diagnostic (`diagnostic`):** full available payloads (with a safety limit), `PreInvocation`/`PostInvocation` events and the option to install `.agents/rules/agent-control-observability.md`. **Token impact:** the optional rule uses part of Antigravity's rule budget (`20,000` tokens); an explicit warning is shown before it is enabled.
 
-## Sessões em andamento
-O projeto de cada conversa vem da pasta registrada em `~/.gemini/<produto>/conversation_summaries.db`, aberto somente para leitura. Sem registro, vale a citação do `rootPath` no início do transcript, com fronteira exata de caminho. Pastas anteriores do projeto também contam. Quando o início (`step_index: 0` / `SessionStart`) não puder ser reconstruído, a sessão é marcada como `observedLate: true`.
+## Sessions in progress
+The project of each conversation comes from the folder recorded in `~/.gemini/<product>/conversation_summaries.db`, opened read-only. Without a record, a mention of the `rootPath` at the start of the transcript counts, with an exact path boundary. The project's previous folders count too. When the start (`step_index: 0` / `SessionStart`) cannot be reconstructed, the session is marked `observedLate: true`.
 
-## Manutenção dos arquivos
-- O coletor é regravado quando a versão do aplicativo muda. O stream de hooks é trocado ao passar de 8 MB, depois de lido.
-- Ao trocar a pasta do projeto, os hooks vão para a nova e saem da antiga. A ativação falha se a pasta não existir.
-- A remoção apaga a chave, a regra, o coletor, o stream, a cópia `.bak` quando igual ao arquivo restaurado e as pastas que ficarem vazias.
-- Os hooks dependem do Node.js. Sem ele a pré-visualização avisa: a captura continua, mas o fim da sessão é inferido após 2 minutos.
+## File maintenance
+- The collector is rewritten when the app version changes. The hook stream is replaced after it passes 8 MB, once it has been read.
+- When the project folder changes, the hooks move to the new one and leave the old one. Activation fails if the folder does not exist.
+- Removal deletes the key, the rule, the collector, the stream, the `.bak` copy when it equals the restored file, and any folders left empty.
+- The hooks depend on Node.js. Without it the preview shows a warning: capture continues, but the end of the session is inferred after 2 minutes.
 
-## Aceitação
-- Captura sessão real/fixture anonimizada sem eventos inventados.
-- Distingue agentes/subagentes quando IDs existirem.
-- Mostra ida e resposta (`agent.message.sent` / `agent.message.received`).
-- Associa ferramenta ao agente quando houver vínculo explícito.
-- Persiste após fechar/reabrir e retoma leitura por cursor sem duplicatas.
-- Expõe campos indisponíveis com clareza. Sem consumo no transcript, a sessão mostra "sem dado".
+## Acceptance
+- Captures a real session/anonymized fixture without invented events.
+- Tells agents and subagents apart when IDs exist.
+- Shows the request and the response (`agent.message.sent` / `agent.message.received`).
+- Associates a tool with the agent when there is an explicit link.
+- Persists after closing/reopening and resumes reading by cursor without duplicates.
+- Exposes unavailable fields clearly. Without usage in the transcript, the session shows "no data".

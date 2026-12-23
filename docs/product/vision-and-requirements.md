@@ -1,84 +1,84 @@
-# Visão e Requisitos
+# Vision and Requirements
 
-## Problema
-Execuções de agentes de programação ficam fragmentadas entre interfaces e logs. É difícil acompanhar delegações, mensagens de ida e volta, ferramentas e arquivos alterados. Instruções importantes também se perdem entre sessões.
+## Problem
+Coding agent runs are scattered across interfaces and logs. It is hard to follow delegations, messages back and forth, tools and changed files. Important instructions also get lost between sessions.
 
-## Proposta
-Agent Control é um aplicativo desktop local para observar harnesses, representar execuções em fluxogramas, manter memória operacional em Markdown e gerenciar skills.
+## Proposal
+Agent Control is a local desktop app to observe harnesses, represent runs as graphs, keep operational memory in Markdown and manage skills.
 
-## Público e premissas
-- Desenvolvedores que usam agentes de programação.
-- Single-user, open source, gratuito e local-first.
-- Windows e Linux.
-- Integrações com Antigravity, Claude Code e Codex.
-- React + TypeScript; monólito modular.
-- Sem Docker como requisito inicial.
+## Audience and assumptions
+- Developers who use coding agents.
+- Single-user, open source, free and local-first.
+- Windows and Linux.
+- Integrations with Antigravity, Claude Code and Codex.
+- React + TypeScript; modular monolith.
+- Docker is not an initial requirement.
 
-## Requisitos funcionais
+## Functional requirements
 
-### Monitoramento
-- Tela inicial de monitoramento, organizada por projetos.
-- Detectar projetos e sessões; tentar identificar sessões já em andamento quando houver fonte confiável.
-- Exibir agentes e subagentes no mesmo fluxograma dinâmico.
-- Mostrar visualmente mensagens enviadas e respostas recebidas.
-- Ferramentas aparecem como pequenos nós conectados ao agente que as utiliza.
-- Fluxo permanece após a conclusão.
-- Seleção de agente abre painel lateral com detalhes, ferramentas, mensagens, arquivos e histórico disponíveis.
-- Visualizações alternativas serão prototipadas e selecionáveis nas configurações.
-- Sem agentes ativos: canvas escurecido e histórico ao lado.
-- Histórico persistente; sem reprodução animada de execuções antigas.
-- Exibir árvore do projeto, arquivos modificados e diffs quando houver versões disponíveis.
-- File watcher complementa eventos de arquivo emitidos pelo harness.
-- Comandos podem ser exibidos integralmente ou resumidos na apresentação.
+### Monitoring
+- Monitoring home screen, organized by projects.
+- Detect projects and sessions; try to identify sessions already in progress when there is a reliable source.
+- Show agents and subagents in the same dynamic graph.
+- Visually show messages sent and responses received.
+- Tools appear as small nodes connected to the agent that uses them.
+- The graph remains after completion.
+- Selecting an agent opens a side panel with the available details, tools, messages, files and history.
+- Alternative visualizations will be prototyped and selectable in the settings.
+- No active agents: dimmed canvas with history beside it.
+- Persistent history; no animated replay of old runs.
+- Show the project tree, modified files and diffs when versions are available.
+- The file watcher complements file events emitted by the harness.
+- Commands can be displayed in full or summarized.
 
-### Captura
-- Adaptadores específicos convertem eventos para um modelo canônico.
-- Captura por logs estruturados configurados no próprio harness.
-- O usuário escolhe nível de detalhe; níveis mais verbosos podem consumir mais tokens.
-- Mostrar capacidades indisponíveis em vez de simular eventos.
-- Captura continua com a UI fechada, conforme mecanismo local instalado.
+### Capture
+- Specific adapters convert events to a canonical model.
+- Capture through structured logs configured in the harness itself.
+- The user chooses the level of detail; more verbose levels may use more tokens.
+- Show unavailable capabilities instead of simulating events.
+- Capture continues with the UI closed, depending on the local mechanism installed.
 
-### Memória operacional
-- Contexto global do desenvolvedor e contexto por projeto.
-- O usuário escolhe armazenar documentos dentro do projeto ou em pasta central.
-- Agent Control cria diretórios; harness analisa o projeto e cria/atualiza Markdown.
-- Onboarding gera prompt com o caminho automaticamente preenchido.
-- Harness deve verificar documentação existente e propor o que precisa ser salvo/alterado, com confirmação.
-- Agentes consultam a memória no início do trabalho e a atualizam quando necessário.
-- Editor visual e modo Raw; edição assistida por IA com preview/diff.
-- Detectar inconsistências entre documentos e código.
+### Operational memory
+- Global developer context and per-project context.
+- The user chooses to store documents inside the project or in a central folder.
+- Agent Control creates directories; the harness analyzes the project and creates/updates Markdown.
+- Onboarding generates a prompt with the path filled in automatically.
+- The harness must check the existing documentation and propose what needs to be saved/changed, with confirmation.
+- Agents consult the memory at the start of the work and update it when needed.
+- Visual editor and Raw mode; AI-assisted editing with preview/diff.
+- Detect inconsistencies between documents and code.
 
 ### Skills
-- Biblioteca global e por projeto.
-- Criar por IA a partir de descrição livre e questionário adaptativo de 3 a 10 perguntas.
-- Questionário somente na criação; edição usa instrução direta.
-- Preview, edição e confirmação antes de salvar.
-- Somente Markdown na primeira versão.
-- Categoria automática; criar pasta de categoria e pasta da skill.
-- Mover skills entre escopos global e projeto.
-- Editor inspirado no VS Code, com preview visual por padrão e Raw opcional.
-- Copiar sempre o Markdown bruto.
-- Terminal real para comandos como `npx skills add`.
-- Permitir fontes/repositórios escolhidos pelo usuário.
-- Criar, editar, duplicar, excluir, importar e exportar.
-- Evitar conflitos e colisões de nomes/caminhos.
+- Global and per-project library.
+- Create with AI from a free description and an adaptive questionnaire with 3 to 10 questions.
+- Questionnaire only on creation; editing uses a direct instruction.
+- Preview, edit and confirm before saving.
+- Markdown only in the first version.
+- Automatic category; create the category folder and the skill folder.
+- Move skills between the global and project scopes.
+- Editor inspired by VS Code, with visual preview by default and optional Raw.
+- Always copy raw Markdown.
+- Real terminal for commands such as `npx skills add`.
+- Allow sources/repositories chosen by the user.
+- Create, edit, duplicate, delete, import and export.
+- Avoid conflicts and name/path collisions.
 
-### IA
-- Usuário informa provedor, chave e modelo.
-- Oferecer modelos padrão e permitir inserir manualmente o identificador.
-- Chave no armazenamento seguro do sistema operacional.
-- IA pode editar documentos e skills a partir de instrução natural.
+### AI
+- The user provides the provider, key and model.
+- Offer default models and allow typing the identifier manually.
+- Key in the operating system's secure storage.
+- AI can edit documents and skills from a natural instruction.
 
-## Não objetivos
-- Iniciar sessões ou enviar tarefas aos harnesses. Este limite vale hoje. A Fase 9 propõe revê-lo com o [handoff entre harnesses](cross-harness-handoff.md), mediante novo ADR.
-- Aprovação, política de execução ou gestão de permissões próprias.
-- Substituir a segurança do harness.
-- Serviço remoto, conta, telemetria, sync ou colaboração.
-- Terminal geral para controlar agentes.
-- Mobile na primeira versão.
+## Non-goals
+- Starting sessions or sending tasks to harnesses. The [cross-harness handoff](cross-harness-handoff.md), which proposed revisiting this limit, was archived.
+- Approval, execution policy or permission management of our own.
+- Replacing the harness's security.
+- Remote service, account, telemetry, sync or collaboration.
+- A general terminal to control agents.
+- Mobile in the first version.
 
-## Requisitos não funcionais
-Monitoramento offline; dados locais; retenção indefinida por padrão; interface fluida; animações informativas; suporte Windows/Linux; privacidade explícita quando a API externa for usada.
+## Non-functional requirements
+Offline monitoring; local data; indefinite retention by default; smooth interface; informative animations; Windows/Linux support; explicit privacy when the external API is used.
 
-## Critérios de sucesso do protótipo
-Capturar sessão real do Antigravity; normalizar agentes/mensagens/ferramentas; apresentar grafo persistente; detectar mudanças de arquivos; concluir onboarding Markdown; executar build e testes nas plataformas-alvo.
+## Prototype success criteria
+Capture a real Antigravity session; normalize agents/messages/tools; present a persistent graph; detect file changes; complete Markdown onboarding; run the build and tests on the target platforms.

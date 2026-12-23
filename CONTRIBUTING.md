@@ -1,59 +1,59 @@
-# Como contribuir
+# How to contribute
 
-Correções, testes, documentação, traduções e recursos novos são bem-vindos. Para mudanças grandes ou de arquitetura, abra antes uma [issue](https://github.com/P3dro236/AgentControl/issues) para combinar a direção.
+Fixes, tests, documentation, translations and new features are welcome. For large or architectural changes, open an [issue](https://github.com/P3dro236/AgentControl/issues) first so we can agree on the direction.
 
-## Preparar o ambiente
+## Set up the environment
 
-Você precisa de Node.js 22.15 ou mais recente e Git. Não é necessário compilador C++ nem Rust.
+You need Node.js 22.15 or later and Git. No C++ or Rust compiler is required.
 
 ```bash
-git clone https://github.com/<seu-usuario>/AgentControl.git
+git clone https://github.com/<your-username>/AgentControl.git
 cd AgentControl
 git switch staging
 npm install
 npm run dev
 ```
 
-O aplicativo aberto por `npm run dev` usa o perfil local do seu usuário. Para testar com um banco separado, defina `AGENT_CONTROL_DATA_DIR` com uma pasta vazia. Essa variável não separa a trava de instância única, então feche o aplicativo instalado antes.
+The app opened by `npm run dev` uses your user's local profile. To test with a separate database, set `AGENT_CONTROL_DATA_DIR` to an empty folder. This variable does not separate the single-instance lock, so close the installed app first.
 
-Detalhes em [docs/operations/development-and-build.md](docs/operations/development-and-build.md).
+Details are in [docs/operations/development-and-build.md](docs/operations/development-and-build.md).
 
-## Onde mexer
+## Where to help
 
-A [README da `staging`](https://github.com/P3dro236/AgentControl/blob/staging/README.md) lista o que falta fazer, o que falta testar e os arquivos de entrada de cada frente. Quem usa um agente de IA pode começar por [AGENTS.md](AGENTS.md), que Codex e outros leem sozinhos e que o Claude Code recebe pelo `CLAUDE.md`.
+The [README on `staging`](https://github.com/P3dro236/AgentControl/blob/staging/README.md) lists what is left to do, what is left to test and the entry files for each area. If you use an AI agent, start with [AGENTS.md](AGENTS.md), which Codex and others read on their own and which Claude Code receives through `CLAUDE.md`.
 
-## Fluxo
+## Workflow
 
-1. Faça um fork e crie a branch a partir de `staging`: `feat/...`, `fix/...`, `docs/...`, `test/...` ou `refactor/...`.
-2. Faça commits pequenos em [Conventional Commits](https://www.conventionalcommits.org/pt-br/), como `fix(graph): keep the selection when switching layouts`. A mensagem é em inglês.
-3. Valide:
+1. Fork the repository and create your branch from `staging`: `feat/...`, `fix/...`, `docs/...`, `test/...` or `refactor/...`.
+2. Make small commits that follow [Conventional Commits](https://www.conventionalcommits.org/en/), such as `fix(graph): keep the selection when switching layouts`. Write the message in English.
+3. Validate:
    ```bash
    npm run lint
    npm run typecheck
    npm run test
    npm run build
    ```
-4. Abra o pull request para `staging`. Diga o problema, a solução e como testar. Mudança visual pede imagem de antes e depois.
+4. Open the pull request against `staging`. State the problem, the solution and how to test it. A visual change needs before and after images.
 
-As regras de código e arquitetura estão em [AGENTS.md](AGENTS.md) e valem também para pessoas.
+The code and architecture rules are in [AGENTS.md](AGENTS.md) and apply to people too.
 
-## Dados pessoais e segredos
+## Personal data and secrets
 
-O repositório é público, e transcripts de agentes costumam conter caminhos, trechos de código e chaves. Antes de enviar uma fixture, um log ou uma captura de tela, troque tudo por dados fictícios. Não envie bancos `.sqlite`, `.env` nem `.agents/hooks.json`.
+The repository is public, and agent transcripts often contain paths, code excerpts and keys. Before you send a fixture, a log or a screenshot, replace everything with made-up data. Do not send `.sqlite` databases, `.env` or `.agents/hooks.json`.
 
-Se encontrar uma falha de segurança, não publique os detalhes em uma issue. Abra uma issue sem detalhes pedindo contato.
+If you find a security flaw, do not publish the details in an issue. Open an issue without details and ask for contact.
 
-## Publicar da `staging` para a `main`
+## Publish from `staging` to `main`
 
-Esta parte é para quem mantém o projeto.
+This part is for the project maintainer.
 
-A `main` apresenta o produto e a `staging` orienta quem desenvolve, por isso cada uma tem o próprio `README.md`. O pull request não sai direto da `staging`, porque levaria o README técnico junto:
+`main` presents the product and `staging` guides developers, so each has its own `README.md`. The pull request does not come straight from `staging`, because it would carry the technical README along:
 
 ```bash
 git fetch origin
-git switch -c release/<assunto> origin/staging
+git switch -c release/<topic> origin/staging
 git merge --no-commit --no-ff origin/main
 git checkout origin/main -- README.md
 ```
 
-Se o merge indicar conflito em outro arquivo, resolva-o. Atualize o README do produto se algo visível mudou, faça o commit e abra o pull request para `main`. Use merge commit, sem squash, para que as duas branches continuem com história em comum.
+If the merge reports a conflict in another file, resolve it. Update the product README if something visible changed, commit, and open the pull request against `main`. Use a merge commit, not a squash, so that both branches keep a shared history.

@@ -1,32 +1,32 @@
-# Persistência Local
+# Local Persistence
 
-## Princípios
-Sem backend próprio; histórico e índices no computador; retenção indefinida por padrão. Contexto e skills são arquivos Markdown. Usuário escolhe memória dentro do projeto ou em pasta central.
+## Principles
+No backend of our own; history and indexes stay on the computer; retention is indefinite by default. Context and skills are Markdown files. The user chooses to keep memory inside the project or in a central folder.
 
-## Categorias
-| Dado | Armazenamento |
+## Categories
+| Data | Storage |
 |---|---|
-| Projetos/preferências | Índice local |
-| Sessões/eventos | SQLite local (`node:sqlite` — [ADR-0005](../decisions/ADR-0005-local-sqlite-persistence.md)) |
-| Consumo de tokens | SQLite local, tabela `usage_records`: uma linha por resposta do modelo ([ADR-0015](../decisions/ADR-0015-token-usage-and-loop-detection.md)) |
-| Preços por modelo e limites de loop | Preferências locais |
-| Mensagens | Local, conforme verbosidade e filtros |
-| Mudanças de arquivo | Metadados/hashes; evitar cópias indiscriminadas |
-| Contexto | Markdown |
+| Projects/preferences | Local index |
+| Sessions/events | Local SQLite (`node:sqlite` — [ADR-0005](../decisions/ADR-0005-local-sqlite-persistence.md)) |
+| Token usage | Local SQLite, `usage_records` table: one row per model response ([ADR-0015](../decisions/ADR-0015-token-usage-and-loop-detection.md)) |
+| Prices per model and loop thresholds | Local preferences |
+| Messages | Local, according to verbosity and filters |
+| File changes | Metadata/hashes; avoid indiscriminate copies |
+| Context | Markdown |
 | Skills | Markdown |
-| Chaves API | Credential store do SO |
+| API keys | OS credential store |
 
-Tecnologia do banco definida como SQLite via `node:sqlite` após prova técnica ([ADR-0005](../decisions/ADR-0005-local-sqlite-persistence.md)).
+SQLite through `node:sqlite` was chosen as the database technology after a technical proof ([ADR-0005](../decisions/ADR-0005-local-sqlite-persistence.md)).
 
-## Retenção e recuperação
-Histórico indefinido por padrão. Expor tamanho, exportação e exclusão explícita; não remover automaticamente. Escritas transacionais, cursor atualizado após persistência, deduplicação, migrações versionadas e recuperação após interrupção.
+## Retention and recovery
+History is indefinite by default. Expose its size, export and explicit deletion; do not remove anything automatically. Transactional writes, cursor updated after persistence, deduplication, versioned migrations and recovery after an interruption.
 
 ## Diffs
-Registrar caminho, operação, horário e hashes quando disponíveis. Diff exige versões anterior e atual confiáveis. Se versão anterior não existir, informar indisponibilidade; não reconstruir conteúdo inexistente.
+Record path, operation, time and hashes when available. A diff requires reliable previous and current versions. If the previous version does not exist, report it as unavailable; do not reconstruct content that does not exist.
 
 ## Backup
-Permitir exportação/backup local. Sync remoto não faz parte do escopo.
+Allow local export/backup. Remote sync is out of scope.
 
-> A política técnica de retenção indefinida, limite de varredura analítica (`25.000` eventos com `isTruncated`), inspeção de tamanho (`sqlite`/`-wal`/`-shm`), exportação segura (`.md` e `.json` em streaming) e exclusão transacional explícita de sessões está registrada em [ADR-0012](../decisions/ADR-0012-analytical-history-comparison-and-retention.md).
+> The technical policy for indefinite retention, the analytical scan limit (`25,000` events with `isTruncated`), size inspection (`sqlite`/`-wal`/`-shm`), safe export (`.md` and streaming `.json`) and explicit transactional deletion of sessions is recorded in [ADR-0012](../decisions/ADR-0012-analytical-history-comparison-and-retention.md).
 
-Excluir uma sessão ou um projeto apaga também o consumo. Unir dois projetos o preserva. A exportação `.json` traz os eventos, sem o consumo. O relatório de comparação traz os totais.
+Deleting a session or a project also deletes its usage. Merging two projects preserves it. The `.json` export contains the events, without usage. The comparison report contains the totals.

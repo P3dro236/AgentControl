@@ -1,30 +1,30 @@
-# Integração Codex
+# Codex Integration
 
-Implementada na Fase 8 por leitura passiva ([ADR-0013](../decisions/ADR-0013-passive-claude-code-and-codex-capture.md)). Verificada com o Codex 0.179.0 no Linux.
+Implemented in Phase 8 through passive reading ([ADR-0013](../decisions/ADR-0013-passive-claude-code-and-codex-capture.md)). Verified with Codex 0.179.0 on Linux.
 
-## Fonte
-`~/.codex/sessions/AAAA/MM/DD/rollout-*.jsonl`. `CODEX_HOME` substitui `~/.codex`. Registros compactados (`.jsonl.zst`) também são lidos. A primeira linha (`session_meta`) informa o projeto e, em subagentes, a sessão pai.
+## Source
+`~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl`. `CODEX_HOME` replaces `~/.codex`. Compressed records (`.jsonl.zst`) are read too. The first line (`session_meta`) reports the project and, for subagents, the parent session.
 
-## O que é capturado
-| Evento | Origem |
+## What is captured
+| Event | Origin |
 |---|---|
-| Prompts e respostas | mensagens do usuário e do agente |
-| Ferramentas e falhas | chamadas e saídas ligadas por ID; comandos executados dentro de `exec` aparecem como ferramentas próprias |
-| Arquivos | alterações aplicadas por `apply_patch` (criação, edição, remoção e renomeação) |
-| Subagentes | metadados da sessão filha, nas duas versões de colaboração |
-| Consumo de tokens e modelo | `token_count`: total acumulado da sessão, do qual se conta a diferença ([ADR-0015](../decisions/ADR-0015-token-usage-and-loop-detection.md)) |
-| Fim da sessão | inferido por inatividade |
+| Prompts and responses | user and agent messages |
+| Tools and failures | calls and outputs linked by ID; commands run inside `exec` appear as tools of their own |
+| Files | changes applied by `apply_patch` (creation, edit, removal and rename) |
+| Subagents | metadata of the child session, in both collaboration versions |
+| Token usage and model | `token_count`: the session's running total, from which the difference is counted ([ADR-0015](../decisions/ADR-0015-token-usage-and-loop-detection.md)) |
+| End of the session | inferred from inactivity |
 
-## Perfis
-- **Essencial:** metadados, sem texto de mensagens ou ferramentas.
-- **Detalhado:** resumos de mensagens e ferramentas.
-- **Diagnóstico:** payloads disponíveis nos registros. Não há regra opcional nem custo extra de tokens.
+## Profiles
+- **Essential:** metadata, without message or tool text.
+- **Detailed:** message and tool summaries.
+- **Diagnostic:** payloads available in the records. There is no optional rule and no extra token cost.
 
-## Limitações
-- Cada ciclo examina os 500 registros mais recentes do Codex, de todos os projetos, e acompanha até 200 deste projeto (subagentes incluídos). Os mais antigos não são importados.
-- Os testes usam sessões reais da ferramenta contra um servidor de modelo simulado. O parser também foi conferido com registros reais de uso no Windows, somente leitura.
-- O formato antigo (`user_message`, `exec_command_end`, `patch_apply_end`) é suportado a partir de implementações públicas de terceiros, sem execução real.
-- Mensagens entre agentes podem vir cifradas. Nesse caso registra-se apenas que existiram.
-- Quando a saída de uma ferramenta não informa sucesso ou falha, o estado fica desconhecido.
-- Registros sem `token_count` ficam sem dado de consumo.
-- Arquivos alterados por comandos de terminal não são atribuídos ao agente.
+## Limitations
+- Each cycle examines the 500 most recent Codex records, across all projects, and follows up to 200 from this project (subagents included). Older ones are not imported.
+- The tests use real sessions of the tool against a simulated model server. The parser was also checked against real usage records on Windows, read-only.
+- The old format (`user_message`, `exec_command_end`, `patch_apply_end`) is supported based on public third-party implementations, without a real run.
+- Messages between agents may be encrypted. In that case, only the fact that they existed is recorded.
+- When a tool's output does not report success or failure, the state remains unknown.
+- Records without `token_count` have no usage data.
+- Files changed by terminal commands are not attributed to the agent.
